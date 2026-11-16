@@ -4,6 +4,9 @@ const nextConfig: NextConfig = {
   cacheComponents: true,
   partialPrefetching: true,
   turbopack: { root: __dirname },
+  // Every UI page is gated on the session cookie and renders per request (blocking, so auth redirects are real 307s).
+  // Instant-navigation insights would flag each of them; only validate segments that opt in with `instant`.
+  experimental: { instantInsights: { validationLevel: 'manual-warning' } },
 };
 
 export default nextConfig;

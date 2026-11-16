@@ -1,4 +1,5 @@
 import pino from 'pino';
+import { bootstrapIdpFromEnv } from '@/auth/idps';
 import { loadConfig } from '@/config';
 import { createDb } from '@/db';
 import { migrateToLatest } from '@/db/migrate';
@@ -7,13 +8,15 @@ import { createBlobStore } from '@/storage/local-blob-store';
 
 let ctxPromise: Promise<Ctx> | undefined;
 
-/** Process-wide context, built once: config → DB (migrated) → blob store → logger. */
+/** Process-wide context, built once: config → DB (migrated) → blob store → logger → IdP from OIDC_* env (idempotent). */
 export function getCtx(): Promise<Ctx> {
   ctxPromise ??= (async () => {
     const config = loadConfig(process.env);
     const db = createDb(config.db);
     await migrateToLatest(db);
-    return { config, db, blobs: createBlobStore(config.storage), log: pino({ level: process.env.LOG_LEVEL ?? 'info' }) };
+    const ctx: Ctx = { config, db, blobs: createBlobStore(config.storage), log: pino({ level: process.env.LOG_LEVEL ?? 'info' }) };
+    await bootstrapIdpFromEnv(ctx);
+    return ctx;
   })();
   ctxPromise.catch(() => (ctxPromise = undefined)); // retry on next request after a failed boot
   return ctxPromise;

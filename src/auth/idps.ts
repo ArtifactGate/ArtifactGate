@@ -81,3 +81,11 @@ export async function bootstrapIdpFromEnv(ctx: Ctx): Promise<void> {
     name: o.name || new URL(issuer).host, issuer, clientId: o.clientId, clientSecret: o.clientSecret ?? '',
   });
 }
+
+/** Login identities bound to this user (own account page only; the caller passes the session's userId). */
+export async function listIdentities(ctx: Ctx, userId: string) {
+  const rows = await ctx.db.selectFrom('identities as i').leftJoin('identity_providers as p', 'p.id', 'i.provider_id')
+    .select(['i.id', 'i.provider_id', 'p.name', 'i.issuer', 'i.email', 'i.created_at'])
+    .where('i.user_id', '=', userId).orderBy('i.created_at').execute();
+  return rows.map((r) => ({ id: r.id, providerId: r.provider_id, providerName: r.name ?? r.issuer, issuer: r.issuer, email: r.email, createdAt: r.created_at }));
+}

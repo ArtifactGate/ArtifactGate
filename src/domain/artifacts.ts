@@ -150,3 +150,11 @@ export async function listArtifacts(ctx: Ctx, actor: Actor, input: { entityId?: 
   }
   return q.orderBy('a.updated_at', 'desc').execute();
 }
+
+/** Version count per artifact id. Callers pass ids they already listed through listArtifacts (access-checked). */
+export async function countVersions(ctx: Ctx, artifactIds: string[]): Promise<Map<string, number>> {
+  if (!artifactIds.length) return new Map();
+  const rows = await ctx.db.selectFrom('versions').select(['artifact_id', (eb) => eb.fn.countAll().as('n')])
+    .where('artifact_id', 'in', artifactIds).groupBy('artifact_id').execute();
+  return new Map(rows.map((r) => [r.artifact_id, Number(r.n)]));
+}

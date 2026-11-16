@@ -73,3 +73,9 @@ export async function listUsers(ctx: Ctx, actor: Actor, input: { q?: string } = 
   }
   return (await q.execute()).map((u) => ({ id: u.id, email: u.email, name: u.name, status: u.status, isInstanceAdmin: Number(u.is_instance_admin) === 1 }));
 }
+
+/** Id of the user with this email (case-insensitive), or null. */
+export async function findUserIdByEmail(ctx: Ctx, email: string): Promise<string | null> {
+  const u = await ctx.db.selectFrom('users').select('id').where('email', '=', email.trim().toLowerCase()).executeTakeFirst();
+  return u?.id ?? null;
+}

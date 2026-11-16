@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import crypto from 'node:crypto';
 import type { Ctx } from '@/domain/ctx';
-import { authenticateBearer, createApiToken, revokeApiToken } from '@/auth/tokens';
+import { authenticateBearer, createApiToken, listApiTokens, revokeApiToken } from '@/auth/tokens';
 import { seed, testCtx } from './helpers/seed';
 
 let ctx: Ctx;
@@ -78,5 +78,22 @@ describe('api tokens', () => {
     await revokeApiToken(ctx, { userId: 'u' }, id);
     const actions = (await ctx.db.selectFrom('audit_events').select('action').where('target_id', '=', id).orderBy('at').execute()).map((r) => r.action);
     expect(actions).toEqual(['token.created', 'token.revoked']);
+  });
+
+  it('listApiTokens: own tokens only, newest first, no hash', async () => {
+    const a = await createApiToken(ctx, { userId: 'u' }, { name: 'one', scope: 'read', entityId: 'e1' });
+    const b = await createApiToken(ctx, { userId: 'u' }, { name: 'two', scope: 'write' });
+    await createApiToken(ctx, { userId: 'other' }, { name: 'theirs', scope: 'write' });
+    await revokeApiToken(ctx, { userId: 'u' }, a.id);
+    const list = await listApiTokens(ctx, { userId: 'u' });
+    expect(list.map((t) => t.name).sort()).toEqual(['one', 'two']);
+    expect(list.find((t) => t.id === a.id)).toMatchObject({ scope: 'read', entityId: 'e1', entitySlug: 'e1', revokedAt: expect.any(String) });
+    expect(list.find((t) => t.id === b.id)).toMatchObject({ scope: 'write', entityId: null, revokedAt: null });
+    expect(JSON.stringify(list)).not.toMatch(/token_hash|tokenHash/);
+    expect(JSON.stringify(list)).not.toContain(a.token);
+  });
+
+  it('listApiTokens refuses token actors', async () => {
+    await expect(listApiTokens(ctx, { userId: 'u', tokenId: 't' })).rejects.toThrow('tokens');
   });
 });

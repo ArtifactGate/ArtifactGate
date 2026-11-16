@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { effectiveRole, isEntityMember, isInstanceAdmin, requireEntityCreator } from './access';
+import { effectiveRole, isEntityMember, isInstanceAdmin, requireEntityCreator, requireRole, type Role } from './access';
 import { recordAudit } from './audit';
 import type { Actor, Ctx } from './ctx';
 import { InvalidInput, NotFound } from './errors';
@@ -57,4 +57,12 @@ export async function listProjects(ctx: Ctx, actor: Actor, entityId: string): Pr
       .where('s.target_type', '=', 'project').whereRef('s.target_id', '=', 'p.id').where('s.user_id', '=', actor.userId)));
   }
   return q.orderBy('p.slug').execute();
+}
+
+/** One project with its entity, for an actor with at least viewer on it (else NotFound). */
+export async function getProject(ctx: Ctx, actor: Actor, projectId: string): Promise<Project & { entity_slug: string; entity_name: string; role: Role }> {
+  const role = await requireRole(ctx, actor, { type: 'project', id: projectId }, 'viewer');
+  const p = await ctx.db.selectFrom('projects as p').innerJoin('entities as e', 'e.id', 'p.entity_id')
+    .selectAll('p').select(['e.slug as entity_slug', 'e.name as entity_name']).where('p.id', '=', projectId).executeTakeFirstOrThrow();
+  return { ...p, role };
 }

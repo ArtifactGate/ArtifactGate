@@ -39,13 +39,20 @@ export async function addEntityMember(ctx: Ctx, actor: AnyActor, entityId: strin
   });
 }
 
-/** Resolve an entity slug for an actor: visible if instance admin, entity member, or holder of any share inside it. */
-export async function resolveEntity(ctx: Ctx, actor: Actor, slug: string): Promise<{ id: string; slug: string; name: string }> {
-  const e = await ctx.db.selectFrom('entities').select(['id', 'slug', 'name']).where('slug', '=', slug).executeTakeFirst();
-  if (!e) throw new NotFound('entity');
-  if (actor.tokenEntityId && actor.tokenEntityId !== e.id) throw new NotFound('entity');
-  if (await isInstanceAdmin(ctx, actor.userId)) return e;
-  if (await isEntityMember(ctx, actor.userId, e.id)) return e;
+/**
+ * Resolve an entity slug for an actor: visible if instance admin, entity member, or holder of any share inside it.
+ * role: the actor's entity role ('guest' = only has shares inside it; instance admins who aren't members count as 'admin').
+ */
+export async function resolveEntity(ctx: Ctx, actor: Actor, slug: string): Promise<{
+  id: string; slug: string; name: string; allowExternalSharing: boolean; role: 'admin' | 'member' | 'guest';
+}> {
+  const row = await ctx.db.selectFrom('entities').select(['id', 'slug', 'name', 'allow_external_sharing']).where('slug', '=', slug).executeTakeFirst();
+  if (!row) throw new NotFound('entity');
+  if (actor.tokenEntityId && actor.tokenEntityId !== row.id) throw new NotFound('entity');
+  const e = { id: row.id, slug: row.slug, name: row.name, allowExternalSharing: Number(row.allow_external_sharing) === 1 };
+  const m = await isEntityMember(ctx, actor.userId, e.id);
+  if (m) return { ...e, role: m };
+  if (await isInstanceAdmin(ctx, actor.userId)) return { ...e, role: 'admin' };
   const share = await ctx.db.selectFrom('share_members as s')
     .leftJoin('projects as p', (j) => j.onRef('p.id', '=', 's.target_id').on('s.target_type', '=', 'project'))
     .leftJoin('artifacts as a', (j) => j.onRef('a.id', '=', 's.target_id').on('s.target_type', '=', 'artifact'))
@@ -54,7 +61,7 @@ export async function resolveEntity(ctx: Ctx, actor: Actor, slug: string): Promi
     .where((eb) => eb.or([eb('p.entity_id', '=', e.id), eb('a.entity_id', '=', e.id)]))
     .executeTakeFirst();
   if (!share) throw new NotFound('entity');
-  return e;
+  return { ...e, role: 'guest' };
 }
 
 /** Entities the actor belongs to or has anything shared from. */

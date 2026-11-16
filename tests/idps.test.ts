@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { testCtx, seed } from './helpers/seed';
 import { Forbidden, InvalidInput } from '@/domain/errors';
-import { bootstrapIdpFromEnv, createIdp, getIdpWithSecret, listIdps, updateIdp } from '@/auth/idps';
+import { bootstrapIdpFromEnv, createIdp, getIdpWithSecret, listIdentities, listIdps, updateIdp } from '@/auth/idps';
 
 let cleanup: () => Promise<void>;
 afterEach(async () => { await cleanup?.(); cleanup = undefined as never; });
@@ -71,5 +71,15 @@ describe('idps', () => {
     await createIdp(ctx, { userId: 'admin' }, { ...input, issuer: 'https://x.example.com/' });
     await bootstrapIdpFromEnv(ctx);
     expect(await listIdps(ctx, { enabledOnly: false })).toHaveLength(1);
+  });
+
+  it('listIdentities returns only that user\'s identities with provider names', async () => {
+    const ctx = await setup();
+    const { id } = await createIdp(ctx, { userId: 'admin' }, input);
+    const row = (user_id: string, subject: string) => ({ id: subject, user_id, provider_id: id, issuer: input.issuer, subject, email: `${user_id}@x.com`, created_at: new Date().toISOString() });
+    await ctx.db.insertInto('identities').values([row('bob', 's1'), row('admin', 's2')]).execute();
+    expect(await listIdentities(ctx, 'bob')).toEqual([
+      { id: 's1', providerId: id, providerName: 'Corp', issuer: input.issuer, email: 'bob@x.com', createdAt: expect.any(String) },
+    ]);
   });
 });

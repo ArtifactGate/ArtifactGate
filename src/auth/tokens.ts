@@ -57,3 +57,17 @@ export async function revokeApiToken(ctx: Ctx, actor: AnyActor, tokenId: string)
     await recordAudit(ctx, { actor, action: 'token.revoked', targetType: 'token', targetId: tokenId, entityId: row.entity_id ?? undefined }, trx);
   });
 }
+
+/** The actor's own tokens, newest first. Never returns the hash. */
+export async function listApiTokens(ctx: Ctx, actor: Actor) {
+  if (actor.tokenId) throw new Forbidden('API tokens cannot list tokens');
+  const rows = await ctx.db.selectFrom('api_tokens as t')
+    .leftJoin('entities as e', 'e.id', 't.entity_id').leftJoin('projects as p', 'p.id', 't.project_id')
+    .select(['t.id', 't.name', 't.scope', 't.entity_id', 'e.slug as entity_slug', 't.project_id', 'p.name as project_name',
+      't.last_used_at', 't.expires_at', 't.revoked_at', 't.created_at'])
+    .where('t.user_id', '=', actor.userId).orderBy('t.created_at', 'desc').execute();
+  return rows.map((r) => ({
+    id: r.id, name: r.name, scope: r.scope, entityId: r.entity_id, entitySlug: r.entity_slug, projectId: r.project_id, projectName: r.project_name,
+    lastUsedAt: r.last_used_at, expiresAt: r.expires_at, revokedAt: r.revoked_at, createdAt: r.created_at,
+  }));
+}

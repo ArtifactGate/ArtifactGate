@@ -1,69 +1,79 @@
-import Image from "next/image";
-import styles from "./page.module.css";
+import { listArtifacts } from '@/domain/artifacts';
+import { listEntities } from '@/domain/entities';
+import { listProjects } from '@/domain/projects';
+import { getCtx } from '@/runtime';
+import { currentActor, fmtDate, requireUser } from '@/web/session';
+import Link from 'next/link';
 
-export default function Home() {
+export default async function Home() {
+  const user = await requireUser('/');
+  const ctx = await getCtx();
+  const actor = currentActor(user);
+  const entities = await listEntities(ctx, actor);
+  const own = entities.filter((e) => e.role !== 'guest');
+  const shared = await Promise.all(entities.filter((e) => e.role === 'guest').map(async (e) => ({
+    entity: e,
+    projects: await listProjects(ctx, actor, e.id),
+    artifacts: (await listArtifacts(ctx, actor, { entityId: e.id })).filter((a) => !a.project_id),
+  })));
+
   return (
-    <div className={styles.page}>
-      <main className={styles.main}>
-        <Image
-          className={styles.logo}
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className={styles.intro}>
-          <h1>
-            To get started, edit the{" "}
-            <code className={styles.code}>page.tsx</code> file.
-          </h1>
-          <p>
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              Learning
-            </a>{" "}
-            center.
-          </p>
+    <main className="page">
+      <div className="page-head">
+        <div>
+          <h1>Welcome, {user.name}</h1>
+          <p className="sub">Your entities and what others have shared with you.</p>
         </div>
-        <div className={styles.ctas}>
-          <a
-            className={styles.primary}
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className={styles.logo}
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={14}
-            />
-            Deploy Now
-          </a>
-          <a
-            className={styles.secondary}
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
-        </div>
-      </main>
-    </div>
+      </div>
+
+      <section className="card" aria-labelledby="own">
+        <div className="card-head"><h2 id="own">Your entities</h2></div>
+        {own.length ? (
+          <ul className="list">
+            {own.map((e) => (
+              <li key={e.id}>
+                <div className="grow">
+                  <Link className="title" href={`/e/${e.slug}`}>{e.name}</Link>
+                  <div className="meta">{e.slug}</div>
+                </div>
+                <span className={e.role === 'admin' ? 'badge badge-accent' : 'badge'}>{e.role}</span>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="empty">You are not a member of any entity yet.{user.isInstanceAdmin && <> Create one in <Link href="/admin">Admin</Link>.</>}</p>
+        )}
+      </section>
+
+      <section className="card" aria-labelledby="shared">
+        <div className="card-head"><h2 id="shared">Shared with me</h2></div>
+        {shared.some((s) => s.projects.length || s.artifacts.length) ? (
+          <ul className="list">
+            {shared.flatMap(({ entity, projects, artifacts }) => [
+              ...projects.map((p) => (
+                <li key={p.id}>
+                  <div className="grow">
+                    <Link className="title" href={`/p/${p.id}`}>{p.name}</Link>
+                    <div className="meta">Project in {entity.name}</div>
+                  </div>
+                  <span className="badge">project</span>
+                </li>
+              )),
+              ...artifacts.map((a) => (
+                <li key={a.id}>
+                  <div className="grow">
+                    <Link className="title" href={`/a/${a.id}`}>{a.title}</Link>
+                    <div className="meta">{entity.name} · updated {fmtDate(a.updated_at)}</div>
+                  </div>
+                  <span className="badge">{a.kind}</span>
+                </li>
+              )),
+            ])}
+          </ul>
+        ) : (
+          <p className="empty">Nothing has been shared with you from other entities.</p>
+        )}
+      </section>
+    </main>
   );
 }

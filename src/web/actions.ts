@@ -1,0 +1,246 @@
+import { revalidatePath } from 'next/cache';
+import { cookies } from 'next/headers';
+import { redirect } from 'next/navigation';
+import { createIdp, updateIdp } from '@/auth/idps';
+import { revokeUserSessions, SESSION_COOKIE, type SessionUser } from '@/auth/sessions';
+import { createApiToken, revokeApiToken } from '@/auth/tokens';
+import type { Target } from '@/domain/access';
+import type { Ctx } from '@/domain/ctx';
+import { addEntityMember, createEntity, removeEntityMember, updateEntitySettings } from '@/domain/entities';
+import { DomainError, InvalidInput } from '@/domain/errors';
+import { createInvite, revokeInvite } from '@/domain/invites';
+import { createProject } from '@/domain/projects';
+import { removeShareMember, setShareMember } from '@/domain/sharing';
+import { deactivateUser, findUserIdByEmail, reactivateUser } from '@/domain/users';
+import { getCtx } from '@/runtime';
+import { currentActor, requireUser } from './session';
+
+/*
+ * Each action is a testable core `(ctx, user, formData)` that throws domain errors, plus a server function
+ * (inline 'use server', so the cores are never exposed as endpoints) that resolves ctx + session, maps errors
+ * to a message, and revalidates. Server functions take (prevState, formData) for useActionState.
+ */
+
+export type ActionState = {
+  error?: string;
+  ok?: string;
+  /** Shown once (token, invite link), with a copy button. */
+  secret?: { label: string; value: string };
+  snippets?: { label: string; code: string }[];
+} | null;
+
+type Core<T> = (ctx: Ctx, user: SessionUser, fd: FormData) => Promise<T>;
+
+const str = (fd: FormData, k: string) => String(fd.get(k) ?? '').trim();
+const req = (fd: FormData, k: string) => {
+  const v = str(fd, k);
+  if (!v) throw new InvalidInput(`${k} required`, k);
+  return v;
+};
+const target = (fd: FormData): Target => {
+  const type = str(fd, 'type');
+  if (type !== 'project' && type !== 'artifact') throw new InvalidInput('type must be project or artifact', 'type');
+  return { type, id: req(fd, 'id') };
+};
+const entityRole = (fd: FormData) => {
+  const r = str(fd, 'role');
+  if (r !== 'admin' && r !== 'member') throw new InvalidInput('role must be admin or member', 'role');
+  return r;
+};
+
+async function run<T>(core: Core<T>, fd: FormData, view: (r: T) => ActionState): Promise<ActionState> {
+  const ctx = await getCtx();
+  const user = await requireUser();
+  let result: ActionState;
+  try {
+    result = view(await core(ctx, user, fd));
+  } catch (e) {
+    if (e instanceof DomainError) return { error: e.message };
+    ctx.log.error({ err: JSON.stringify(e instanceof Error ? e.message : String(e)) }, 'web action failed');
+    return { error: 'Something went wrong' };
+  }
+  revalidatePath('/', 'layout');
+  return result;
+}
+
+// ── Projects ────────────────────────────────────────────────────────────────
+
+export const createProjectAction: Core<{ id: string; slug: string }> = async (ctx, user, fd) => {
+  const p = await createProject(ctx, currentActor(user), { entityId: req(fd, 'entityId'), name: req(fd, 'name') });
+  return { id: p.id, slug: p.slug };
+};
+export async function createProjectForm(_: ActionState, fd: FormData) {
+  'use server';
+  return run(createProjectAction, fd, (r) => ({ ok: `Project “${r.slug}” created.` }));
+}
+
+// ── Sharing ─────────────────────────────────────────────────────────────────
+
+/** Existing user → gets the role now; unknown email → invite link (shown once). */
+export const shareAction: Core<{ inviteUrl?: string }> = async (ctx, user, fd) => {
+  const t = target(fd);
+  const email = req(fd, 'email');
+  const role = req(fd, 'role');
+  const userId = await findUserIdByEmail(ctx, email);
+  if (userId) {
+    await setShareMember(ctx, currentActor(user), t, userId, role);
+    return {};
+  }
+  return { inviteUrl: (await createInvite(ctx, currentActor(user), { email, scope: t.type, targetId: t.id, role })).url };
+};
+export async function shareForm(_: ActionState, fd: FormData) {
+  'use server';
+  return run(shareAction, fd, (r) => r.inviteUrl
+    ? { ok: 'No account with that email yet. Send them this invite link (valid 14 days):', secret: { label: 'Invite link', value: r.inviteUrl } }
+    : { ok: 'Access updated.' });
+}
+
+export const removeShareAction: Core<void> = (ctx, user, fd) => removeShareMember(ctx, currentActor(user), target(fd), req(fd, 'userId'));
+export async function removeShareForm(_: ActionState, fd: FormData) {
+  'use server';
+  return run(removeShareAction, fd, () => null);
+}
+
+export const revokeInviteAction: Core<void> = (ctx, user, fd) => revokeInvite(ctx, currentActor(user), req(fd, 'inviteId'));
+export async function revokeInviteForm(_: ActionState, fd: FormData) {
+  'use server';
+  return run(revokeInviteAction, fd, () => null);
+}
+
+// ── Entity administration ───────────────────────────────────────────────────
+
+export const setMemberRoleAction: Core<void> = (ctx, user, fd) =>
+  addEntityMember(ctx, currentActor(user), req(fd, 'entityId'), req(fd, 'userId'), entityRole(fd));
+export async function setMemberRoleForm(_: ActionState, fd: FormData) {
+  'use server';
+  return run(setMemberRoleAction, fd, () => ({ ok: 'Saved.' }));
+}
+
+export const removeMemberAction: Core<void> = (ctx, user, fd) => removeEntityMember(ctx, currentActor(user), req(fd, 'entityId'), req(fd, 'userId'));
+export async function removeMemberForm(_: ActionState, fd: FormData) {
+  'use server';
+  return run(removeMemberAction, fd, () => null);
+}
+
+/** Existing user → added now; unknown email → invite link. */
+export const inviteMemberAction: Core<{ inviteUrl?: string }> = async (ctx, user, fd) => {
+  const entityId = req(fd, 'entityId');
+  const email = req(fd, 'email');
+  const role = entityRole(fd);
+  const userId = await findUserIdByEmail(ctx, email);
+  if (userId) {
+    await addEntityMember(ctx, currentActor(user), entityId, userId, role);
+    return {};
+  }
+  return { inviteUrl: (await createInvite(ctx, currentActor(user), { email, scope: 'entity', targetId: entityId, role })).url };
+};
+export async function inviteMemberForm(_: ActionState, fd: FormData) {
+  'use server';
+  return run(inviteMemberAction, fd, (r) => r.inviteUrl
+    ? { ok: 'No account with that email yet. Send them this invite link (valid 14 days):', secret: { label: 'Invite link', value: r.inviteUrl } }
+    : { ok: 'Member added.' });
+}
+
+export const updateEntityAction: Core<void> = (ctx, user, fd) =>
+  updateEntitySettings(ctx, currentActor(user), req(fd, 'entityId'), { name: req(fd, 'name'), allowExternalSharing: fd.get('allowExternalSharing') === 'on' });
+export async function updateEntityForm(_: ActionState, fd: FormData) {
+  'use server';
+  return run(updateEntityAction, fd, () => ({ ok: 'Settings saved.' }));
+}
+
+// ── Tokens ──────────────────────────────────────────────────────────────────
+
+export function mcpSnippets(appUrl: string, token: string): { label: string; code: string }[] {
+  const url = `${appUrl}/mcp`;
+  return [
+    { label: 'Claude Code', code: `claude mcp add --transport http artifactgate ${url} --header "Authorization: Bearer ${token}"` },
+    { label: 'Codex', code: `# ~/.codex/config.toml\n[mcp_servers.artifactgate]\nurl = "${url}"\nhttp_headers = { Authorization = "Bearer ${token}" }` },
+    {
+      label: 'Cursor',
+      code: `// ~/.cursor/mcp.json\n${JSON.stringify({ mcpServers: { artifactgate: { url, headers: { Authorization: `Bearer ${token}` } } } }, null, 2)}`,
+    },
+  ];
+}
+
+export const createTokenAction: Core<{ token: string; snippets: { label: string; code: string }[] }> = async (ctx, user, fd) => {
+  const scope = str(fd, 'scope');
+  if (scope !== 'read' && scope !== 'write') throw new InvalidInput('scope must be read or write', 'scope');
+  const { token } = await createApiToken(ctx, currentActor(user), { name: req(fd, 'name'), scope, entityId: str(fd, 'entityId') || undefined });
+  return { token, snippets: mcpSnippets(ctx.config.appUrl, token) };
+};
+export async function createTokenForm(_: ActionState, fd: FormData) {
+  'use server';
+  return run(createTokenAction, fd, (r) => ({
+    ok: 'Token created. Copy it now — it will not be shown again.', secret: { label: 'Token', value: r.token }, snippets: r.snippets,
+  }));
+}
+
+export const revokeTokenAction: Core<void> = (ctx, user, fd) => revokeApiToken(ctx, currentActor(user), req(fd, 'tokenId'));
+export async function revokeTokenForm(_: ActionState, fd: FormData) {
+  'use server';
+  return run(revokeTokenAction, fd, () => null);
+}
+
+// ── Instance admin ──────────────────────────────────────────────────────────
+
+export const addIdpAction: Core<{ id: string }> = (ctx, user, fd) => {
+  const kind = str(fd, 'kind');
+  if (kind !== 'google' && kind !== 'oidc') throw new InvalidInput('kind must be google or oidc', 'kind');
+  return createIdp(ctx, currentActor(user), {
+    kind, name: str(fd, 'name'), issuer: kind === 'google' ? 'https://accounts.google.com' : req(fd, 'issuer'),
+    clientId: str(fd, 'clientId'), clientSecret: str(fd, 'clientSecret'),
+  });
+};
+export async function addIdpForm(_: ActionState, fd: FormData) {
+  'use server';
+  return run(addIdpAction, fd, () => ({ ok: 'Provider added and enabled.' }));
+}
+
+/** Only fields present in the form change; a blank secret keeps the stored one. */
+export const updateIdpAction: Core<void> = (ctx, user, fd) => updateIdp(ctx, currentActor(user), req(fd, 'id'), {
+  ...(fd.has('name') && { name: str(fd, 'name') }),
+  ...(fd.has('clientId') && { clientId: str(fd, 'clientId') }),
+  ...(str(fd, 'clientSecret') && { clientSecret: str(fd, 'clientSecret') }),
+  ...(fd.has('enabled') && { enabled: str(fd, 'enabled') === '1' }),
+});
+export async function updateIdpForm(_: ActionState, fd: FormData) {
+  'use server';
+  return run(updateIdpAction, fd, () => ({ ok: 'Saved.' }));
+}
+
+/** Creates the entity; its first admin is added now if they have an account, else gets an invite link. */
+export const createEntityAction: Core<{ inviteUrl?: string }> = async (ctx, user, fd) => {
+  const actor = currentActor(user);
+  const email = req(fd, 'adminEmail');
+  const { id } = await createEntity(ctx, actor, { slug: str(fd, 'slug'), name: str(fd, 'name') });
+  const userId = await findUserIdByEmail(ctx, email);
+  if (userId) {
+    await addEntityMember(ctx, actor, id, userId, 'admin');
+    return {};
+  }
+  return { inviteUrl: (await createInvite(ctx, actor, { email, scope: 'entity', targetId: id, role: 'admin' })).url };
+};
+export async function createEntityForm(_: ActionState, fd: FormData) {
+  'use server';
+  return run(createEntityAction, fd, (r) => r.inviteUrl
+    ? { ok: 'Entity created. Its admin has no account yet — send them this invite link:', secret: { label: 'Invite link', value: r.inviteUrl } }
+    : { ok: 'Entity created.' });
+}
+
+export const setUserStatusAction: Core<void> = (ctx, user, fd) =>
+  (str(fd, 'status') === 'active' ? reactivateUser : deactivateUser)(ctx, currentActor(user), req(fd, 'userId'));
+export async function setUserStatusForm(_: ActionState, fd: FormData) {
+  'use server';
+  return run(setUserStatusAction, fd, () => null);
+}
+
+// ── Account ─────────────────────────────────────────────────────────────────
+
+export async function signOutEverywhere() {
+  'use server';
+  const ctx = await getCtx();
+  const user = await requireUser();
+  await revokeUserSessions(ctx, user.userId, currentActor(user));
+  (await cookies()).delete(SESSION_COOKIE);
+  redirect('/login');
+}
