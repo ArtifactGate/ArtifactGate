@@ -4,7 +4,7 @@ Self-hosted artifact server for coding agents. Agents (Claude Code, Codex, Curso
 
 Design: [`docs/specs/2026-11-16-artifactgate-design.md`](docs/specs/2026-11-16-artifactgate-design.md).
 
-**Status:** Phase 1 (core + MCP). No web login or viewer yet — use the admin CLI to bootstrap.
+**Status:** Phase 2 (login + web UI: sign-in, users, entities, invites, sharing). The artifact viewer comes in Phase 3.
 
 ## Quick start (local, SQLite)
 
@@ -27,6 +27,31 @@ claude mcp add --transport http artifactgate http://localhost:3000/mcp \
 ```
 
 Then ask the agent to "publish this plan to artifactgate in entity acme, project roadmap".
+
+## Sign-in setup
+
+Sign-in is OIDC. The callback URL to register with any provider is `${APP_URL}/auth/callback` (e.g. `http://localhost:3000/auth/callback`).
+
+**First admin.** Set `BOOTSTRAP_ADMIN_EMAIL`: the first login with that (verified) email becomes instance admin. Or run `pnpm admin create-admin --email you@example.com` before the first login.
+
+**Providers.** Add them in the web UI under Admin → Login providers, or seed one at startup with `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` (or `OIDC_CLIENT_SECRET_FILE`) and optionally `OIDC_NAME`.
+
+**Google.** In Google Cloud console → APIs & Services → Credentials, create an OAuth client of type "Web application". Add the callback URL as an authorized redirect URI. Issuer: `https://accounts.google.com`.
+
+**Authentik.** Create an OAuth2/OpenID provider and an application using it; set the redirect URI to the callback URL. Use the provider's "OpenID Configuration Issuer" as the issuer (it ends with `/`).
+
+**Invites** are copy-a-link: ArtifactGate does not send email.
+
+### Local dev with the stub IdP
+
+```sh
+pnpm tsx tests/helpers/stub-idp.ts --serve      # :4000, user dev@example.com (STUB_PORT, STUB_EMAIL)
+# in .env (any client id/secret is accepted):
+#   OIDC_ISSUER=http://localhost:4000
+#   OIDC_CLIENT_ID=dev
+#   OIDC_CLIENT_SECRET=dev
+#   BOOTSTRAP_ADMIN_EMAIL=dev@example.com
+```
 
 ## Postgres
 

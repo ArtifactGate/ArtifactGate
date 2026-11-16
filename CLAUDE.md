@@ -22,3 +22,10 @@ Next.js (App Router) + TypeScript, Kysely (Postgres **and** SQLite, chosen by `D
 - Versions and blobs are immutable.
 - Held to `~/Project/common-tech/tech-standard/security.md` + `auth-hardening.md`. Deliberate divergence from common-tech `postgres-client.md`: Kysely multi-dialect instead of raw `pg`.
 - OIDC (`src/auth/oidc.ts`, openid-client v6): `enableNonRepudiationChecks` is required — openid-client does not verify id_token signatures from the token endpoint by default.
+
+## Auth
+- Layout (`src/auth/`): `idps.ts` (IdP records, secrets AES-256-GCM via HKDF of APP_SECRET), `oidc.ts` (openid-client flow), `admission.ts` (who may log in), `sessions.ts`, `tokens.ts` (agent bearer tokens).
+- Sessions: cookie `ag_session`, stored as sha256, 7 d absolute / 24 h idle TTL. Deactivating a user revokes their sessions.
+- Admission order lives only in `src/auth/admission.ts`. Login binds on (issuer, subject); email admission needs `email_verified === true`; never auto-link by email.
+- Keep the rogue-key test: it guards the `enableNonRepudiationChecks` requirement above.
+- Web server actions take the actor from the session only (never from input) and authorize before any lookup that could reveal existence.
