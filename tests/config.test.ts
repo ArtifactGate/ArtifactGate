@@ -60,3 +60,21 @@ describe('loadConfig', () => {
     }
   });
 });
+
+describe('loadConfig oidc', () => {
+  it('is absent by default', () => expect(loadConfig(base).oidc).toBeUndefined());
+  it('parses OIDC_* env', () => {
+    const c = loadConfig({ ...base, OIDC_ISSUER: 'https://idp.example.com', OIDC_CLIENT_ID: 'cid', OIDC_CLIENT_SECRET: 's', OIDC_NAME: 'Corp' });
+    expect(c.oidc).toEqual({ issuer: 'https://idp.example.com', clientId: 'cid', clientSecret: 's', name: 'Corp' });
+  });
+  it('reads OIDC_CLIENT_SECRET_FILE', () => {
+    const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'ag-')), 'sec');
+    fs.writeFileSync(f, 'filesecret\n');
+    const c = loadConfig({ ...base, OIDC_ISSUER: 'https://i.example.com', OIDC_CLIENT_ID: 'c', OIDC_CLIENT_SECRET_FILE: f });
+    expect(c.oidc?.clientSecret).toBe('filesecret');
+  });
+  it('rejects issuer without client id and vice versa', () => {
+    expect(() => loadConfig({ ...base, OIDC_ISSUER: 'https://i.example.com' })).toThrow(ConfigError);
+    expect(() => loadConfig({ ...base, OIDC_CLIENT_ID: 'c' })).toThrow(ConfigError);
+  });
+});

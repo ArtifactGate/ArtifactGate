@@ -1,0 +1,63 @@
+import { afterEach, describe, expect, it } from 'vitest';
+import { testCtx, seed } from './helpers/seed';
+import { Forbidden, InvalidInput } from '@/domain/errors';
+import { bootstrapIdpFromEnv, createIdp, getIdpWithSecret, listIdps, updateIdp } from '@/auth/idps';
+
+let cleanup: () => Promise<void>;
+afterEach(async () => { await cleanup?.(); cleanup = undefined as never; });
+const setup = async (over = {}) => {
+  const t = await testCtx(over); cleanup = t.cleanup;
+  await seed(t.ctx.db).user('admin', { admin: true });
+  await seed(t.ctx.db).user('bob');
+  return t.ctx;
+};
+const input = { kind: 'oidc' as const, name: 'Corp', issuer: 'https://idp.example.com/', clientId: 'cid', clientSecret: 'shh' };
+
+describe('idps', () => {
+  it('non-admin cannot create IdP (Forbidden)', async () => {
+    const ctx = await setup();
+    await expect(createIdp(ctx, { userId: 'bob' }, input)).rejects.toBeInstanceOf(Forbidden);
+    await expect(createIdp(ctx, { userId: 'admin', tokenId: 't' }, input)).rejects.toBeInstanceOf(Forbidden);
+  });
+  it('http issuer refused unless localhost', async () => {
+    const ctx = await setup();
+    const a = { userId: 'admin' };
+    await expect(createIdp(ctx, a, { ...input, issuer: 'http://idp.example.com' })).rejects.toBeInstanceOf(InvalidInput);
+    await expect(createIdp(ctx, a, { ...input, issuer: 'http://localhost:8080' })).resolves.toHaveProperty('id');
+  });
+  it('strips trailing slash, encrypts secret, audits, updates', async () => {
+    const ctx = await setup();
+    const { id } = await createIdp(ctx, { userId: 'admin' }, input);
+    const row = await ctx.db.selectFrom('identity_providers').selectAll().where('id', '=', id).executeTakeFirstOrThrow();
+    expect(row.issuer).toBe('https://idp.example.com');
+    expect(row.client_secret_enc).not.toContain('shh');
+    expect((await getIdpWithSecret(ctx, id))?.clientSecret).toBe('shh');
+    await updateIdp(ctx, { userId: 'admin' }, id, { enabled: false, clientSecret: 'new' });
+    expect((await getIdpWithSecret(ctx, id))?.clientSecret).toBe('new');
+    expect(await listIdps(ctx, { enabledOnly: true })).toHaveLength(0);
+    const acts = (await ctx.db.selectFrom('audit_events').select('action').execute()).map((r) => r.action);
+    expect(acts).toEqual(expect.arrayContaining(['idp.created', 'idp.updated']));
+  });
+  it('listIdps never exposes secret', async () => {
+    const ctx = await setup();
+    await createIdp(ctx, { userId: 'admin' }, input);
+    const list = await listIdps(ctx, { enabledOnly: false });
+    expect(list).toHaveLength(1);
+    expect(JSON.stringify(list)).not.toMatch(/secret|shh/i);
+  });
+  it('bootstrap creates once, idempotent', async () => {
+    const ctx = await setup({ oidc: { issuer: 'https://accounts.google.com', clientId: 'g', clientSecret: 's' } });
+    await bootstrapIdpFromEnv(ctx);
+    await bootstrapIdpFromEnv(ctx);
+    const list = await listIdps(ctx, { enabledOnly: false });
+    expect(list).toHaveLength(1);
+    expect(list[0]).toMatchObject({ kind: 'google', name: 'accounts.google.com' });
+  });
+  it('bootstrap is a no-op without config; public client stores empty secret', async () => {
+    const ctx = await setup();
+    await bootstrapIdpFromEnv(ctx);
+    expect(await listIdps(ctx, { enabledOnly: false })).toHaveLength(0);
+    const { id } = await createIdp(ctx, { userId: 'admin' }, { ...input, clientSecret: '' });
+    expect((await getIdpWithSecret(ctx, id))?.clientSecret).toBe('');
+  });
+});

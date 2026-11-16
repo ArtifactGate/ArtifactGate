@@ -9,6 +9,7 @@ export type Config = {
   bootstrapAdminEmail?: string;
   maxUploadBytes: number;
   auditRetentionDays: number;
+  oidc?: { issuer: string; clientId: string; clientSecret?: string; name?: string };
 };
 
 export class ConfigError extends Error {
@@ -75,6 +76,11 @@ export function loadConfig(env: Env): Config {
   const maxUploadBytes = positiveInt(env, 'MAX_UPLOAD_BYTES', 26214400, problems);
   const auditRetentionDays = positiveInt(env, 'AUDIT_RETENTION_DAYS', 365, problems);
 
+  const oidcIssuer = env.OIDC_ISSUER?.trim();
+  const oidcClientId = env.OIDC_CLIENT_ID?.trim();
+  const oidcSecret = readSecretish(env, 'OIDC_CLIENT_SECRET', problems);
+  if (!!oidcIssuer !== !!oidcClientId) problems.push('OIDC_ISSUER and OIDC_CLIENT_ID: set both or neither');
+
   if (problems.length) throw new ConfigError(problems);
   return {
     appUrl,
@@ -85,5 +91,8 @@ export function loadConfig(env: Env): Config {
     bootstrapAdminEmail: env.BOOTSTRAP_ADMIN_EMAIL?.trim().toLowerCase() || undefined,
     maxUploadBytes,
     auditRetentionDays,
+    ...(oidcIssuer && oidcClientId && {
+      oidc: { issuer: oidcIssuer, clientId: oidcClientId, clientSecret: oidcSecret, name: env.OIDC_NAME?.trim() || undefined },
+    }),
   };
 }
