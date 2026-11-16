@@ -1,9 +1,11 @@
 import crypto from 'node:crypto';
-import type { Kysely, Transaction } from 'kysely';
+import { sql, type Kysely, type Transaction } from 'kysely';
 import type { DB } from '@/db/types';
+import { revokeUserSessions } from '@/auth/sessions';
+import { isInstanceAdmin } from './access';
 import { recordAudit } from './audit';
-import type { AnyActor, Ctx } from './ctx';
-import { InvalidInput } from './errors';
+import type { Actor, AnyActor, Ctx } from './ctx';
+import { Forbidden, InvalidInput, NotFound } from './errors';
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -39,4 +41,35 @@ export async function ensureUser(
   if (await (trx ? create(trx) : ctx.db.transaction().execute(create))) return { id, created: true };
   const winner = await db.selectFrom('users').select('id').where('email', '=', email).executeTakeFirstOrThrow();
   return { id: winner.id, created: false };
+}
+
+async function requireInstanceAdmin(ctx: Ctx, actor: Actor): Promise<void> {
+  if (actor.tokenId || !(await isInstanceAdmin(ctx, actor.userId))) throw new Forbidden('only instance admins can manage users');
+}
+
+async function setStatus(ctx: Ctx, actor: Actor, userId: string, status: 'active' | 'deactivated', action: string): Promise<void> {
+  await requireInstanceAdmin(ctx, actor);
+  await ctx.db.transaction().execute(async (trx) => {
+    const r = await trx.updateTable('users').set({ status }).where('id', '=', userId).returning('id').executeTakeFirst();
+    if (!r) throw new NotFound('user');
+    await recordAudit(ctx, { actor, action, targetType: 'user', targetId: userId }, trx);
+  });
+}
+
+export async function deactivateUser(ctx: Ctx, actor: Actor, userId: string): Promise<void> {
+  await setStatus(ctx, actor, userId, 'deactivated', 'user.deactivated');
+  await revokeUserSessions(ctx, userId, actor);
+}
+
+export const reactivateUser = (ctx: Ctx, actor: Actor, userId: string) => setStatus(ctx, actor, userId, 'active', 'user.reactivated');
+
+export async function listUsers(ctx: Ctx, actor: Actor, input: { q?: string } = {}) {
+  await requireInstanceAdmin(ctx, actor);
+  let q = ctx.db.selectFrom('users').select(['id', 'email', 'name', 'status', 'is_instance_admin']).orderBy('email');
+  const term = input.q?.trim().toLowerCase();
+  if (term) {
+    const like = `%${term.replace(/[\\%_]/g, '\\$&')}%`;
+    q = q.where((eb) => eb.or([sql<boolean>`lower(${eb.ref('email')}) like ${like} escape '\\'`, sql<boolean>`lower(${eb.ref('name')}) like ${like} escape '\\'`]));
+  }
+  return (await q.execute()).map((u) => ({ id: u.id, email: u.email, name: u.name, status: u.status, isInstanceAdmin: Number(u.is_instance_admin) === 1 }));
 }

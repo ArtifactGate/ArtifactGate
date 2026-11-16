@@ -77,3 +77,53 @@ export async function listEntities(ctx: Ctx, actor: Actor): Promise<{ id: string
   const rows = await q.orderBy('e.slug').execute();
   return rows.map((r) => ({ id: r.id, slug: r.slug, name: r.name, role: r.role ?? (all ? 'admin' : 'guest') }));
 }
+
+/** Instance or entity admin only. Non-members get NotFound; tokens are refused. */
+async function requireEntityAdmin(ctx: Ctx, actor: Actor, entityId: string): Promise<void> {
+  if (actor.tokenId) throw new Forbidden('API tokens cannot manage entity members');
+  const e = await ctx.db.selectFrom('entities').select('id').where('id', '=', entityId).executeTakeFirst();
+  if (!e) throw new NotFound('entity');
+  if (await isInstanceAdmin(ctx, actor.userId)) return;
+  const m = await isEntityMember(ctx, actor.userId, entityId);
+  if (!m) throw new NotFound('entity');
+  if (m !== 'admin') throw new Forbidden('only entity admins can do this');
+}
+
+export async function listEntityMembers(ctx: Ctx, actor: Actor, entityId: string) {
+  await requireEntityAdmin(ctx, actor, entityId);
+  const rows = await ctx.db.selectFrom('entity_members as m').innerJoin('users as u', 'u.id', 'm.user_id')
+    .select(['m.user_id', 'u.email', 'u.name', 'm.role']).where('m.entity_id', '=', entityId).orderBy('u.email').execute();
+  return rows.map((r) => ({ userId: r.user_id, email: r.email, name: r.name, role: r.role }));
+}
+
+export async function removeEntityMember(ctx: Ctx, actor: Actor, entityId: string, userId: string): Promise<void> {
+  await requireEntityAdmin(ctx, actor, entityId);
+  await ctx.db.transaction().execute(async (trx) => {
+    const cur = await trx.selectFrom('entity_members').select('role').where('entity_id', '=', entityId).where('user_id', '=', userId).executeTakeFirst();
+    if (!cur) throw new NotFound('member');
+    if (cur.role === 'admin') {
+      const n = Number((await trx.selectFrom('entity_members').select((eb) => eb.fn.countAll().as('n'))
+        .where('entity_id', '=', entityId).where('role', '=', 'admin').executeTakeFirstOrThrow()).n);
+      if (n <= 1) throw new Conflict('cannot remove the last entity admin');
+    }
+    await trx.deleteFrom('entity_members').where('entity_id', '=', entityId).where('user_id', '=', userId).execute();
+    await recordAudit(ctx, { actor, action: 'entity.member_removed', targetType: 'user', targetId: userId, entityId }, trx);
+  });
+}
+
+export async function updateEntitySettings(
+  ctx: Ctx, actor: Actor, entityId: string, input: { name?: string; allowExternalSharing?: boolean },
+): Promise<void> {
+  await requireEntityAdmin(ctx, actor, entityId);
+  const set: { name?: string; allow_external_sharing?: 0 | 1 } = {};
+  if (input.name !== undefined) {
+    if (!input.name.trim()) throw new InvalidInput('name required', 'name');
+    set.name = input.name.trim();
+  }
+  if (input.allowExternalSharing !== undefined) set.allow_external_sharing = input.allowExternalSharing ? 1 : 0;
+  if (!Object.keys(set).length) return;
+  await ctx.db.transaction().execute(async (trx) => {
+    await trx.updateTable('entities').set(set).where('id', '=', entityId).execute();
+    await recordAudit(ctx, { actor, action: 'entity.updated', targetType: 'entity', targetId: entityId, entityId, metadata: input }, trx);
+  });
+}
