@@ -48,7 +48,7 @@ A self-hosted artifact server that every coding agent (Claude Code, Codex, Curso
 ## 5. Stack (decided)
 
 - **Next.js (App Router) + TypeScript**, one app serving UI, REST API, MCP endpoint, and content host (by `Host` header).
-- **NextAuth (Auth.js)** for browser login (owner's auth direction).
+- **`openid-client`** (panva, OpenID-certified) for browser login, with our own server-side sessions. *Changed 2026-11-16 with owner's approval from NextAuth: runtime-added IdPs, custom admission rules and (iss,sub) binding fit poorly into NextAuth callbacks/adapters, and next-auth v5 is still beta.*
 - **Kysely** as the DB adapter layer. `DB_DIALECT=postgres|sqlite` + `DATABASE_URL` in `.env`. One query code path; dialect selected at startup. Kysely migrations (TS files written in portable SQL subset; dialect branches only where unavoidable). *Divergence from `common-tech/postgres-client.md` (raw `pg` + `.sql` migrations) is deliberate — multi-dialect is a requirement. Note it in common-tech.*
 - **Storage:** `BlobStore` interface; v1 implementation = local filesystem (`STORAGE_DRIVER=local`, `STORAGE_PATH`). Content-addressed (sha256) so versions dedupe and are immutable.
 - **MCP:** official `@modelcontextprotocol/sdk`, Streamable HTTP transport at `/mcp`.
@@ -89,7 +89,7 @@ A self-hosted artifact server that every coding agent (Claude Code, Codex, Curso
 - **Account linking across IdPs:** never automatic by email. A user signing in via a new IdP whose verified email matches an existing user is denied with a message to sign in the usual way and link the new IdP from their profile page ("Linked accounts", v1). Prevents email-based takeover per `auth-hardening.md`.
 - Instance-level invite (`Invite.project = null`) admits a plain user with no project access; `role` is null. Instance admin is only granted by another instance admin in the UI.
 - First admin: `BOOTSTRAP_ADMIN_EMAIL` env; first login with that verified email becomes instance admin.
-- Sessions: DB-backed Auth.js sessions, short TTL per `auth-hardening.md`.
+- Sessions: server-side rows (sha256 of a random cookie value), absolute TTL 7 days, idle TTL 24 h, cookie HttpOnly + SameSite=Lax + Secure on https; revoked on logout, deactivation, and per-user "sign out everywhere".
 
 ### 7.2 Google group sync
 - API: **Admin SDK Directory API** (free on every Workspace / Cloud Identity edition). *Not* the Cloud Identity Groups transitive methods — verified 2026-11-16 they require Workspace Enterprise or Cloud Identity Premium (paid), which violates the free requirement.
@@ -221,7 +221,7 @@ Secrets support `<NAME>_FILE` for k8s/Docker secrets. Startup validates config a
 
 ## 12. Calls made by Claude (please check)
 
-- Next.js + NextAuth + Kysely + pino; local disk storage in v1.
+- Next.js + openid-client + Kysely + pino; local disk storage in v1.
 - MCP auth = personal API tokens in v1; OAuth later.
 - Invites are copy-a-link, no SMTP in v1.
 - Group grants admit only Google-authenticated identities; `email_verified` required.
