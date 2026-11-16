@@ -12,6 +12,7 @@ Next.js (App Router) + TypeScript, Kysely (Postgres **and** SQLite, chosen by `D
 - `pnpm test` — full suite on SQLite
 - `docker compose -f docker-compose.dev.yml up -d && pnpm test:pg` — same suite on Postgres (port 55432)
 - `pnpm typecheck`, `pnpm lint`
+- `pnpm tsx tests/helpers/stub-idp.ts --serve` — local stub OIDC provider on :4000 (`STUB_PORT`, `STUB_EMAIL`), auto-approves; dev/tests only
 - `pnpm admin <cmd>` — bootstrap CLI in `scripts/admin.mts` (create-admin, create-entity, create-token, migrate); runs as SYSTEM actor, never import it from HTTP code
 
 ## Rules
@@ -20,3 +21,4 @@ Next.js (App Router) + TypeScript, Kysely (Postgres **and** SQLite, chosen by `D
 - Non-member access returns `NotFound`, not `Forbidden` (no existence leaks).
 - Versions and blobs are immutable.
 - Held to `~/Project/common-tech/tech-standard/security.md` + `auth-hardening.md`. Deliberate divergence from common-tech `postgres-client.md`: Kysely multi-dialect instead of raw `pg`.
+- OIDC (`src/auth/oidc.ts`, openid-client v6): `enableNonRepudiationChecks` is required — openid-client does not verify id_token signatures from the token endpoint by default.

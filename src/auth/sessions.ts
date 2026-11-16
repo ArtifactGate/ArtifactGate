@@ -47,8 +47,10 @@ export async function revokeUserSessions(ctx: Ctx, userId: string, actor: AnyAct
   });
 }
 
-const cookie = (config: Pick<Config, 'appUrl'>, value: string, expires: Date) =>
-  `${SESSION_COOKIE}=${value}; Expires=${expires.toUTCString()}; Path=/; HttpOnly; SameSite=Lax${config.appUrl.startsWith('https://') ? '; Secure' : ''}`;
+/** Set-Cookie value for our first-party cookies: HttpOnly, SameSite=Lax, Path=/, Secure when APP_URL is https. */
+export const cookieHeader = (config: Pick<Config, 'appUrl'>, name: string, value: string, life: { expires: Date } | { maxAge: number }) =>
+  `${name}=${value}; ${'expires' in life ? `Expires=${life.expires.toUTCString()}` : `Max-Age=${life.maxAge}`}; Path=/; HttpOnly; SameSite=Lax${config.appUrl.startsWith('https://') ? '; Secure' : ''}`;
+const cookie = (config: Pick<Config, 'appUrl'>, value: string, expires: Date) => cookieHeader(config, SESSION_COOKIE, value, { expires });
 
 export const sessionCookie = (config: Pick<Config, 'appUrl'>, value: string, expiresAt: string) => cookie(config, value, new Date(expiresAt));
 export const clearSessionCookie = (config: Pick<Config, 'appUrl'>) => cookie(config, '', new Date(0));
