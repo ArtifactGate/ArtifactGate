@@ -1,0 +1,22 @@
+# ArtifactGate
+
+Self-hosted artifact server shared by coding agents over MCP. Free/open stack only — no paid or vendor-locked dependency in any code path.
+
+Spec: `docs/specs/2026-11-16-artifactgate-design.md`. Roadmap + plans: `~/Project/tasks/ArtifactGate/` (outside repo).
+
+## Stack
+Next.js (App Router) + TypeScript, Kysely (Postgres **and** SQLite, chosen by `DB_DIALECT`), local-disk content-addressed blob store, `@modelcontextprotocol/sdk` at `/mcp`, pino, Vitest.
+
+## Commands
+- `pnpm dev` — app on :3000
+- `pnpm test` — full suite on SQLite
+- `docker compose -f docker-compose.dev.yml up -d && pnpm test:pg` — same suite on Postgres (port 55432)
+- `pnpm typecheck`, `pnpm lint`
+- `pnpm admin <cmd>` — bootstrap CLI (create-admin, create-entity, create-token, migrate)
+
+## Rules
+- Every query must work on both dialects. Portable column types only: ids `text`, timestamps ISO-8601 `text`, booleans `integer` 0/1, JSON `text`. Run both suites before committing DB changes.
+- Domain logic lives in `src/domain/` as functions `(ctx, actor, input)`; HTTP/MCP are thin layers. Access checks go through `src/domain/access.ts` only.
+- Non-member access returns `NotFound`, not `Forbidden` (no existence leaks).
+- Versions and blobs are immutable.
+- Held to `~/Project/common-tech/tech-standard/security.md` + `auth-hardening.md`. Deliberate divergence from common-tech `postgres-client.md`: Kysely multi-dialect instead of raw `pg`.

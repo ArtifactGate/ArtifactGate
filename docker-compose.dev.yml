@@ -1,0 +1,9 @@
+# Dev/test Postgres only. `pnpm test:pg` expects it on localhost:55432.
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: artifactgate
+      POSTGRES_PASSWORD: artifactgate
+      POSTGRES_DB: artifactgate_test
+    ports: ["55432:5432"]
