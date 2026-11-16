@@ -26,6 +26,6 @@ Next.js (App Router) + TypeScript, Kysely (Postgres **and** SQLite, chosen by `D
 ## Auth
 - Layout (`src/auth/`): `idps.ts` (IdP records, secrets AES-256-GCM via HKDF of APP_SECRET), `oidc.ts` (openid-client flow), `admission.ts` (who may log in), `sessions.ts`, `tokens.ts` (agent bearer tokens).
 - Sessions: cookie `ag_session`, stored as sha256, 7 d absolute / 24 h idle TTL. Deactivating a user revokes their sessions.
-- Admission order lives only in `src/auth/admission.ts`. Login binds on (issuer, subject); email admission needs `email_verified === true`; never auto-link by email.
+- Admission order lives only in `src/auth/admission.ts`. Login binds on (issuer, subject); email admission needs `email_verified === true`; never auto-link by email to an account that already has a login. Only exception: a pre-provisioned user (zero identities, and instance admin / entity member / pending invite, e.g. created by `pnpm admin`) binds on first verified login.
 - Keep the rogue-key test: it guards the `enableNonRepudiationChecks` requirement above.
 - Web server actions take the actor from the session only (never from input) and authorize before any lookup that could reveal existence.
