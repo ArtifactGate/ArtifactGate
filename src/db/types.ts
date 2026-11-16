@@ -20,6 +20,15 @@ export interface AuditEventsTable {
   id: string; at: string; actor_type: 'user' | 'token' | 'system'; actor_id: string | null; action: string;
   target_type: string | null; target_id: string | null; entity_id: string | null; ip: string | null; metadata: string;
 }
+export interface IdentityProvidersTable { id: string; kind: 'google' | 'oidc'; name: string; issuer: string; client_id: string; client_secret_enc: string; enabled: Bool; created_at: string }
+export interface IdentitiesTable { id: string; user_id: string; provider_id: string; issuer: string; subject: string; email: string; created_at: string }
+export interface SessionsTable { id: string; user_id: string; token_hash: string; created_at: string; last_seen_at: string; expires_at: string }
+export interface LoginAttemptsTable { id: string; provider_id: string; state: string; nonce: string; code_verifier: string; return_to: string; link_user_id: string | null; created_at: string }
+export interface InvitesTable {
+  id: string; email: string; scope: 'entity' | 'project' | 'artifact'; target_id: string;
+  role: 'admin' | 'member' | 'viewer' | 'commenter' | 'editor' | 'owner'; token_hash: string; created_by: string;
+  expires_at: string; accepted_at: string | null; accepted_by: string | null; created_at: string;
+}
 
 export interface DB {
   users: UsersTable;
@@ -32,4 +41,9 @@ export interface DB {
   share_members: ShareMembersTable;
   api_tokens: ApiTokensTable;
   audit_events: AuditEventsTable;
+  identity_providers: IdentityProvidersTable;
+  identities: IdentitiesTable;
+  sessions: SessionsTable;
+  login_attempts: LoginAttemptsTable;
+  invites: InvitesTable;
 }

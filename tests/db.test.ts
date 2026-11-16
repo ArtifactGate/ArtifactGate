@@ -48,4 +48,19 @@ describe('db', () => {
     expect(row.created_at).toBe(at);
     expect(Number(row.is_instance_admin)).toBe(1);
   });
+
+  it('identities unique(issuer, subject)', async () => {
+    await seedArtifact();
+    await db.insertInto('identity_providers').values({ id: 'p1', kind: 'oidc', name: 'P', issuer: 'https://i', client_id: 'c', client_secret_enc: 'x', enabled: 1, created_at: now() }).execute();
+    const row = (id: string) => ({ id, user_id: 'u1', provider_id: 'p1', issuer: 'https://i', subject: 's', email: 'u1@x.com', created_at: now() });
+    await db.insertInto('identities').values(row('i1')).execute();
+    await expect(db.insertInto('identities').values(row('i2')).execute()).rejects.toThrow();
+  });
+
+  it('sessions token_hash unique', async () => {
+    await seedArtifact();
+    const row = (id: string) => ({ id, user_id: 'u1', token_hash: 'h', created_at: now(), last_seen_at: now(), expires_at: now() });
+    await db.insertInto('sessions').values(row('s1')).execute();
+    await expect(db.insertInto('sessions').values(row('s2')).execute()).rejects.toThrow();
+  });
 });
