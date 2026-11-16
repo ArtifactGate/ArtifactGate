@@ -174,3 +174,18 @@ export async function acceptInvite(ctx: Ctx, userId: string, token: string): Pro
   if (!ok) throw new InvalidInput('this invite is no longer valid');
   return { scope: inv.scope, targetId: inv.target_id };
 }
+
+/**
+ * For the invite page: has this invite already been accepted by this user (e.g. automatically at their first login)?
+ * Only then does it reveal where the invite points. Unknown token → null.
+ */
+export async function inviteStatusForUser(ctx: Ctx, userId: string, token: string): Promise<
+  { acceptedByMe: true; scope: InviteScope; targetId: string; entitySlug?: string } | { acceptedByMe: false } | null
+> {
+  const inv = await ctx.db.selectFrom('invites').select(['scope', 'target_id', 'accepted_by']).where('token_hash', '=', hash(token)).executeTakeFirst();
+  if (!inv) return null;
+  if (inv.accepted_by !== userId) return { acceptedByMe: false };
+  if (inv.scope !== 'entity') return { acceptedByMe: true, scope: inv.scope, targetId: inv.target_id };
+  const e = await ctx.db.selectFrom('entities').select('slug').where('id', '=', inv.target_id).executeTakeFirst();
+  return { acceptedByMe: true, scope: 'entity', targetId: inv.target_id, ...(e && { entitySlug: e.slug }) };
+}

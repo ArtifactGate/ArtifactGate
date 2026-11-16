@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import crypto from 'node:crypto';
 import { testCtx, seed } from './helpers/seed';
-import { acceptInvite, acceptInvitesForEmail, assertGrantAllowed, createInvite, listInvites, revokeInvite } from '@/domain/invites';
+import { acceptInvite, acceptInvitesForEmail, assertGrantAllowed, createInvite, inviteStatusForUser, listInvites, revokeInvite } from '@/domain/invites';
 import { Forbidden, InvalidInput } from '@/domain/errors';
 
 let cleanup: () => Promise<void>;
@@ -142,5 +142,18 @@ describe('invites', () => {
     expect(await ctx.db.selectFrom('share_members').select('user_id').where('user_id', '=', 'bob').execute()).toHaveLength(0);
     expect(await ctx.db.selectFrom('entity_members').select('user_id').where('user_id', '=', 'bob').execute()).toHaveLength(1);
     expect(await ctx.db.selectFrom('invites').select('id').where('accepted_at', 'is', null).execute()).toHaveLength(1);
+  });
+
+  it('inviteStatusForUser: accepted by me → target; by someone else / pending → not mine; unknown → null', async () => {
+    const { ctx } = await setup();
+    const p = await createInvite(ctx, boss, { email: 'bob@x.com', scope: 'project', targetId: 'p1', role: 'viewer' });
+    const e = await createInvite(ctx, boss, { email: 'bob@x.com', scope: 'entity', targetId: 'e1', role: 'member' });
+    expect(await inviteStatusForUser(ctx, 'bob', tok(p.url))).toEqual({ acceptedByMe: false });
+    await acceptInvite(ctx, 'bob', tok(p.url));
+    await acceptInvite(ctx, 'bob', tok(e.url));
+    expect(await inviteStatusForUser(ctx, 'bob', tok(p.url))).toEqual({ acceptedByMe: true, scope: 'project', targetId: 'p1' });
+    expect(await inviteStatusForUser(ctx, 'bob', tok(e.url))).toEqual({ acceptedByMe: true, scope: 'entity', targetId: 'e1', entitySlug: 'e1' });
+    expect(await inviteStatusForUser(ctx, 'ed', tok(p.url))).toEqual({ acceptedByMe: false });
+    expect(await inviteStatusForUser(ctx, 'bob', 'agi_nope')).toBeNull();
   });
 });

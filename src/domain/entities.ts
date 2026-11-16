@@ -86,7 +86,7 @@ export async function listEntities(ctx: Ctx, actor: Actor): Promise<{ id: string
 }
 
 /** Instance or entity admin only. Non-members get NotFound; tokens are refused. */
-async function requireEntityAdmin(ctx: Ctx, actor: Actor, entityId: string): Promise<void> {
+export async function requireEntityAdmin(ctx: Ctx, actor: Actor, entityId: string): Promise<void> {
   if (actor.tokenId) throw new Forbidden('API tokens cannot manage entity members');
   const e = await ctx.db.selectFrom('entities').select('id').where('id', '=', entityId).executeTakeFirst();
   if (!e) throw new NotFound('entity');

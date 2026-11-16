@@ -1,9 +1,9 @@
 import type { Metadata } from 'next';
-import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { listIdps } from '@/auth/idps';
 import { DomainError, Forbidden } from '@/domain/errors';
-import { acceptInvite } from '@/domain/invites';
+import { acceptInvite, inviteStatusForUser } from '@/domain/invites';
+import type { Ctx } from '@/domain/ctx';
 import { getCtx } from '@/runtime';
 import { optionalUser } from '@/web/session';
 
@@ -12,7 +12,7 @@ export const metadata: Metadata = { title: 'Invitation' };
 /** Fixed copy per code; the page never renders query text. */
 const ERRORS: Record<string, string> = {
   invalid: 'This invite link is not valid. Ask the person who invited you for a new one.',
-  used: 'This invite has already been accepted. If it was sent to you, you already have access: signing in with an invited email accepts its invites automatically.',
+  used: 'This invite has already been used by someone else.',
   expired: 'This invite has expired. Ask the person who invited you for a new one.',
   wrong_email: 'This invite was sent to a different email address. Sign in with that account to accept it.',
   inactive: 'Your account is not active. Contact an administrator.',
@@ -29,7 +29,13 @@ const CODE_BY_MESSAGE: Record<string, string> = {
   'this invite is no longer valid': 'failed',
 };
 const codeFor = (e: DomainError) => Object.hasOwn(CODE_BY_MESSAGE, e.message) ? CODE_BY_MESSAGE[e.message] : e instanceof Forbidden ? 'not_allowed' : 'failed';
-const DEST = { entity: () => '/', project: (id: string) => `/p/${id}`, artifact: (id: string) => `/a/${id}` };
+/** Where an invite this user already accepted points (signing in with an invited email accepts it automatically); null otherwise. */
+async function acceptedTarget(ctx: Ctx, userId: string, token: string): Promise<string | null> {
+  const s = await inviteStatusForUser(ctx, userId, token);
+  if (!s?.acceptedByMe) return null;
+  if (s.scope === 'entity') return s.entitySlug ? `/e/${s.entitySlug}` : '/';
+  return s.scope === 'project' ? `/p/${s.targetId}` : `/a/${s.targetId}`;
+}
 
 export default async function InvitePage({ params, searchParams }: PageProps<'/invite/[token]'>) {
   const { token } = await params;
@@ -41,15 +47,22 @@ export default async function InvitePage({ params, searchParams }: PageProps<'/i
     'use server';
     const u = await optionalUser();
     if (!u) redirect(`/invite/${token}`);
-    let to: string;
+    const ctx = await getCtx();
+    let code: string | null = null;
     try {
-      const r = await acceptInvite(await getCtx(), u.userId, token);
-      to = DEST[r.scope](r.targetId);
+      await acceptInvite(ctx, u.userId, token);
     } catch (e) {
-      if (e instanceof DomainError) redirect(`/invite/${token}?error=${codeFor(e)}`);
-      throw e;
+      if (!(e instanceof DomainError)) throw e;
+      code = codeFor(e);
     }
-    redirect(to);
+    // Success, or already accepted by this user earlier → go to what it shares.
+    const to = await acceptedTarget(ctx, u.userId, token);
+    redirect(to ?? `/invite/${token}?error=${code ?? 'failed'}`);
+  }
+
+  if (user) {
+    const to = await acceptedTarget(await getCtx(), user.userId, token);
+    if (to) redirect(to);
   }
 
   const idps = user ? [] : await listIdps(await getCtx(), { enabledOnly: true });
@@ -65,7 +78,6 @@ export default async function InvitePage({ params, searchParams }: PageProps<'/i
             </p>
           </div>
           {message && <p className="alert alert-error" role="alert">{message}</p>}
-          {error === 'used' && user && <Link className="btn btn-block" href="/">Go to Home</Link>}
           {user ? (
             <form action={accept}><button className="btn btn-primary btn-block" type="submit">Accept invite</button></form>
           ) : (

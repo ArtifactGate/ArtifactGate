@@ -4,9 +4,9 @@ import { redirect } from 'next/navigation';
 import { createIdp, updateIdp } from '@/auth/idps';
 import { revokeUserSessions, SESSION_COOKIE, type SessionUser } from '@/auth/sessions';
 import { createApiToken, revokeApiToken } from '@/auth/tokens';
-import type { Target } from '@/domain/access';
+import { requireRole, type Target } from '@/domain/access';
 import type { Ctx } from '@/domain/ctx';
-import { addEntityMember, createEntity, removeEntityMember, updateEntitySettings } from '@/domain/entities';
+import { addEntityMember, createEntity, removeEntityMember, requireEntityAdmin, updateEntitySettings } from '@/domain/entities';
 import { DomainError, InvalidInput } from '@/domain/errors';
 import { createInvite, revokeInvite } from '@/domain/invites';
 import { createProject } from '@/domain/projects';
@@ -81,6 +81,8 @@ export const shareAction: Core<{ inviteUrl?: string }> = async (ctx, user, fd) =
   const t = target(fd);
   const email = req(fd, 'email');
   const role = req(fd, 'role');
+  // Authorize before looking the email up, so the outcome never reveals whether an account exists.
+  await requireRole(ctx, currentActor(user), t, 'owner');
   const userId = await findUserIdByEmail(ctx, email);
   if (userId) {
     await setShareMember(ctx, currentActor(user), t, userId, role);
@@ -127,6 +129,8 @@ export const inviteMemberAction: Core<{ inviteUrl?: string }> = async (ctx, user
   const entityId = req(fd, 'entityId');
   const email = req(fd, 'email');
   const role = entityRole(fd);
+  // Authorize before looking the email up (no account enumeration; non-members get NotFound).
+  await requireEntityAdmin(ctx, currentActor(user), entityId);
   const userId = await findUserIdByEmail(ctx, email);
   if (userId) {
     await addEntityMember(ctx, currentActor(user), entityId, userId, role);

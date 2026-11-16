@@ -5,7 +5,7 @@ import { Forbidden, NotFound } from '@/domain/errors';
 import { countVersions } from '@/domain/artifacts';
 import { resolveEntity } from '@/domain/entities';
 import { getProject } from '@/domain/projects';
-import { addIdpAction, createProjectAction, createTokenAction, shareAction } from '@/web/actions';
+import { addIdpAction, createProjectAction, createTokenAction, inviteMemberAction, shareAction } from '@/web/actions';
 import { seed, testCtx } from './helpers/seed';
 
 let ctx: Ctx;
@@ -97,5 +97,39 @@ describe('page queries', () => {
     await ctx.db.insertInto('versions').values([v('v1', 'a1', 1), v('v2', 'a1', 2), v('v3', 'a2', 1)]).execute();
     expect(Object.fromEntries(await countVersions(ctx, ['a1', 'a2']))).toEqual({ a1: 2, a2: 1 });
     expect((await countVersions(ctx, [])).size).toBe(0);
+  });
+});
+
+describe('no account enumeration through add-by-email', () => {
+  // bob@x.com has an account; ghost@x.com does not. Callers without rights must not be able to tell them apart.
+  const outcome = (p: Promise<unknown>) => p.then(() => 'ok', (e: Error) => `${e.constructor.name}: ${e.message}`);
+
+  it('inviteMemberAction: non-member and plain member get the same refusal for known and unknown emails', async () => {
+    const s = seed(ctx.db);
+    await s.user('eve');
+    await s.user('mia');
+    await s.member('acme', 'mia', 'member');
+    for (const who of ['eve', 'mia']) {
+      const known = await outcome(inviteMemberAction(ctx, as(who), form({ entityId: 'acme', email: 'bob@x.com', role: 'member' })));
+      const unknown = await outcome(inviteMemberAction(ctx, as(who), form({ entityId: 'acme', email: 'ghost@x.com', role: 'member' })));
+      expect(known).toBe(unknown);
+      expect(known).toMatch(who === 'eve' ? /^NotFound/ : /^Forbidden/);
+    }
+    expect(await ctx.db.selectFrom('invites').selectAll().execute()).toEqual([]);
+  });
+
+  it('shareAction: non-member and viewer get the same refusal for known and unknown emails', async () => {
+    const s = seed(ctx.db);
+    await s.user('eve');
+    await s.user('vic');
+    await s.project('p1', 'acme', 'alice');
+    await s.share('project', 'p1', 'vic', 'viewer');
+    for (const who of ['eve', 'vic']) {
+      const known = await outcome(shareAction(ctx, as(who), form({ type: 'project', id: 'p1', email: 'bob@x.com', role: 'viewer' })));
+      const unknown = await outcome(shareAction(ctx, as(who), form({ type: 'project', id: 'p1', email: 'ghost@x.com', role: 'viewer' })));
+      expect(known).toBe(unknown);
+      expect(known).toMatch(who === 'eve' ? /^NotFound/ : /^Forbidden/);
+    }
+    expect(await ctx.db.selectFrom('invites').selectAll().execute()).toEqual([]);
   });
 });
