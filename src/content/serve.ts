@@ -1,0 +1,51 @@
+import { effectiveRole } from '@/domain/access';
+import type { Ctx } from '@/domain/ctx';
+import { normalizeFilePath } from '@/domain/paths';
+import { renderMarkdownPage } from './markdown';
+import { verifyContentToken } from './token';
+
+const NOT_FOUND = () => new Response('Not found', { status: 404, headers: { 'content-type': 'text/plain; charset=utf-8', 'x-content-type-options': 'nosniff' } });
+
+/**
+ * Serves one file of one version on the isolated content host. Every failure (bad token, lost access,
+ * deleted artifact, bad or missing path) is the same 404. Never sets or reads cookies.
+ */
+export async function serveContentFile(ctx: Ctx, input: { versionId: string; token: string; path: string }): Promise<Response> {
+  const auth = verifyContentToken(ctx.config.appSecret, input.token, { versionId: input.versionId });
+  if (!auth) return NOT_FOUND();
+
+  const v = await ctx.db.selectFrom('versions as v').innerJoin('artifacts as a', 'a.id', 'v.artifact_id')
+    .select(['v.artifact_id', 'a.kind', 'a.title']).where('v.id', '=', input.versionId).executeTakeFirst();
+  if (!v) return NOT_FOUND();
+  // Re-checked on every request so revoked access stops working immediately, not when the token expires.
+  if (!(await effectiveRole(ctx, { userId: auth.userId }, { type: 'artifact', id: v.artifact_id }))) return NOT_FOUND();
+
+  const entry = v.kind === 'markdown' ? 'index.md' : 'index.html';
+  let path: string;
+  try {
+    path = normalizeFilePath(input.path === '' ? entry : input.path.endsWith('/') ? `${input.path}index.html` : input.path);
+  } catch {
+    return NOT_FOUND();
+  }
+  const file = await ctx.db.selectFrom('version_files').select(['blob_sha256', 'content_type'])
+    .where('version_id', '=', input.versionId).where('path', '=', path).executeTakeFirst();
+  if (!file) return NOT_FOUND();
+  const bytes = await ctx.blobs.get(file.blob_sha256);
+  if (!bytes) {
+    ctx.log.error({ sha: file.blob_sha256 }, 'blob missing for version file');
+    return NOT_FOUND();
+  }
+
+  const isMarkdown = path.toLowerCase().endsWith('.md');
+  const body = isMarkdown ? renderMarkdownPage(new TextDecoder().decode(bytes), v.title) : bytes;
+  return new Response(body as BodyInit, {
+    status: 200,
+    headers: {
+      'content-type': isMarkdown ? 'text/html; charset=utf-8' : file.content_type,
+      'x-content-type-options': 'nosniff',
+      'referrer-policy': 'no-referrer',
+      'cache-control': 'private, max-age=300',
+      'content-security-policy': `frame-ancestors ${new URL(ctx.config.appUrl).origin}; base-uri 'none'; form-action 'none'`,
+    },
+  });
+}

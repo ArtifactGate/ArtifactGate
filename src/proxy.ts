@@ -1,0 +1,25 @@
+import { NextResponse, type NextRequest } from 'next/server';
+import { classifyHost } from '@/content/host';
+
+const notFound = () => new NextResponse('Not found', { status: 404, headers: { 'content-type': 'text/plain; charset=utf-8' } });
+
+/**
+ * One app, two origins. Content hosts (v-<versionId>.<CONTENT_DOMAIN>) only serve /t/<token>/<path>,
+ * rewritten to the internal /content route; the app host never serves /content.
+ */
+export function proxy(req: NextRequest) {
+  const cfg = { appUrl: process.env.APP_URL ?? 'http://localhost:3000', contentDomain: process.env.CONTENT_DOMAIN ?? 'content.localhost' };
+  const host = classifyHost(cfg, req.headers.get('host') ?? '');
+  const path = req.nextUrl.pathname;
+
+  if (host.kind === 'content') {
+    const m = /^\/t\/([A-Za-z0-9_-]+)\/(.*)$/.exec(path);
+    if (!m) return notFound();
+    const url = req.nextUrl.clone();
+    url.pathname = `/content/${host.versionId}/${m[1]}/${m[2]}`;
+    return NextResponse.rewrite(url);
+  }
+  if (path === '/content' || path.startsWith('/content/')) return notFound();
+  if (host.kind === 'unknown' && process.env.NODE_ENV === 'production') return notFound();
+  return NextResponse.next();
+}
