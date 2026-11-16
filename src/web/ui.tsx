@@ -1,6 +1,7 @@
 'use client';
 
 import { useActionState, useState, type ReactNode } from 'react';
+import { useRouter } from 'next/navigation';
 import type { ActionState } from './actions';
 
 type ServerAction = (prev: ActionState, fd: FormData) => Promise<ActionState>;
@@ -58,5 +59,20 @@ export function CopyButton({ text }: { text: string }) {
     >
       {copied ? 'Copied' : 'Copy'}
     </button>
+  );
+}
+
+/** Version picker for the viewer: navigates to ?v=N (keeps the rest of the path). */
+export function VersionSelect({ current, versions, base }: { current: number; versions: { number: number; label: string }[]; base: string }) {
+  const router = useRouter();
+  return (
+    <select
+      className="version-select"
+      aria-label="Version"
+      value={current}
+      onChange={(e) => router.push(`${base}?v=${e.target.value}`)}
+    >
+      {versions.map((v) => <option key={v.number} value={v.number}>{v.label}</option>)}
+    </select>
   );
 }
