@@ -3,7 +3,7 @@ import { beginLogin, LoginError } from '@/auth/oidc';
 import { getSessionUser, SESSION_COOKIE } from '@/auth/sessions';
 import { getCtx } from '@/runtime';
 
-// POST from Settings → Accounts: starts a login that binds the new identity to the signed-in user.
+// POST from Account → Linked accounts: starts a login that binds the new identity to the signed-in user.
 export async function POST(req: NextRequest, { params }: RouteContext<'/auth/link/[idp]'>) {
   const ctx = await getCtx();
   const back = (to: string) => Response.redirect(new URL(to, ctx.config.appUrl), 303);

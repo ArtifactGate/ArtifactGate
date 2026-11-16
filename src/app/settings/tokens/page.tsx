@@ -5,8 +5,9 @@ import { getCtx } from '@/runtime';
 import { createTokenForm, revokeTokenForm } from '@/web/actions';
 import { currentActor, fmtDate, isPast, requireUser } from '@/web/session';
 import { ActionForm } from '@/web/ui';
+import { AccountSettingsHeader } from '@/web/tabs';
 
-export const metadata: Metadata = { title: 'API tokens' };
+export const metadata: Metadata = { title: 'Account settings · API tokens' };
 
 export default async function TokensPage() {
   const user = await requireUser('/settings/tokens');
@@ -16,12 +17,8 @@ export default async function TokensPage() {
 
   return (
     <main className="page">
-      <div className="page-head">
-        <div>
-          <h1>API tokens</h1>
-          <p className="sub">Personal tokens let your coding agents publish and read artifacts over MCP at <code>{ctx.config.appUrl}/mcp</code>.</p>
-        </div>
-      </div>
+      <AccountSettingsHeader active="tokens" user={user} />
+      <p className="sub">Personal tokens let your coding agents publish and read artifacts over MCP at <code>{ctx.config.appUrl}/mcp</code>.</p>
 
       <section className="card" aria-labelledby="new">
         <div className="card-head"><h2 id="new">New token</h2></div>

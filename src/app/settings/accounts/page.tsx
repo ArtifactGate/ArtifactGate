@@ -3,8 +3,9 @@ import { listIdentities, listIdps } from '@/auth/idps';
 import { getCtx } from '@/runtime';
 import { signOutEverywhere } from '@/web/actions';
 import { fmtDate, loginErrorMessage, requireUser } from '@/web/session';
+import { AccountSettingsHeader } from '@/web/tabs';
 
-export const metadata: Metadata = { title: 'Accounts' };
+export const metadata: Metadata = { title: 'Account settings · Linked accounts' };
 
 export default async function AccountsPage({ searchParams }: PageProps<'/settings/accounts'>) {
   const user = await requireUser('/settings/accounts');
@@ -14,12 +15,7 @@ export default async function AccountsPage({ searchParams }: PageProps<'/setting
 
   return (
     <main className="page">
-      <div className="page-head">
-        <div>
-          <h1>Accounts</h1>
-          <p className="sub">Signed in as {user.name} ({user.email}).</p>
-        </div>
-      </div>
+      <AccountSettingsHeader active="accounts" user={user} />
       {error && <p className="alert alert-error" role="alert">{error}</p>}
 
       <section className="card" aria-labelledby="linked">

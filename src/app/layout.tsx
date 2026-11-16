@@ -24,8 +24,8 @@ export default async function RootLayout({ children }: LayoutProps<'/'>) {
               <>
                 <nav className="nav" aria-label="Main">
                   <Link href="/">Home</Link>
-                  <Link href="/settings/tokens">Tokens</Link>
-                  <Link href="/settings/accounts">Accounts</Link>
+                  <Link href="/library">Library</Link>
+                  <Link href="/settings/accounts">Account</Link>
                   {user.isInstanceAdmin && <Link href="/admin">Admin</Link>}
                 </nav>
                 <div className="who">

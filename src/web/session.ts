@@ -35,7 +35,7 @@ export async function orNotFound<T>(p: Promise<T>): Promise<T> {
 const LOGIN_ERRORS: Record<string, string> = {
   expired: 'Your sign-in attempt expired. Please try again.',
   denied: 'Sign-in was not allowed. If you expected access, ask an administrator to invite you.',
-  link_required: 'This email already has an account. Sign in with the provider you used before, then link this one under Settings → Accounts.',
+  link_required: 'This email already has an account. Sign in with the provider you used before, then link this one under Account → Linked accounts.',
   inactive: 'This account has been deactivated. Contact an administrator.',
   provider: 'The sign-in provider is unavailable right now. Please try again later.',
 };

@@ -32,7 +32,7 @@ Then ask the agent to "publish this plan to artifactgate in entity acme, project
 
 Sign-in is OIDC. The callback URL to register with any provider is `${APP_URL}/auth/callback` (e.g. `http://localhost:3000/auth/callback`).
 
-**First admin.** Set `BOOTSTRAP_ADMIN_EMAIL`: the first login with that (verified) email becomes instance admin. Or run `pnpm admin create-admin --email you@example.com` before the first login: a user created by the CLI (instance admin, or entity admin via `create-entity --admin-email`) has no login yet, so their first sign-in with a verified matching email binds that login to the account. Once an account has a login, another provider with the same email must be linked while signed in (Settings → Accounts).
+**First admin.** Set `BOOTSTRAP_ADMIN_EMAIL`: the first login with that (verified) email becomes instance admin. Or run `pnpm admin create-admin --email you@example.com` before the first login: a user created by the CLI (instance admin, or entity admin via `create-entity --admin-email`) has no login yet, so their first sign-in with a verified matching email binds that login to the account. Once an account has a login, another provider with the same email must be linked while signed in (Account → Linked accounts).
 
 **Providers.** Add them in the web UI under Admin → Login providers, or seed one at startup with `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` (or `OIDC_CLIENT_SECRET_FILE`) and optionally `OIDC_NAME`.
 
