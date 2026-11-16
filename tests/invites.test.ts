@@ -115,4 +115,32 @@ describe('invites', () => {
     expect(await ctx.db.selectFrom('share_members').select('target_id').where('user_id', '=', 'bob').execute()).toHaveLength(1);
     expect(crypto).toBeDefined();
   });
+
+  it('owner invite refused at accept after member removed from entity', async () => {
+    const { ctx } = await setup();
+    const { url } = await createInvite(ctx, boss, { email: 'mem@x.com', scope: 'project', targetId: 'p1', role: 'owner' });
+    await ctx.db.deleteFrom('entity_members').where('user_id', '=', 'mem').execute();
+    await expect(acceptInvite(ctx, 'mem', tok(url))).rejects.toThrow(Forbidden);
+    expect(await ctx.db.selectFrom('share_members').select('user_id').where('user_id', '=', 'mem').execute()).toHaveLength(0);
+    expect((await ctx.db.selectFrom('invites').select('accepted_at').executeTakeFirstOrThrow()).accepted_at).toBeNull();
+  });
+
+  it('external invite refused at accept after allow_external_sharing turned off', async () => {
+    const { ctx } = await setup();
+    const { url } = await createInvite(ctx, boss, { email: 'bob@x.com', scope: 'project', targetId: 'p1', role: 'viewer' });
+    await ctx.db.updateTable('entities').set({ allow_external_sharing: 0 }).execute();
+    await expect(acceptInvite(ctx, 'bob', tok(url))).rejects.toThrow(/external sharing is disabled/);
+    expect(await ctx.db.selectFrom('share_members').select('user_id').where('user_id', '=', 'bob').execute()).toHaveLength(0);
+  });
+
+  it('acceptInvitesForEmail skips a now-disallowed invite but applies the others', async () => {
+    const { ctx } = await setup();
+    await createInvite(ctx, boss, { email: 'bob@x.com', scope: 'project', targetId: 'p1', role: 'viewer' });
+    await createInvite(ctx, boss, { email: 'bob@x.com', scope: 'entity', targetId: 'e1', role: 'member' });
+    await ctx.db.updateTable('entities').set({ allow_external_sharing: 0 }).execute();
+    expect(await ctx.db.transaction().execute((trx) => acceptInvitesForEmail(ctx, trx, 'bob', 'bob@x.com'))).toBe(1);
+    expect(await ctx.db.selectFrom('share_members').select('user_id').where('user_id', '=', 'bob').execute()).toHaveLength(0);
+    expect(await ctx.db.selectFrom('entity_members').select('user_id').where('user_id', '=', 'bob').execute()).toHaveLength(1);
+    expect(await ctx.db.selectFrom('invites').select('id').where('accepted_at', 'is', null).execute()).toHaveLength(1);
+  });
 });

@@ -104,7 +104,7 @@ export async function revokeInvite(ctx: Ctx, actor: Actor, id: string): Promise<
   });
 }
 
-/** Claims the invite (guarded against double use), applies it without downgrading, audits. False if the target is gone. */
+/** Claims the invite (guarded against double use), applies it without downgrading, audits. False if the target is gone; throws Forbidden if sharing rules now forbid it. */
 async function apply(ctx: Ctx, trx: Transaction<DB>, inv: InvitesTable, userId: string): Promise<boolean> {
   let entityId: string;
   if (inv.scope === 'entity') {
@@ -116,6 +116,9 @@ async function apply(ctx: Ctx, trx: Transaction<DB>, inv: InvitesTable, userId: 
       : await trx.selectFrom('artifacts').select('entity_id').where('id', '=', inv.target_id).where('deleted_at', 'is', null).executeTakeFirst();
     if (!row) return false;
     entityId = row.entity_id;
+    // Re-check at accept time: membership and the entity's sharing policy may have changed since the invite was created.
+    const m = await trx.selectFrom('entity_members').select('user_id').where('entity_id', '=', entityId).where('user_id', '=', userId).executeTakeFirst();
+    await assertGrantAllowed(ctx, trx, { entityId, userIsEntityMember: !!m, role: inv.role });
   }
   const claimed = await trx.updateTable('invites').set({ accepted_at: iso(), accepted_by: userId })
     .where('id', '=', inv.id).where('accepted_at', 'is', null).executeTakeFirst();
@@ -148,7 +151,13 @@ export async function acceptInvitesForEmail(ctx: Ctx, trx: Transaction<DB>, user
   const pending = await trx.selectFrom('invites').selectAll()
     .where('email', '=', email.trim().toLowerCase()).where('accepted_at', 'is', null).where('expires_at', '>', iso()).execute();
   let n = 0;
-  for (const inv of pending) if (await apply(ctx, trx, inv, userId)) n++;
+  for (const inv of pending) {
+    try {
+      if (await apply(ctx, trx, inv, userId)) n++;
+    } catch (e) {
+      if (!(e instanceof Forbidden)) throw e; // now disallowed: leave unaccepted, keep going
+    }
+  }
   return n;
 }
 
