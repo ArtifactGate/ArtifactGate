@@ -12,11 +12,11 @@ import { testDb } from './test-db';
 const now = () => new Date().toISOString();
 
 export async function testCtx(over: Partial<Config> = {}): Promise<{ ctx: Ctx; cleanup: () => Promise<void>; blobDir: string }> {
-  const { db, cleanup } = await testDb();
+  const { db, cleanup, dialect, url: dbUrl } = await testDb();
   const blobDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ag-blobs-'));
   const config: Config = {
     appUrl: 'http://localhost:3000', contentDomain: 'content.localhost', appSecret: 'x'.repeat(32),
-    db: { dialect: 'sqlite', url: '' }, storage: { driver: 'local', path: blobDir },
+    db: { dialect, url: dbUrl }, storage: { driver: 'local', path: blobDir },
     maxUploadBytes: 26214400, auditRetentionDays: 365, ...over,
   };
   const ctx: Ctx = { db, blobs: createBlobStore(config.storage), config, log: pino({ level: 'silent' }) };

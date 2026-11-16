@@ -1,0 +1,237 @@
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { NextRequest } from 'next/server';
+import { testCtx, seed } from './helpers/seed';
+import { startStubIdp, type StubIdp } from './helpers/stub-idp';
+import { admitLogin } from '@/auth/admission';
+import { createIdp } from '@/auth/idps';
+import { beginLogin } from '@/auth/oidc';
+import { createSession, getSessionUser } from '@/auth/sessions';
+import { createInvite } from '@/domain/invites';
+import type { Ctx } from '@/domain/ctx';
+import type { LoginClaims } from '@/auth/oidc';
+
+let cleanups: (() => Promise<void>)[] = [];
+afterEach(async () => { for (const c of cleanups.reverse()) await c(); cleanups = []; });
+
+const ISS = 'https://idp.example.com/';
+const setup = async (over = {}) => {
+  const t = await testCtx(over); cleanups.push(t.cleanup);
+  const s = seed(t.ctx.db);
+  await s.user('boss', { admin: true });
+  await s.entity('acme', 'boss');
+  await s.member('acme', 'boss', 'admin');
+  await s.project('p1', 'acme', 'boss');
+  for (const [id, issuer] of [['idp1', ISS], ['idp2', 'https://other.example.com']]) {
+    await t.ctx.db.insertInto('identity_providers').values({ id, kind: 'oidc', name: id, issuer, client_id: 'c', client_secret_enc: 'x', enabled: 1, created_at: new Date().toISOString() }).execute();
+  }
+  return { ctx: t.ctx, s };
+};
+const claims = (o: Partial<LoginClaims> = {}): LoginClaims => ({ iss: ISS, sub: 'sub-1', email: 'Bob@X.com', emailVerified: true, ...o });
+const bind = (ctx: Ctx, userId: string, iss = ISS, sub = 'sub-1') =>
+  ctx.db.insertInto('identities').values({ id: `${iss}${sub}`, user_id: userId, provider_id: 'idp1', issuer: iss, subject: sub, email: 'x', created_at: new Date().toISOString() }).execute();
+const identities = (ctx: Ctx) => ctx.db.selectFrom('identities').selectAll().execute();
+const audits = (ctx: Ctx, action: string) => ctx.db.selectFrom('audit_events').selectAll().where('action', '=', action).execute();
+const invite = (ctx: Ctx, email = 'bob@x.com', scope: 'entity' | 'project' = 'entity') =>
+  createInvite(ctx, { userId: 'boss' }, { email, scope, targetId: scope === 'entity' ? 'acme' : 'p1', role: scope === 'entity' ? 'member' : 'viewer' });
+
+describe('admitLogin', () => {
+  it('rule 1: known (iss, sub) -> its user; deactivated -> inactive', async () => {
+    const { ctx, s } = await setup();
+    await s.user('bob');
+    await bind(ctx, 'bob');
+    expect(await admitLogin(ctx, { idpId: 'idp1', claims: claims({ email: undefined, emailVerified: false }) })).toEqual({ userId: 'bob' });
+    expect(await admitLogin(ctx, { idpId: 'idp1', claims: claims(), linkUserId: 'bob' })).toEqual({ userId: 'bob' });
+    await ctx.db.updateTable('users').set({ status: 'deactivated' }).where('id', '=', 'bob').execute();
+    expect(await admitLogin(ctx, { idpId: 'idp1', claims: claims() })).toEqual({ refused: 'inactive' });
+    // issuer is matched exactly: without the trailing slash it is a different identity
+    expect(await admitLogin(ctx, { idpId: 'idp1', claims: claims({ iss: 'https://idp.example.com' }) })).toEqual({ refused: 'link_required' });
+  });
+
+  it('rule 2: linkUserId binds a new identity to that user and audits', async () => {
+    const { ctx, s } = await setup();
+    await s.user('bob');
+    expect(await admitLogin(ctx, { idpId: 'idp2', claims: claims({ iss: 'https://other.example.com', email: 'else@y.com', emailVerified: false }), linkUserId: 'bob' })).toEqual({ userId: 'bob' });
+    expect(await identities(ctx)).toMatchObject([{ user_id: 'bob', provider_id: 'idp2', issuer: 'https://other.example.com', subject: 'sub-1' }]);
+    expect(await audits(ctx, 'identity.linked')).toHaveLength(1);
+    await ctx.db.updateTable('users').set({ status: 'deactivated' }).where('id', '=', 'bob').execute();
+    expect(await admitLogin(ctx, { idpId: 'idp1', claims: claims({ sub: 'other' }), linkUserId: 'bob' })).toEqual({ refused: 'inactive' });
+    expect(await admitLogin(ctx, { idpId: 'idp1', claims: claims({ sub: 'other' }), linkUserId: 'ghost' })).toEqual({ refused: 'denied' });
+    expect(await identities(ctx)).toHaveLength(1);
+  });
+
+  it('linking an identity owned by another user -> denied', async () => {
+    const { ctx, s } = await setup();
+    await s.user('bob');
+    await s.user('eve');
+    await bind(ctx, 'bob');
+    expect(await admitLogin(ctx, { idpId: 'idp1', claims: claims(), linkUserId: 'eve' })).toEqual({ refused: 'denied' });
+    expect(await identities(ctx)).toMatchObject([{ user_id: 'bob' }]);
+  });
+
+  it('rule 3: unverified or missing email -> denied; unverified email with pending invite -> denied', async () => {
+    const { ctx } = await setup();
+    await invite(ctx);
+    expect(await admitLogin(ctx, { idpId: 'idp1', claims: claims({ emailVerified: false }) })).toEqual({ refused: 'denied' });
+    expect(await admitLogin(ctx, { idpId: 'idp1', claims: claims({ email: undefined }) })).toEqual({ refused: 'denied' });
+    expect(await ctx.db.selectFrom('users').select('id').where('email', '=', 'bob@x.com').execute()).toHaveLength(0);
+    const [r] = await audits(ctx, 'login.refused');
+    expect(r.actor_type).toBe('system');
+    expect(JSON.parse(r.metadata)).toMatchObject({ reason: 'denied', issuer: ISS, email: 'bob@x.com' });
+  });
+
+  it('rule 4: existing user with that email -> link_required, never auto-linked', async () => {
+    const { ctx } = await setup();
+    await ctx.db.insertInto('users').values({ id: 'bob', email: 'bob@x.com', name: 'bob', status: 'active', is_instance_admin: 0, created_at: new Date().toISOString() }).execute();
+    await invite(ctx);
+    expect(await admitLogin(ctx, { idpId: 'idp1', claims: claims() })).toEqual({ refused: 'link_required' });
+    expect(await identities(ctx)).toHaveLength(0);
+  });
+
+  it('rule 5: pending invite -> user + identity + accepted invites, atomically', async () => {
+    const { ctx } = await setup();
+    await invite(ctx);
+    await invite(ctx, 'bob@x.com', 'project');
+    const r = await admitLogin(ctx, { idpId: 'idp1', claims: claims({ name: 'Bob B' }) });
+    if (!('userId' in r)) throw new Error(`refused: ${r.refused}`);
+    const u = await ctx.db.selectFrom('users').selectAll().where('id', '=', r.userId).executeTakeFirstOrThrow();
+    expect(u).toMatchObject({ email: 'bob@x.com', name: 'Bob B', is_instance_admin: 0 });
+    expect(await identities(ctx)).toMatchObject([{ user_id: r.userId, issuer: ISS, subject: 'sub-1', email: 'bob@x.com' }]);
+    expect(await ctx.db.selectFrom('invites').select('accepted_by').execute()).toEqual([{ accepted_by: r.userId }, { accepted_by: r.userId }]);
+    expect(await ctx.db.selectFrom('entity_members').select('role').where('user_id', '=', r.userId).execute()).toEqual([{ role: 'member' }]);
+    expect(await audits(ctx, 'login.succeeded')).toHaveLength(1);
+  });
+
+  it('rule 5: expired invite, or every invite now disallowed -> denied, nothing created', async () => {
+    const { ctx } = await setup();
+    await invite(ctx, 'bob@x.com', 'project');
+    await ctx.db.updateTable('entities').set({ allow_external_sharing: 0 }).execute();
+    expect(await admitLogin(ctx, { idpId: 'idp1', claims: claims() })).toEqual({ refused: 'denied' });
+    await ctx.db.updateTable('invites').set({ expires_at: new Date(Date.now() - 1000).toISOString() }).execute();
+    await ctx.db.updateTable('entities').set({ allow_external_sharing: 1 }).execute();
+    expect(await admitLogin(ctx, { idpId: 'idp1', claims: claims() })).toEqual({ refused: 'denied' });
+    expect(await ctx.db.selectFrom('users').select('id').where('email', '=', 'bob@x.com').execute()).toHaveLength(0);
+    expect(await identities(ctx)).toHaveLength(0);
+  });
+
+  it('second IdP with same verified email while logged out -> link_required, no identity row', async () => {
+    const { ctx } = await setup();
+    await invite(ctx);
+    expect(await admitLogin(ctx, { idpId: 'idp1', claims: claims() })).toHaveProperty('userId');
+    expect(await admitLogin(ctx, { idpId: 'idp2', claims: claims({ iss: 'https://other.example.com', sub: 'x' }) })).toEqual({ refused: 'link_required' });
+    expect(await identities(ctx)).toHaveLength(1);
+  });
+
+  it('rule 6: bootstrap admin only when no instance admin exists', async () => {
+    const { ctx } = await setup({ bootstrapAdminEmail: 'bob@x.com' });
+    // boss is an instance admin already
+    expect(await admitLogin(ctx, { idpId: 'idp1', claims: claims() })).toEqual({ refused: 'denied' });
+    await ctx.db.updateTable('users').set({ is_instance_admin: 0 }).execute();
+    expect(await admitLogin(ctx, { idpId: 'idp1', claims: claims({ email: 'someone@x.com' }) })).toEqual({ refused: 'denied' });
+    const r = await admitLogin(ctx, { idpId: 'idp1', claims: claims() });
+    if (!('userId' in r)) throw new Error(`refused: ${r.refused}`);
+    expect(await ctx.db.selectFrom('users').select(['email', 'is_instance_admin']).where('id', '=', r.userId).executeTakeFirst()).toEqual({ email: 'bob@x.com', is_instance_admin: 1 });
+    expect(await identities(ctx)).toHaveLength(1);
+  });
+
+  it('concurrent first logins: exactly one bootstrap admin, the others refused', async () => {
+    const { ctx } = await setup({ bootstrapAdminEmail: 'bob@x.com' });
+    await ctx.db.updateTable('users').set({ is_instance_admin: 0 }).execute();
+    const rs = await Promise.all(['a', 'b', 'c'].map((sub) => admitLogin(ctx, { idpId: 'idp1', claims: claims({ sub }) })));
+    expect(rs.filter((r) => 'userId' in r)).toHaveLength(1);
+    // Losers see either the new user (link_required) or the new admin (denied), depending on commit timing.
+    expect(rs.filter((r) => 'refused' in r && ['link_required', 'denied'].includes(r.refused)), JSON.stringify(rs)).toHaveLength(2);
+    expect(await ctx.db.selectFrom('users').select('id').where('is_instance_admin', '=', 1).execute()).toHaveLength(1);
+    expect(await identities(ctx)).toHaveLength(1);
+  });
+
+  it('concurrent logins of one new identity -> same user, one identity', async () => {
+    const { ctx } = await setup();
+    await invite(ctx);
+    const rs = await Promise.all([1, 2, 3].map(() => admitLogin(ctx, { idpId: 'idp1', claims: claims() })));
+    const ids = new Set(rs.map((r) => ('userId' in r ? r.userId : r.refused)));
+    expect(ids.size).toBe(1);
+    expect(await identities(ctx)).toHaveLength(1);
+  });
+
+  it('rule 7: nothing matches -> denied', async () => {
+    const { ctx } = await setup();
+    expect(await admitLogin(ctx, { idpId: 'idp1', claims: claims() })).toEqual({ refused: 'denied' });
+  });
+});
+
+describe('callback route (end to end against stub IdP)', () => {
+  let ctx: Ctx;
+  let idp: StubIdp;
+  let idp2: StubIdp;
+  let idpId: string;
+  let idp2Id: string;
+  let GET: (req: NextRequest) => Promise<Response>;
+  const done: (() => Promise<void>)[] = [];
+
+  beforeAll(async () => {
+    const t = await testCtx(); done.push(t.cleanup);
+    const c = t.ctx.config;
+    Object.assign(process.env, {
+      APP_URL: c.appUrl, CONTENT_DOMAIN: c.contentDomain, APP_SECRET: c.appSecret, DB_DIALECT: c.db.dialect,
+      DATABASE_URL: c.db.url, STORAGE_PATH: c.storage.path, LOG_LEVEL: 'silent',
+    });
+    ctx = await (await import('@/runtime')).getCtx(); // the route's own ctx, on the same database
+    done.push(() => ctx.db.destroy());
+    GET = (await import('@/app/auth/callback/route')).GET;
+    idp = await startStubIdp({ email: 'bob@x.com' }); done.push(idp.close);
+    idp2 = await startStubIdp({ email: 'bob@x.com' }); done.push(idp2.close);
+    const s = seed(ctx.db);
+    await s.user('boss', { admin: true });
+    await s.entity('acme', 'boss');
+    idpId = (await createIdp(ctx, { userId: 'boss' }, { kind: 'oidc', name: 'One', issuer: idp.issuer, clientId: 'ag', clientSecret: 's' })).id;
+    idp2Id = (await createIdp(ctx, { userId: 'boss' }, { kind: 'oidc', name: 'Two', issuer: idp2.issuer, clientId: 'ag', clientSecret: 's' })).id;
+    await createInvite(ctx, { userId: 'boss' }, { email: 'bob@x.com', scope: 'entity', targetId: 'acme', role: 'member' });
+  });
+  afterAll(async () => { for (const c of done.reverse()) await c(); });
+
+  const callback = async (id: string, extra: { linkUserId?: string; cookie?: string } = {}) => {
+    const r = await beginLogin(ctx, { idpId: id, returnTo: '/after?x=1', linkUserId: extra.linkUserId });
+    const res = await fetch(r.redirectUrl, { redirect: 'manual' });
+    const url = res.headers.get('location')!;
+    const cookie = [r.attemptCookie.split(';')[0], extra.cookie].filter(Boolean).join('; ');
+    return GET(new NextRequest(url, { headers: { cookie } }));
+  };
+  const setCookies = (res: Response) => res.headers.getSetCookie();
+
+  it('invited user: 303 to returnTo with a session cookie; login cookie cleared', async () => {
+    const res = await callback(idpId);
+    expect(res.status).toBe(303);
+    expect(res.headers.get('location')).toBe('http://localhost:3000/after?x=1');
+    const sc = setCookies(res);
+    expect(sc.some((c) => c.startsWith('ag_login=;') && c.includes('Max-Age=0'))).toBe(true);
+    const session = sc.find((c) => c.startsWith('ag_session='))!;
+    const u = await getSessionUser(ctx, session.split(';')[0].slice('ag_session='.length));
+    expect(u).toMatchObject({ email: 'bob@x.com' });
+  });
+
+  it('same email via a second IdP -> 303 /login?error=link_required, no session', async () => {
+    const res = await callback(idp2Id);
+    expect(res.status).toBe(303);
+    expect(res.headers.get('location')).toBe('http://localhost:3000/login?error=link_required');
+    expect(setCookies(res).some((c) => c.startsWith('ag_session='))).toBe(false);
+    expect(setCookies(res).some((c) => c.startsWith('ag_login=;'))).toBe(true);
+  });
+
+  it('link attempt: needs the linker\'s own session; links and keeps that session', async () => {
+    const bob = await ctx.db.selectFrom('users').select('id').where('email', '=', 'bob@x.com').executeTakeFirstOrThrow();
+    const boss = await createSession(ctx, 'boss');
+    const wrong = await callback(idp2Id, { linkUserId: bob.id, cookie: `ag_session=${boss.cookieValue}` });
+    expect(wrong.headers.get('location')).toBe('http://localhost:3000/login?error=denied');
+    const own = await createSession(ctx, bob.id);
+    const res = await callback(idp2Id, { linkUserId: bob.id, cookie: `ag_session=${own.cookieValue}` });
+    expect(res.status).toBe(303);
+    expect(res.headers.get('location')).toBe('http://localhost:3000/after?x=1');
+    expect(setCookies(res).some((c) => c.startsWith('ag_session='))).toBe(false);
+    expect(await ctx.db.selectFrom('identities').select('user_id').where('issuer', '=', idp2.issuer).execute()).toEqual([{ user_id: bob.id }]);
+  });
+
+  it('missing login cookie -> /login?error=expired', async () => {
+    const res = await GET(new NextRequest('http://localhost:3000/auth/callback?code=x&state=y'));
+    expect(res.headers.get('location')).toBe('http://localhost:3000/login?error=expired');
+  });
+});
