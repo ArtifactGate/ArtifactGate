@@ -67,3 +67,25 @@ export async function isInstanceAdmin(ctx: Ctx, userId: string): Promise<boolean
   const u = await ctx.db.selectFrom('users').select(['is_instance_admin', 'status']).where('id', '=', userId).executeTakeFirst();
   return !!u && u.status === 'active' && Number(u.is_instance_admin) === 1;
 }
+
+/**
+ * Gate for creating things directly in an entity (projects, loose artifacts): entity members and instance admins only.
+ * External collaborators get Forbidden; actors with no relation to the entity get NotFound.
+ */
+export async function requireEntityCreator(ctx: Ctx, actor: Actor, entityId: string): Promise<void> {
+  const exists = await ctx.db.selectFrom('entities').select('id').where('id', '=', entityId).executeTakeFirst();
+  const user = await ctx.db.selectFrom('users').select('status').where('id', '=', actor.userId).executeTakeFirst();
+  if (!exists || !user || user.status !== 'active') throw new NotFound('entity');
+  if (actor.tokenEntityId && actor.tokenEntityId !== entityId) throw new NotFound('entity');
+  if (actor.tokenScope === 'read') throw new Forbidden('read-only token');
+  if (actor.tokenProjectId) throw new Forbidden('token is limited to one project');
+  if ((await isInstanceAdmin(ctx, actor.userId)) || (await isEntityMember(ctx, actor.userId, entityId))) return;
+  const anyShare = await ctx.db.selectFrom('share_members as s')
+    .leftJoin('projects as p', (j) => j.onRef('p.id', '=', 's.target_id').on('s.target_type', '=', 'project'))
+    .leftJoin('artifacts as a', (j) => j.onRef('a.id', '=', 's.target_id').on('s.target_type', '=', 'artifact'))
+    .select('s.user_id').where('s.user_id', '=', actor.userId)
+    .where((eb) => eb.or([eb('p.entity_id', '=', entityId), eb('a.entity_id', '=', entityId)]))
+    .executeTakeFirst();
+  if (anyShare) throw new Forbidden('only entity members can create here');
+  throw new NotFound('entity');
+}

@@ -1,0 +1,162 @@
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import fs from 'node:fs';
+import path from 'node:path';
+import type { Ctx } from '@/domain/ctx';
+import { getArtifact, listArtifacts, publishArtifact, readArtifactFile, updateArtifact, type FileInput } from '@/domain/artifacts';
+import { createProject } from '@/domain/projects';
+import { Forbidden, InvalidInput, NotFound } from '@/domain/errors';
+import { seed, testCtx } from './helpers/seed';
+
+let ctx: Ctx;
+let blobDir: string;
+let cleanup: () => Promise<void>;
+
+beforeEach(async () => {
+  ({ ctx, cleanup, blobDir } = await testCtx());
+  const s = seed(ctx.db);
+  for (const u of ['m', 'v', 'x', 'stranger']) await s.user(u);
+  await s.entity('e1', 'm');
+  await s.member('e1', 'm');
+  await s.member('e1', 'v');
+  await s.project('p1', 'e1', 'm');
+  await s.share('project', 'p1', 'm', 'editor');
+  await s.share('project', 'p1', 'v', 'viewer');
+  await s.share('project', 'p1', 'x', 'editor'); // external collaborator
+});
+afterEach(async () => cleanup());
+
+const html = (body: string, extra: FileInput[] = []): FileInput[] => [{ path: 'index.html', content: `<h1>${body}</h1>`, encoding: 'utf8' }, ...extra];
+const css: FileInput = { path: 'style.css', content: 'h1{color:red}', encoding: 'utf8' };
+const text = async (artifactId: string, p: string, version?: number) =>
+  new TextDecoder().decode((await readArtifactFile(ctx, { userId: 'm' }, { artifactId, path: p, version })).bytes);
+const countFiles = (d: string): number =>
+  fs.readdirSync(d, { withFileTypes: true }).reduce((n, e) => n + (e.isDirectory() ? countFiles(path.join(d, e.name)) : 1), 0);
+
+describe('publish', () => {
+  it('publish html into project creates v1 with files', async () => {
+    const { artifact, version } = await publishArtifact(ctx, { userId: 'm' }, { entityId: 'e1', projectId: 'p1', title: 'My Plan', kind: 'html', files: html('v1', [css]) });
+    expect(version.number).toBe(1);
+    expect(artifact.slug).toBe('my-plan');
+    expect(artifact.current_version_id).toBe(version.id);
+    const got = await getArtifact(ctx, { userId: 'v' }, { artifactId: artifact.id });
+    expect(got.files.map((f) => f.path).sort()).toEqual(['index.html', 'style.css']);
+    expect(await text(artifact.id, 'index.html')).toBe('<h1>v1</h1>');
+  });
+
+  it('publish loose artifact makes creator owner', async () => {
+    const { artifact } = await publishArtifact(ctx, { userId: 'm' }, { entityId: 'e1', title: 'Loose', kind: 'markdown', files: [{ path: 'index.md', content: '# hi', encoding: 'utf8' }] });
+    expect(artifact.project_id).toBeNull();
+    const share = await ctx.db.selectFrom('share_members').selectAll().where('target_id', '=', artifact.id).execute();
+    expect(share).toMatchObject([{ target_type: 'artifact', user_id: 'm', role: 'owner' }]);
+    await expect(getArtifact(ctx, { userId: 'v' }, { artifactId: artifact.id })).rejects.toBeInstanceOf(NotFound);
+  });
+
+  it('publish without index.html → InvalidInput', async () => {
+    await expect(publishArtifact(ctx, { userId: 'm' }, { entityId: 'e1', projectId: 'p1', title: 'x', kind: 'html', files: [css] })).rejects.toBeInstanceOf(InvalidInput);
+  });
+
+  it('oversized upload → InvalidInput and no blob written', async () => {
+    ctx.config.maxUploadBytes = 10;
+    await expect(publishArtifact(ctx, { userId: 'm' }, { entityId: 'e1', projectId: 'p1', title: 'x', kind: 'html', files: html('this is way more than ten bytes') })).rejects.toBeInstanceOf(InvalidInput);
+    expect(countFiles(blobDir)).toBe(0);
+  });
+
+  it('bad path in any file → InvalidInput and no blob written', async () => {
+    await expect(publishArtifact(ctx, { userId: 'm' }, { entityId: 'e1', projectId: 'p1', title: 'x', kind: 'html', files: html('ok', [{ path: '../evil.js', content: 'x', encoding: 'utf8' }]) })).rejects.toBeInstanceOf(InvalidInput);
+    expect(countFiles(blobDir)).toBe(0);
+  });
+
+  it('slug collision in entity gets -2 suffix', async () => {
+    await publishArtifact(ctx, { userId: 'm' }, { entityId: 'e1', projectId: 'p1', title: 'Same', kind: 'html', files: html('a') });
+    const { artifact } = await publishArtifact(ctx, { userId: 'm' }, { entityId: 'e1', projectId: 'p1', title: 'Same', kind: 'html', files: html('b') });
+    expect(artifact.slug).toBe('same-2');
+  });
+
+  it('viewer cannot publish (Forbidden); non-member gets NotFound', async () => {
+    await expect(publishArtifact(ctx, { userId: 'v' }, { entityId: 'e1', projectId: 'p1', title: 'x', kind: 'html', files: html('x') })).rejects.toBeInstanceOf(Forbidden);
+    await expect(publishArtifact(ctx, { userId: 'stranger' }, { entityId: 'e1', projectId: 'p1', title: 'x', kind: 'html', files: html('x') })).rejects.toBeInstanceOf(NotFound);
+  });
+
+  it("external collaborator can't publish loose artifact into entity (Forbidden)", async () => {
+    await expect(publishArtifact(ctx, { userId: 'x' }, { entityId: 'e1', title: 'x', kind: 'html', files: html('x') })).rejects.toBeInstanceOf(Forbidden);
+    // but can publish into the project they're editor on
+    await expect(publishArtifact(ctx, { userId: 'x' }, { entityId: 'e1', projectId: 'p1', title: 'x', kind: 'html', files: html('x') })).resolves.toBeTruthy();
+  });
+
+  it('projectId from another entity → InvalidInput', async () => {
+    const s = seed(ctx.db);
+    await s.entity('e2', 'm');
+    await s.project('p2', 'e2', 'm');
+    await s.share('project', 'p2', 'm', 'owner');
+    await expect(publishArtifact(ctx, { userId: 'm' }, { entityId: 'e1', projectId: 'p2', title: 'x', kind: 'html', files: html('x') })).rejects.toBeInstanceOf(InvalidInput);
+  });
+});
+
+describe('versions', () => {
+  it('update creates v2; v1 files unchanged and readable', async () => {
+    const { artifact } = await publishArtifact(ctx, { userId: 'm' }, { entityId: 'e1', projectId: 'p1', title: 'P', kind: 'html', files: html('one') });
+    const v2 = await updateArtifact(ctx, { userId: 'm' }, { artifactId: artifact.id, files: html('two'), message: 'second' });
+    expect(v2.number).toBe(2);
+    expect(await text(artifact.id, 'index.html')).toBe('<h1>two</h1>');
+    expect(await text(artifact.id, 'index.html', 1)).toBe('<h1>one</h1>');
+  });
+
+  it('identical file in v1 and v2 stored once (same sha)', async () => {
+    const { artifact } = await publishArtifact(ctx, { userId: 'm' }, { entityId: 'e1', projectId: 'p1', title: 'P', kind: 'html', files: html('one', [css]) });
+    await updateArtifact(ctx, { userId: 'm' }, { artifactId: artifact.id, files: html('two', [css]) });
+    const v1 = await getArtifact(ctx, { userId: 'm' }, { artifactId: artifact.id, version: 1 });
+    const v2 = await getArtifact(ctx, { userId: 'm' }, { artifactId: artifact.id, version: 2 });
+    expect(v1.files.find((f) => f.path === 'style.css')!.sha256).toBe(v2.files.find((f) => f.path === 'style.css')!.sha256);
+    expect(countFiles(blobDir)).toBe(3); // one css + two html
+  });
+
+  it('20 concurrent updates yield numbers 2..21 with no gaps', async () => {
+    const { artifact } = await publishArtifact(ctx, { userId: 'm' }, { entityId: 'e1', projectId: 'p1', title: 'P', kind: 'html', files: html('0') });
+    const results = await Promise.all(Array.from({ length: 20 }, (_, i) => updateArtifact(ctx, { userId: 'm' }, { artifactId: artifact.id, files: html(String(i + 1)) })));
+    expect(results.map((v) => v.number).sort((a, b) => a - b)).toEqual(Array.from({ length: 20 }, (_, i) => i + 2));
+    const cur = await getArtifact(ctx, { userId: 'm' }, { artifactId: artifact.id });
+    expect(cur.version.number).toBe(21);
+  });
+
+  it('viewer cannot update (Forbidden)', async () => {
+    const { artifact } = await publishArtifact(ctx, { userId: 'm' }, { entityId: 'e1', projectId: 'p1', title: 'P', kind: 'html', files: html('0') });
+    await expect(updateArtifact(ctx, { userId: 'v' }, { artifactId: artifact.id, files: html('1') })).rejects.toBeInstanceOf(Forbidden);
+  });
+
+  it('unknown version → NotFound', async () => {
+    const { artifact } = await publishArtifact(ctx, { userId: 'm' }, { entityId: 'e1', projectId: 'p1', title: 'P', kind: 'html', files: html('0') });
+    await expect(getArtifact(ctx, { userId: 'm' }, { artifactId: artifact.id, version: 9 })).rejects.toBeInstanceOf(NotFound);
+  });
+});
+
+describe('list and audit', () => {
+  it('list returns only visible, excludes soft-deleted', async () => {
+    const a = await publishArtifact(ctx, { userId: 'm' }, { entityId: 'e1', projectId: 'p1', title: 'In project', kind: 'html', files: html('a') });
+    await publishArtifact(ctx, { userId: 'm' }, { entityId: 'e1', title: 'Loose mine', kind: 'html', files: html('b') });
+    const del = await publishArtifact(ctx, { userId: 'm' }, { entityId: 'e1', projectId: 'p1', title: 'Gone', kind: 'html', files: html('c') });
+    await ctx.db.updateTable('artifacts').set({ deleted_at: new Date().toISOString() }).where('id', '=', del.artifact.id).execute();
+
+    expect((await listArtifacts(ctx, { userId: 'm' }, { entityId: 'e1' })).map((x) => x.title).sort()).toEqual(['In project', 'Loose mine']);
+    expect((await listArtifacts(ctx, { userId: 'v' }, { entityId: 'e1' })).map((x) => x.title)).toEqual(['In project']);
+    expect((await listArtifacts(ctx, { userId: 'm' }, { projectId: 'p1' })).map((x) => x.id)).toEqual([a.artifact.id]);
+    expect(await listArtifacts(ctx, { userId: 'stranger' }, {})).toEqual([]);
+  });
+
+  it('audit rows artifact.published / artifact.versioned written', async () => {
+    const { artifact } = await publishArtifact(ctx, { userId: 'm' }, { entityId: 'e1', projectId: 'p1', title: 'P', kind: 'html', files: html('0') });
+    await updateArtifact(ctx, { userId: 'm' }, { artifactId: artifact.id, files: html('1') });
+    const rows = await ctx.db.selectFrom('audit_events').select(['action', 'target_id', 'entity_id']).where('target_id', '=', artifact.id).orderBy('at').execute();
+    expect(rows.map((r) => r.action)).toEqual(['artifact.published', 'artifact.versioned']);
+    expect(rows.every((r) => r.entity_id === 'e1')).toBe(true);
+  });
+});
+
+describe('projects', () => {
+  it('entity member creates project and becomes owner; external collaborator cannot', async () => {
+    const p = await createProject(ctx, { userId: 'v' }, { entityId: 'e1', name: 'New Thing' });
+    expect(p.slug).toBe('new-thing');
+    const share = await ctx.db.selectFrom('share_members').selectAll().where('target_id', '=', p.id).execute();
+    expect(share).toMatchObject([{ target_type: 'project', user_id: 'v', role: 'owner' }]);
+    await expect(createProject(ctx, { userId: 'x' }, { entityId: 'e1', name: 'Nope' })).rejects.toBeInstanceOf(Forbidden);
+  });
+});
