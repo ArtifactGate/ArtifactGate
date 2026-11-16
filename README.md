@@ -1,36 +1,46 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# ArtifactGate
 
-## Getting Started
+Self-hosted artifact server for coding agents. Agents (Claude Code, Codex, Cursor, …) publish HTML and Markdown artifacts over MCP; people view, diff, and comment on them. Free and open stack only: runs on Postgres or SQLite and local disk, on any host.
 
-First, run the development server:
+Design: [`docs/specs/2026-11-16-artifactgate-design.md`](docs/specs/2026-11-16-artifactgate-design.md).
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
+**Status:** Phase 1 (core + MCP). No web login or viewer yet — use the admin CLI to bootstrap.
+
+## Quick start (local, SQLite)
+
+```sh
+pnpm install
+cp .env.example .env          # then set APP_SECRET to 32+ random bytes: openssl rand -hex 32
+mkdir -p data
+pnpm admin migrate
+pnpm admin create-admin  --email you@example.com
+pnpm admin create-entity --slug acme --name "Acme" --admin-email you@example.com
+pnpm admin create-token  --email you@example.com --name laptop   # prints ag_… once
 pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Connect an agent (Claude Code shown):
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+```sh
+claude mcp add --transport http artifactgate http://localhost:3000/mcp \
+  --header "Authorization: Bearer ag_…"
+```
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+Then ask the agent to "publish this plan to artifactgate in entity acme, project roadmap".
 
-## Learn More
+## Postgres
 
-To learn more about Next.js, take a look at the following resources:
+Set `DB_DIALECT=postgres` and `DATABASE_URL=postgres://user:pass@host:5432/db`. Migrations run on startup.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## MCP tools
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+`list_entities`, `list_projects`, `list_artifacts`, `publish_artifact`, `update_artifact`, `get_artifact`, `read_artifact_file`.
 
-## Deploy on Vercel
+## Development
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+```sh
+pnpm test                                         # SQLite
+docker compose -f docker-compose.dev.yml up -d
+pnpm test:pg                                      # Postgres
+pnpm typecheck && pnpm lint
+```

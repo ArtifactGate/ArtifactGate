@@ -1,8 +1,6 @@
 import { handleMcp } from '@/mcp/http';
 import { getCtx } from '@/runtime';
 
-export const runtime = 'nodejs';
-export const dynamic = 'force-dynamic';
-
+// Route handlers are dynamic and run on Node by default (cacheComponents forbids segment config here).
 const handler = async (req: Request) => handleMcp(await getCtx(), req);
 export { handler as GET, handler as POST, handler as DELETE };

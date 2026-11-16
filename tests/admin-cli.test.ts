@@ -1,0 +1,48 @@
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import type { Ctx } from '@/domain/ctx';
+import { authenticateBearer } from '@/auth/tokens';
+import { run } from '../scripts/admin.mts';
+import { testCtx } from './helpers/seed';
+
+let ctx: Ctx;
+let cleanup: () => Promise<void>;
+let out: string[];
+beforeEach(async () => {
+  ({ ctx, cleanup } = await testCtx());
+  out = [];
+});
+afterEach(async () => cleanup());
+const io = { log: (s: string) => out.push(s) };
+
+describe('admin cli', () => {
+  it('create-admin twice yields one user', async () => {
+    expect(await run(['create-admin', '--email', 'Boss@Acme.com', '--name', 'Boss'], ctx, io)).toBe(0);
+    expect(await run(['create-admin', '--email', 'boss@acme.com'], ctx, io)).toBe(0);
+    const users = await ctx.db.selectFrom('users').selectAll().execute();
+    expect(users).toHaveLength(1);
+    expect(users[0]).toMatchObject({ email: 'boss@acme.com', is_instance_admin: 1 });
+  });
+
+  it('create-entity makes admin-email an entity admin', async () => {
+    await run(['create-admin', '--email', 'boss@acme.com'], ctx, io);
+    expect(await run(['create-entity', '--slug', 'acme', '--name', 'Acme', '--admin-email', 'lead@acme.com'], ctx, io)).toBe(0);
+    const m = await ctx.db.selectFrom('entity_members as em').innerJoin('users as u', 'u.id', 'em.user_id').select(['u.email', 'em.role']).execute();
+    expect(m).toEqual([{ email: 'lead@acme.com', role: 'admin' }]);
+  });
+
+  it('create-token prints ag_ token that authenticates', async () => {
+    await run(['create-admin', '--email', 'boss@acme.com'], ctx, io);
+    expect(await run(['create-token', '--email', 'boss@acme.com', '--name', 'laptop'], ctx, io)).toBe(0);
+    const token = out.join('\n').match(/ag_[A-Za-z0-9_-]{43}/)![0];
+    expect(await authenticateBearer(ctx, `Bearer ${token}`)).toMatchObject({ tokenScope: 'write' });
+  });
+
+  it('create-token for unknown email fails', async () => {
+    expect(await run(['create-token', '--email', 'nobody@x.com', '--name', 'x'], ctx, io)).toBe(1);
+  });
+
+  it('unknown command exits non-zero with usage', async () => {
+    expect(await run(['nope'], ctx, io)).toBe(1);
+    expect(out.join('\n')).toMatch(/usage/i);
+  });
+});

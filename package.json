@@ -10,7 +10,7 @@
     "test": "TEST_DB_DIALECT=sqlite vitest run",
     "test:pg": "TEST_DB_DIALECT=postgres TEST_DATABASE_URL=postgres://artifactgate:artifactgate@localhost:55432/artifactgate_test vitest run",
     "typecheck": "next typegen && tsc --noEmit",
-    "admin": "tsx scripts/admin.ts"
+    "admin": "tsx scripts/admin.mts"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
