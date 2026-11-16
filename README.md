@@ -4,7 +4,7 @@ Self-hosted artifact server for coding agents. Agents (Claude Code, Codex, Curso
 
 Design: [`docs/specs/2026-11-16-artifactgate-design.md`](docs/specs/2026-11-16-artifactgate-design.md).
 
-**Status:** Phase 2 (login + web UI: sign-in, users, entities, invites, sharing). The artifact viewer comes in Phase 3.
+**Status:** Phase 3 — sign-in, users, entities, invites, sharing, plus the artifact viewer (versions, diff, delete/restore, move). Comments, Google group sync, tags, and deployment packaging come next.
 
 ## Quick start (local, SQLite)
 
@@ -52,6 +52,20 @@ pnpm tsx tests/helpers/stub-idp.ts --serve      # :4000, user dev@example.com (S
 #   OIDC_CLIENT_SECRET=dev
 #   BOOTSTRAP_ADMIN_EMAIL=dev@example.com
 ```
+
+## Viewing artifacts (content domain)
+
+Artifacts are untrusted HTML written by agents, so they never run on the app's own address. Each version is served from
+its own subdomain of `CONTENT_DOMAIN` — `https://v-<versionId>.<CONTENT_DOMAIN>/t/<token>/…` — inside a sandboxed frame,
+with a short-lived link token instead of cookies.
+
+- **Production:** use a separate domain you control (e.g. `CONTENT_DOMAIN=usercontent.example.net`, not a subdomain of the app),
+  with a **wildcard DNS record and wildcard TLS certificate** for `*.usercontent.example.net` pointing at the same server.
+- **Local dev:** the default `CONTENT_DOMAIN=content.localhost` works in Chrome and Firefox (they resolve `*.localhost`
+  automatically). Safari doesn't — use Chrome, or set `CONTENT_DOMAIN` to a name that resolves to 127.0.0.1 with wildcards
+  (e.g. `127-0-0-1.nip.io`).
+- Deleted artifacts can be restored for 30 days (entity page → Recently deleted). After that, a daily cleanup removes them
+  and any unreferenced files; run it by hand with `pnpm admin gc`.
 
 ## Postgres
 

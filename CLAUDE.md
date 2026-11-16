@@ -29,3 +29,11 @@ Next.js (App Router) + TypeScript, Kysely (Postgres **and** SQLite, chosen by `D
 - Admission order lives only in `src/auth/admission.ts`. Login binds on (issuer, subject); email admission needs `email_verified === true`; never auto-link by email to an account that already has a login. Only exception: a pre-provisioned user (zero identities, and instance admin / entity member / pending invite, e.g. created by `pnpm admin`) binds on first verified login.
 - Keep the rogue-key test: it guards the `enableNonRepudiationChecks` requirement above.
 - Web server actions take the actor from the session only (never from input) and authorize before any lookup that could reveal existence.
+
+## Viewer / content host
+- `src/proxy.ts` routes by Host: `v-<versionId>.<CONTENT_DOMAIN>` serves only `/t/<token>/<path>` (rewritten to `src/app/content/…`); the app host 404s `/content`. `skipTrailingSlashRedirect` is on — content entry URLs need their trailing slash; the proxy redirects app paths itself.
+- Content responses never set/read cookies; access is re-checked per request (`src/content/serve.ts`). Viewer iframe sandbox never gets `allow-same-origin`.
+- Diffs render as React text only — never `dangerouslySetInnerHTML`.
+- Soft delete → 30-day restore → `runGc` (`src/jobs/gc.ts`, daily via `src/instrumentation.ts` or `pnpm admin gc`). Blob GC skips files younger than 1 h; `put` of existing content refreshes mtime.
+- Pg tests: `migrateToLatest(db, { schema })` scopes Kysely's lock table to the test schema.
+
