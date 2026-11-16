@@ -1,6 +1,6 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
-import { getArtifact, listArtifacts, publishArtifact, readArtifactFile, updateArtifact, type FileInput } from '@/domain/artifacts';
+import { getArtifact, listArtifacts, publishArtifact, readArtifactFile, updateArtifact, validateArtifactInput, type FileInput } from '@/domain/artifacts';
 import type { Actor, Ctx } from '@/domain/ctx';
 import { listEntities, resolveEntity } from '@/domain/entities';
 import { DomainError, InvalidInput } from '@/domain/errors';
@@ -67,6 +67,7 @@ export function buildMcpServer(ctx: Ctx, actor: Actor): McpServer {
     inputSchema: { entity: z.string(), project: z.string().optional(), title: z.string(), kind: z.enum(['html', 'markdown']), ...body },
   }, run(async (a) => {
     const files = toFiles(a.kind, a);
+    validateArtifactInput(ctx, { title: a.title, kind: a.kind, files }); // before any side effect such as creating the project
     const e = await resolveEntity(ctx, actor, a.entity);
     const p = a.project ? await resolveProject(ctx, actor, { entityId: e.id, projectSlug: a.project, createIfMissing: true }) : undefined;
     const { artifact, version } = await publishArtifact(ctx, actor, { entityId: e.id, projectId: p?.id, title: a.title, kind: a.kind, files, message: a.message });

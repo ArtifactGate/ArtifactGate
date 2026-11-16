@@ -1,17 +1,18 @@
 import crypto from 'node:crypto';
-import { isEntityMember, isInstanceAdmin, requireEntityCreator } from './access';
+import { effectiveRole, isEntityMember, isInstanceAdmin, requireEntityCreator } from './access';
 import { recordAudit } from './audit';
 import type { Actor, Ctx } from './ctx';
-import { InvalidInput } from './errors';
+import { InvalidInput, NotFound } from './errors';
 import { slugify, uniqueSlug } from './slug';
 
 export type Project = { id: string; entity_id: string; slug: string; name: string; created_by: string; created_at: string };
 
-export async function createProject(ctx: Ctx, actor: Actor, input: { entityId: string; name: string; slug?: string }): Promise<Project> {
+export async function createProject(ctx: Ctx, actor: Actor, input: { entityId: string; name: string; slug?: string; exactSlug?: boolean }): Promise<Project> {
   await requireEntityCreator(ctx, actor, input.entityId);
   const name = input.name.trim();
   if (!name) throw new InvalidInput('name required', 'name');
-  const slug = await uniqueSlug(slugify(input.slug ?? name), async (s) =>
+  const base = slugify(input.slug ?? name);
+  const slug = input.exactSlug ? base : await uniqueSlug(base, async (s) =>
     !!(await ctx.db.selectFrom('projects').select('id').where('entity_id', '=', input.entityId).where('slug', '=', s).executeTakeFirst()));
   const now = new Date().toISOString();
   const project: Project = { id: crypto.randomUUID(), entity_id: input.entityId, slug, name, created_by: actor.userId, created_at: now };
@@ -23,12 +24,26 @@ export async function createProject(ctx: Ctx, actor: Actor, input: { entityId: s
   return project;
 }
 
-/** Find a project by entity+slug; optionally create it (caller becomes owner). */
+/**
+ * Find a project by name or slug (slugified, so "My Project" and "my-project" are the same project).
+ * Missing or not visible to the actor → NotFound (no existence leak). With createIfMissing, a missing
+ * project is created with exactly that slug (caller = owner); a concurrent create of the same slug wins and is reused.
+ */
 export async function resolveProject(ctx: Ctx, actor: Actor, input: { entityId: string; projectSlug: string; createIfMissing: boolean }): Promise<Project> {
-  const p = await ctx.db.selectFrom('projects').selectAll().where('entity_id', '=', input.entityId).where('slug', '=', input.projectSlug).executeTakeFirst();
-  if (p) return p;
-  if (!input.createIfMissing) throw new InvalidInput(`project "${input.projectSlug}" not found`, 'project');
-  return createProject(ctx, actor, { entityId: input.entityId, name: input.projectSlug, slug: input.projectSlug });
+  const slug = slugify(input.projectSlug);
+  const find = () => ctx.db.selectFrom('projects').selectAll().where('entity_id', '=', input.entityId).where('slug', '=', slug).executeTakeFirst();
+  let p = await find();
+  if (!p) {
+    if (!input.createIfMissing) throw new NotFound('project');
+    try {
+      return await createProject(ctx, actor, { entityId: input.entityId, name: input.projectSlug, slug, exactSlug: true });
+    } catch (e) {
+      p = await find(); // lost a create race → use the winner's project
+      if (!p) throw e;
+    }
+  }
+  if (!(await effectiveRole(ctx, actor, { type: 'project', id: p.id }))) throw new NotFound('project');
+  return p;
 }
 
 /** Projects in an entity the actor can see (instance/entity admins: all; others: shared with them). */

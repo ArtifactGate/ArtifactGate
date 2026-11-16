@@ -85,7 +85,59 @@ describe('mcp tools', () => {
   });
 });
 
+describe('review fixes', () => {
+  it('project names are slugified on lookup: repeated publish to "My Project" reuses one project', async () => {
+    const c = await connect({ userId: 'm' });
+    const a = json(await call(c, 'publish_artifact', { entity: 'acme', project: 'My Project', title: 'one', kind: 'html', content: '1' }));
+    const b = json(await call(c, 'publish_artifact', { entity: 'acme', project: 'My Project', title: 'two', kind: 'html', content: '2' }));
+    expect(a.project).toBe('my-project');
+    expect(b.project).toBe('my-project');
+    expect(json(await call(c, 'list_projects', { entity: 'acme' })).map((p: { slug: string }) => p.slug)).toEqual(['my-project']);
+    expect(json(await call(c, 'list_artifacts', { entity: 'acme', project: 'My Project' }))).toHaveLength(2);
+  });
+
+  it('failed publish to a new project creates no project', async () => {
+    const c = await connect({ userId: 'm' });
+    const r = await call(c, 'publish_artifact', { entity: 'acme', project: 'fresh', title: 'x', kind: 'html', files: [{ path: '../x.html', content: 'x' }] });
+    expect(r.content[0].text).toMatch(/^invalid_input:/);
+    const r2 = await call(c, 'publish_artifact', { entity: 'acme', project: 'fresh2', title: '   ', kind: 'html', content: 'x' });
+    expect(r2.content[0].text).toMatch(/^invalid_input:/);
+    expect(json(await call(c, 'list_projects', { entity: 'acme' }))).toEqual([]);
+  });
+
+  it('guest cannot tell existing hidden project from missing one', async () => {
+    const s = seed(ctx.db);
+    await s.user('g');
+    await s.project('secret', 'acme', 'm');
+    await s.artifact('shared', 'acme', null, 'm');
+    await s.share('artifact', 'shared', 'g', 'viewer'); // g is a guest in acme
+    const c = await connect({ userId: 'g' });
+    const hidden = await call(c, 'list_artifacts', { entity: 'acme', project: 'secret' });
+    const missing = await call(c, 'list_artifacts', { entity: 'acme', project: 'nope' });
+    expect(hidden.content[0].text).toBe('not_found: project not found');
+    expect(missing.content[0].text).toBe('not_found: project not found');
+  });
+});
+
 describe('mcp http', () => {
+  it('body larger than the upload cap → 413 before parsing (content-length)', async () => {
+    ctx.config.maxUploadBytes = 1000;
+    const { token } = await createApiToken(ctx, { userId: 'm' }, { name: 't', scope: 'write' });
+    const big = 'x'.repeat(5_000_000);
+    const res = await handleMcp(ctx, new Request('http://localhost:3000/mcp', { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', 'content-length': String(big.length) }, body: big }));
+    expect(res.status).toBe(413);
+  });
+
+  it('streamed body without content-length over the cap → 413', async () => {
+    ctx.config.maxUploadBytes = 1000;
+    const { token } = await createApiToken(ctx, { userId: 'm' }, { name: 't', scope: 'write' });
+    const chunk = new TextEncoder().encode('x'.repeat(100_000));
+    let n = 0;
+    const body = new ReadableStream({ pull(c) { if (n++ < 50) c.enqueue(chunk); else c.close(); } });
+    const res = await handleMcp(ctx, new Request('http://localhost:3000/mcp', { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body, duplex: 'half' } as RequestInit));
+    expect(res.status).toBe(413);
+  });
+
   it('no bearer → 401 with WWW-Authenticate', async () => {
     const res = await handleMcp(ctx, new Request('http://localhost:3000/mcp', { method: 'POST', body: '{}' }));
     expect(res.status).toBe(401);

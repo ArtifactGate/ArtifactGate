@@ -41,6 +41,14 @@ async function storeFiles(ctx: Ctx, decoded: { path: string; bytes: Uint8Array }
   return Promise.all(decoded.map(async (d) => ({ path: d.path, contentType: contentTypeFor(d.path), size: d.bytes.byteLength, sha256: await ctx.blobs.put(d.bytes) })));
 }
 
+/** All publish-time input checks that need no DB. Callers with side effects (e.g. creating a project) run this first. */
+export function validateArtifactInput(ctx: Ctx, input: { title: string; kind: Artifact['kind']; files: FileInput[] }) {
+  const title = input.title.trim();
+  if (!title) throw new InvalidInput('title required', 'title');
+  if (input.kind !== 'html' && input.kind !== 'markdown') throw new InvalidInput('kind must be html or markdown', 'kind');
+  return { title, decoded: decodeFiles(ctx, input.kind, input.files) };
+}
+
 export async function publishArtifact(
   ctx: Ctx, actor: Actor,
   input: { entityId: string; projectId?: string; title: string; kind: Artifact['kind']; files: FileInput[]; message?: string },
@@ -52,10 +60,8 @@ export async function publishArtifact(
   } else {
     await requireEntityCreator(ctx, actor, input.entityId);
   }
-  const title = input.title.trim();
-  if (!title) throw new InvalidInput('title required', 'title');
-  if (input.kind !== 'html' && input.kind !== 'markdown') throw new InvalidInput('kind must be html or markdown', 'kind');
-  const files = await storeFiles(ctx, decodeFiles(ctx, input.kind, input.files));
+  const { title, decoded } = validateArtifactInput(ctx, input);
+  const files = await storeFiles(ctx, decoded);
 
   const now = new Date().toISOString();
   const artifactId = crypto.randomUUID();
