@@ -75,6 +75,13 @@ describe('invites', () => {
     await expect(acceptInvite(ctx, 'bob', 'agi_nope')).rejects.toThrow(InvalidInput);
   });
 
+  it('concurrent accepts of one token: only one wins', async () => {
+    const { ctx } = await setup();
+    const { url } = await createInvite(ctx, boss, { email: 'bob@x.com', scope: 'project', targetId: 'p1', role: 'viewer' });
+    const r = await Promise.allSettled([acceptInvite(ctx, 'bob', tok(url)), acceptInvite(ctx, 'bob', tok(url))]);
+    expect(r.filter((x) => x.status === 'fulfilled')).toHaveLength(1);
+  });
+
   it('expired refused', async () => {
     const { ctx } = await setup();
     const { url } = await createInvite(ctx, boss, { email: 'bob@x.com', scope: 'project', targetId: 'p1', role: 'viewer' });
