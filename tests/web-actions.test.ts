@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { SessionUser } from '@/auth/sessions';
 import type { Ctx } from '@/domain/ctx';
-import { Forbidden, NotFound } from '@/domain/errors';
+import { Forbidden, InvalidInput, NotFound } from '@/domain/errors';
 import { countVersions } from '@/domain/artifacts';
 import { resolveEntity } from '@/domain/entities';
 import { getProject } from '@/domain/projects';
-import { addIdpAction, createProjectAction, createTokenAction, inviteMemberAction, shareAction } from '@/web/actions';
+import { addIdpAction, createEntityAction, createProjectAction, createTokenAction, inviteMemberAction, shareAction } from '@/web/actions';
 import { seed, testCtx } from './helpers/seed';
 
 let ctx: Ctx;
@@ -60,6 +60,14 @@ describe('web action cores', () => {
     const row = await ctx.db.selectFrom('api_tokens').selectAll().executeTakeFirstOrThrow();
     expect(row).toMatchObject({ user_id: 'alice', name: 'laptop', scope: 'write', entity_id: null });
     expect(JSON.stringify(row)).not.toContain(r.token);
+  });
+
+  it('createEntityAction with an invalid admin email creates nothing; retry with a valid one succeeds', async () => {
+    await seed(ctx.db).user('root', { admin: true });
+    const f = (adminEmail: string) => form({ slug: 'newco', name: 'NewCo', adminEmail });
+    await expect(createEntityAction(ctx, as('root'), f('not-an-email'))).rejects.toBeInstanceOf(InvalidInput);
+    expect(await ctx.db.selectFrom('entities').select('id').where('slug', '=', 'newco').execute()).toEqual([]);
+    expect(await createEntityAction(ctx, as('root'), f('bob@x.com'))).toEqual({});
   });
 
   it('addIdpAction by non-admin → Forbidden', async () => {

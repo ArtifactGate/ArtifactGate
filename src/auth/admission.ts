@@ -17,7 +17,8 @@ class Retry extends Error {}
 /**
  * Decides who a login becomes. Rules, first match wins:
  * 1 known (iss, sub) → its user · 2 link attempt → bind to linker · 3 unverified/no email → denied ·
- * 4 user with that email exists → link_required (never auto-link) · 5 pending invites → create + bind + accept ·
+ * 4 user with that email exists → bind if pre-provisioned (no identity yet, and instance admin / entity member /
+ * pending invite; also accepts invites), else link_required (never auto-link an account that already has a login) · 5 pending invites → create + bind + accept ·
  * 6 BOOTSTRAP_ADMIN_EMAIL with no instance admin yet → create admin + bind · 7 denied.
  * All writes happen in one transaction; refusals roll back everything.
  */
@@ -76,7 +77,14 @@ async function decide(
 
   // 3–4. Email admission needs a verified email that no account owns yet.
   if (!claims.emailVerified || !email) throw new Refuse('denied');
-  if (await trx.selectFrom('users').select('id').where('email', '=', email).executeTakeFirst()) throw new Refuse('link_required');
+  const existing = await trx.selectFrom('users').select(['id', 'status', 'is_instance_admin']).where('email', '=', email).executeTakeFirst();
+  if (existing) {
+    if (!(await isPreProvisioned(trx, existing, email))) throw new Refuse('link_required');
+    if (existing.status !== 'active') throw new Refuse('inactive');
+    await bindTo(existing.id);
+    await acceptInvitesForEmail(ctx, trx, existing.id, email);
+    return { userId: existing.id, rule: 4 };
+  }
 
   const create = async (instanceAdmin: boolean) => {
     const u = await ensureUser(ctx, SYSTEM, { email, name: claims.name, instanceAdmin }, trx);
@@ -103,4 +111,16 @@ async function decide(
   }
 
   throw new Refuse('denied');
+}
+
+/**
+ * A user created ahead of their first login (CLI create-admin / create-entity, or invited after being created):
+ * no identity yet, and a reason to exist — instance admin, entity member, or a pending invite.
+ */
+async function isPreProvisioned(trx: Transaction<DB>, u: { id: string; is_instance_admin: number }, email: string): Promise<boolean> {
+  if (await trx.selectFrom('identities').select('id').where('user_id', '=', u.id).executeTakeFirst()) return false;
+  if (Number(u.is_instance_admin) === 1) return true;
+  if (await trx.selectFrom('entity_members').select('user_id').where('user_id', '=', u.id).executeTakeFirst()) return true;
+  return !!(await trx.selectFrom('invites').select('id')
+    .where('email', '=', email).where('accepted_at', 'is', null).where('expires_at', '>', new Date().toISOString()).executeTakeFirst());
 }

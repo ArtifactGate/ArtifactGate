@@ -8,7 +8,7 @@ import { createApiToken } from '@/auth/tokens';
 import { SYSTEM, type Ctx } from '@/domain/ctx';
 import { addEntityMember, createEntity } from '@/domain/entities';
 import { DomainError } from '@/domain/errors';
-import { ensureUser } from '@/domain/users';
+import { ensureUser, normalizeEmail } from '@/domain/users';
 
 const USAGE = `usage: pnpm admin <command>
   migrate
@@ -41,6 +41,7 @@ export async function run(argv: string[], ctx: Ctx, io: IO = { log: console.log 
         return 0;
       }
       case 'create-entity': {
+        normalizeEmail(need('admin-email')); // validate before creating the entity
         const { id } = await createEntity(ctx, SYSTEM, { slug: need('slug'), name: need('name') });
         const admin = await ensureUser(ctx, SYSTEM, { email: need('admin-email') });
         await addEntityMember(ctx, SYSTEM, id, admin.id, 'admin');

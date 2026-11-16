@@ -13,8 +13,8 @@ export function encryptSecret(appSecret: string, plain: string): string {
 
 export function decryptSecret(appSecret: string, enc: string): string {
   const [iv, ct, tag] = enc.split('.').map((p) => Buffer.from(p, 'base64url'));
-  if (!iv || !ct || !tag) throw new Error('malformed ciphertext');
-  const d = createDecipheriv('aes-256-gcm', key(appSecret), iv);
+  if (!iv || !ct || iv.length !== 12 || tag?.length !== 16) throw new Error('malformed ciphertext');
+  const d = createDecipheriv('aes-256-gcm', key(appSecret), iv, { authTagLength: 16 });
   d.setAuthTag(tag);
   return Buffer.concat([d.update(ct), d.final()]).toString('utf8');
 }

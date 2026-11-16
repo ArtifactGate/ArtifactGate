@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { testCtx, seed } from './helpers/seed';
 import { listShareMembers, removeShareMember, setShareMember } from '@/domain/sharing';
-import { listEntityMembers, removeEntityMember, updateEntitySettings } from '@/domain/entities';
+import { addEntityMember, listEntityMembers, removeEntityMember, updateEntitySettings } from '@/domain/entities';
 import { deactivateUser, listUsers, reactivateUser } from '@/domain/users';
 import { createSession, getSessionUser } from '@/auth/sessions';
 import { authenticateBearer, createApiToken } from '@/auth/tokens';
@@ -81,6 +81,35 @@ describe('entity members and settings', () => {
     expect((await listEntityMembers(ctx, own, 'e1')).map((m) => m.userId)).toEqual(['own']);
     await expect(listEntityMembers(ctx, { userId: 'ed' }, 'e1')).rejects.toThrow(/not found/);
     expect(await audits(ctx)).toContain('entity.member_removed');
+  });
+
+  it('removing a member downgrades their owner shares in that entity to editor, audited', async () => {
+    const { ctx } = await setup();
+    const s = seed(ctx.db);
+    await s.member('e1', 'bob', 'admin');
+    await s.artifact('a-loose', 'e1', null, 'own');
+    await s.share('artifact', 'a-loose', 'own', 'owner');
+    await s.entity('e2', 'root');
+    await s.project('p2', 'e2', 'own');
+    await s.share('project', 'p2', 'own', 'owner');
+    await removeEntityMember(ctx, { userId: 'bob' }, 'e1', 'own');
+    const roles = await ctx.db.selectFrom('share_members').select(['target_id', 'role', 'source']).where('user_id', '=', 'own').orderBy('target_id').execute();
+    expect(roles).toEqual([
+      { target_id: 'a-loose', role: 'editor', source: 'direct' },
+      { target_id: 'p1', role: 'editor', source: 'direct' },
+      { target_id: 'p2', role: 'owner', source: 'direct' },
+    ]);
+    expect(await audits(ctx)).toContain('share.owner_downgraded');
+    await expect(setShareMember(ctx, own, P, 'mem', 'viewer')).rejects.toThrow(Forbidden);
+    await setShareMember(ctx, { userId: 'bob' }, P, 'mem', 'owner');
+  });
+
+  it('demoting the last entity admin via the role form is refused', async () => {
+    const { ctx } = await setup();
+    await expect(addEntityMember(ctx, own, 'e1', 'own', 'member')).rejects.toThrow(Conflict);
+    await addEntityMember(ctx, own, 'e1', 'mem', 'admin');
+    await addEntityMember(ctx, own, 'e1', 'own', 'member');
+    expect((await listEntityMembers(ctx, { userId: 'mem' }, 'e1')).map((m) => [m.userId, m.role])).toEqual([['mem', 'admin'], ['own', 'member']]);
   });
 
   it('updateEntitySettings audits and requires admin', async () => {

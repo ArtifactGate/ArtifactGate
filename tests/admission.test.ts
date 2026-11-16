@@ -7,6 +7,8 @@ import { createIdp } from '@/auth/idps';
 import { beginLogin } from '@/auth/oidc';
 import { createSession, getSessionUser } from '@/auth/sessions';
 import { createInvite } from '@/domain/invites';
+import { SYSTEM } from '@/domain/ctx';
+import { ensureUser } from '@/domain/users';
 import type { Ctx } from '@/domain/ctx';
 import type { LoginClaims } from '@/auth/oidc';
 
@@ -81,10 +83,39 @@ describe('admitLogin', () => {
 
   it('rule 4: existing user with that email -> link_required, never auto-linked', async () => {
     const { ctx } = await setup();
+    // pre-provisioned but neither admin, member nor invited
     await ctx.db.insertInto('users').values({ id: 'bob', email: 'bob@x.com', name: 'bob', status: 'active', is_instance_admin: 0, created_at: new Date().toISOString() }).execute();
-    await invite(ctx);
     expect(await admitLogin(ctx, { idpId: 'idp1', claims: claims() })).toEqual({ refused: 'link_required' });
     expect(await identities(ctx)).toHaveLength(0);
+  });
+
+  it('rule 4: CLI-provisioned user with no identity (admin, member or invited) binds on first verified login', async () => {
+    const { ctx, s } = await setup();
+    await ensureUser(ctx, SYSTEM, { email: 'bob@x.com', instanceAdmin: true }); // pnpm admin create-admin
+    const r = await admitLogin(ctx, { idpId: 'idp1', claims: claims() });
+    if (!('userId' in r)) throw new Error(`refused: ${r.refused}`);
+    expect(await identities(ctx)).toMatchObject([{ user_id: r.userId, issuer: ISS, subject: 'sub-1' }]);
+    expect(await admitLogin(ctx, { idpId: 'idp1', claims: claims() })).toEqual(r); // now rule 1
+
+    await s.user('carl'); await s.member('acme', 'carl', 'admin'); // pnpm admin create-entity --admin-email
+    expect(await admitLogin(ctx, { idpId: 'idp1', claims: claims({ sub: 'c', email: 'carl@x.com' }) })).toEqual({ userId: 'carl' });
+
+    await s.user('dan'); await invite(ctx, 'dan@x.com');
+    expect(await admitLogin(ctx, { idpId: 'idp1', claims: claims({ sub: 'd', email: 'dan@x.com' }) })).toEqual({ userId: 'dan' });
+    expect(await ctx.db.selectFrom('invites').select('accepted_by').execute()).toEqual([{ accepted_by: 'dan' }]);
+    expect(await ctx.db.selectFrom('entity_members').select('role').where('user_id', '=', 'dan').execute()).toEqual([{ role: 'member' }]);
+  });
+
+  it('rule 4: pre-provisioned user that is deactivated, has an identity elsewhere, or an unverified email -> refused', async () => {
+    const { ctx, s } = await setup();
+    await s.user('eve', { admin: true, status: 'deactivated' });
+    expect(await admitLogin(ctx, { idpId: 'idp1', claims: claims({ email: 'eve@x.com' }) })).toEqual({ refused: 'inactive' });
+    await s.user('gus', { admin: true });
+    await bind(ctx, 'gus', 'https://other.example.com', 'g');
+    expect(await admitLogin(ctx, { idpId: 'idp1', claims: claims({ email: 'gus@x.com' }) })).toEqual({ refused: 'link_required' });
+    await s.user('fay', { admin: true });
+    expect(await admitLogin(ctx, { idpId: 'idp1', claims: claims({ email: 'fay@x.com', emailVerified: false }) })).toEqual({ refused: 'denied' });
+    expect(await identities(ctx)).toHaveLength(1);
   });
 
   it('rule 5: pending invite -> user + identity + accepted invites, atomically', async () => {

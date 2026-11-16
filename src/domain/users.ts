@@ -9,6 +9,13 @@ import { Forbidden, InvalidInput, NotFound } from './errors';
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
+/** Lowercased, trimmed email; InvalidInput if it doesn't look like one. */
+export function normalizeEmail(raw: string): string {
+  const email = raw.trim().toLowerCase();
+  if (!EMAIL.test(email)) throw new InvalidInput('invalid email', 'email');
+  return email;
+}
+
 /**
  * Find-or-create a user by email (lowercased). Optionally promote to instance admin. Never demotes.
  * Pass `trx` to run inside the caller's transaction. If a concurrent writer creates the same email first,
@@ -17,8 +24,7 @@ const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 export async function ensureUser(
   ctx: Ctx, actor: AnyActor, input: { email: string; name?: string; instanceAdmin?: boolean }, trx?: Transaction<DB>,
 ): Promise<{ id: string; created: boolean }> {
-  const email = input.email.trim().toLowerCase();
-  if (!EMAIL.test(email)) throw new InvalidInput('invalid email', 'email');
+  const email = normalizeEmail(input.email);
   const db: Kysely<DB> = trx ?? ctx.db;
   const existing = await db.selectFrom('users').select(['id', 'is_instance_admin']).where('email', '=', email).executeTakeFirst();
   if (existing) {

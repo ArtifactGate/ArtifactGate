@@ -1,4 +1,6 @@
 import crypto from 'node:crypto';
+import type { Transaction } from 'kysely';
+import type { DB } from '@/db/types';
 import { isEntityMember, isInstanceAdmin } from './access';
 import { recordAudit } from './audit';
 import { isSystem, type Actor, type AnyActor, type Ctx } from './ctx';
@@ -31,12 +33,22 @@ export async function addEntityMember(ctx: Ctx, actor: AnyActor, entityId: strin
     if (!ok) throw new Forbidden('only entity or instance admins can add members');
   }
   await ctx.db.transaction().execute(async (trx) => {
+    if (role === 'member') await assertNotLastAdmin(trx, entityId, userId, 'cannot demote the last entity admin');
     await trx.insertInto('entity_members')
       .values({ entity_id: entityId, user_id: userId, role, source: 'direct', created_at: new Date().toISOString() })
       .onConflict((oc) => oc.columns(['entity_id', 'user_id']).doUpdateSet({ role }))
       .execute();
     await recordAudit(ctx, { actor, action: 'entity.member_set', targetType: 'user', targetId: userId, entityId, metadata: { role } }, trx);
   });
+}
+
+/** Conflict if `userId` is currently an admin of the entity and the only one. */
+async function assertNotLastAdmin(trx: Transaction<DB>, entityId: string, userId: string, message: string): Promise<void> {
+  const cur = await trx.selectFrom('entity_members').select('role').where('entity_id', '=', entityId).where('user_id', '=', userId).executeTakeFirst();
+  if (cur?.role !== 'admin') return;
+  const n = Number((await trx.selectFrom('entity_members').select((eb) => eb.fn.countAll().as('n'))
+    .where('entity_id', '=', entityId).where('role', '=', 'admin').executeTakeFirstOrThrow()).n);
+  if (n <= 1) throw new Conflict(message);
 }
 
 /**
@@ -108,13 +120,19 @@ export async function removeEntityMember(ctx: Ctx, actor: Actor, entityId: strin
   await ctx.db.transaction().execute(async (trx) => {
     const cur = await trx.selectFrom('entity_members').select('role').where('entity_id', '=', entityId).where('user_id', '=', userId).executeTakeFirst();
     if (!cur) throw new NotFound('member');
-    if (cur.role === 'admin') {
-      const n = Number((await trx.selectFrom('entity_members').select((eb) => eb.fn.countAll().as('n'))
-        .where('entity_id', '=', entityId).where('role', '=', 'admin').executeTakeFirstOrThrow()).n);
-      if (n <= 1) throw new Conflict('cannot remove the last entity admin');
-    }
+    await assertNotLastAdmin(trx, entityId, userId, 'cannot remove the last entity admin');
     await trx.deleteFrom('entity_members').where('entity_id', '=', entityId).where('user_id', '=', userId).execute();
     await recordAudit(ctx, { actor, action: 'entity.member_removed', targetType: 'user', targetId: userId, entityId }, trx);
+    // A non-member can't stay owner of the entity's projects / loose artifacts (external collaborators can't be owner).
+    const r = await trx.updateTable('share_members').set({ role: 'editor' })
+      .where('user_id', '=', userId).where('role', '=', 'owner')
+      .where((eb) => eb.or([
+        eb.and([eb('target_type', '=', 'project'), eb('target_id', 'in', eb.selectFrom('projects').select('id').where('entity_id', '=', entityId))]),
+        eb.and([eb('target_type', '=', 'artifact'), eb('target_id', 'in', eb.selectFrom('artifacts').select('id').where('entity_id', '=', entityId))]),
+      ]))
+      .executeTakeFirst();
+    const n = Number(r.numUpdatedRows);
+    if (n) await recordAudit(ctx, { actor, action: 'share.owner_downgraded', targetType: 'user', targetId: userId, entityId, metadata: { count: n, role: 'editor' } }, trx);
   });
 }
 

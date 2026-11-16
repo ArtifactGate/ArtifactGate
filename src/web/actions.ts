@@ -11,7 +11,7 @@ import { DomainError, InvalidInput } from '@/domain/errors';
 import { createInvite, revokeInvite } from '@/domain/invites';
 import { createProject } from '@/domain/projects';
 import { removeShareMember, setShareMember } from '@/domain/sharing';
-import { deactivateUser, findUserIdByEmail, reactivateUser } from '@/domain/users';
+import { deactivateUser, findUserIdByEmail, normalizeEmail, reactivateUser } from '@/domain/users';
 import { getCtx } from '@/runtime';
 import { currentActor, requireUser } from './session';
 
@@ -215,7 +215,7 @@ export async function updateIdpForm(_: ActionState, fd: FormData) {
 /** Creates the entity; its first admin is added now if they have an account, else gets an invite link. */
 export const createEntityAction: Core<{ inviteUrl?: string }> = async (ctx, user, fd) => {
   const actor = currentActor(user);
-  const email = req(fd, 'adminEmail');
+  const email = normalizeEmail(req(fd, 'adminEmail')); // before createEntity: a bad email must not leave an admin-less entity
   const { id } = await createEntity(ctx, actor, { slug: str(fd, 'slug'), name: str(fd, 'name') });
   const userId = await findUserIdByEmail(ctx, email);
   if (userId) {
