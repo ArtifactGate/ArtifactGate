@@ -12,7 +12,7 @@ Next.js (App Router) + TypeScript, Kysely (Postgres **and** SQLite, chosen by `D
 - `pnpm test` — full suite on SQLite
 - `docker compose -f docker-compose.dev.yml up -d && pnpm test:pg` — same suite on Postgres (port 55432)
 - `pnpm typecheck`, `pnpm lint`
-- `pnpm admin <cmd>` — bootstrap CLI (create-admin, create-entity, create-token, migrate)
+- `pnpm admin <cmd>` — bootstrap CLI in `scripts/admin.mts` (create-admin, create-entity, create-token, migrate); runs as SYSTEM actor, never import it from HTTP code
 
 ## Rules
 - Every query must work on both dialects. Portable column types only: ids `text`, timestamps ISO-8601 `text`, booleans `integer` 0/1, JSON `text`. Run both suites before committing DB changes.

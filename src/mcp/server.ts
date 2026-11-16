@@ -30,6 +30,8 @@ function toFiles(kind: 'html' | 'markdown', a: { content?: string; files?: FileI
 export function buildMcpServer(ctx: Ctx, actor: Actor): McpServer {
   const server = new McpServer({ name: 'artifactgate', version: '0.1.0' });
 
+  // Tool args are validated by each inputSchema (zod) inside the SDK before reaching here.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const run = (fn: (args: any) => Promise<unknown>) => async (args: any): Promise<Result> => {
     try {
       return ok(await fn(args));

@@ -27,7 +27,7 @@ async function connect(actor: Actor) {
   return client;
 }
 
-type Res = { isError?: boolean; structuredContent?: any; content: { type: string; text: string }[] };
+type Res = { isError?: boolean; structuredContent?: unknown; content: { type: string; text: string }[] };
 const call = async (c: Client, name: string, args: object) => (await c.callTool({ name, arguments: args as Record<string, unknown> })) as Res;
 const json = (r: Res) => JSON.parse(r.content[0].text);
 

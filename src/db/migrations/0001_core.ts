@@ -1,7 +1,7 @@
 import type { Kysely } from 'kysely';
 
 // Portable types only (text/integer) so the same migration runs on postgres and sqlite.
-export async function up(db: Kysely<any>): Promise<void> {
+export async function up(db: Kysely<unknown>): Promise<void> {
   await db.schema.createTable('users')
     .addColumn('id', 'text', (c) => c.primaryKey())
     .addColumn('email', 'text', (c) => c.notNull().unique())

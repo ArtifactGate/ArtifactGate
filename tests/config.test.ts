@@ -28,7 +28,7 @@ describe('loadConfig', () => {
   it('reads APP_SECRET_FILE', () => {
     const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'ag-')), 'secret');
     fs.writeFileSync(f, 'y'.repeat(40) + '\n');
-    const { APP_SECRET: _, ...rest } = base;
+    const rest: Record<string, string | undefined> = { ...base, APP_SECRET: undefined };
     expect(loadConfig({ ...rest, APP_SECRET_FILE: f }).appSecret).toBe('y'.repeat(40));
   });
 
