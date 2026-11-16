@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { requireEntityCreator } from './access';
+import { isEntityMember, isInstanceAdmin, requireEntityCreator } from './access';
 import { recordAudit } from './audit';
 import type { Actor, Ctx } from './ctx';
 import { InvalidInput } from './errors';
@@ -29,4 +29,17 @@ export async function resolveProject(ctx: Ctx, actor: Actor, input: { entityId: 
   if (p) return p;
   if (!input.createIfMissing) throw new InvalidInput(`project "${input.projectSlug}" not found`, 'project');
   return createProject(ctx, actor, { entityId: input.entityId, name: input.projectSlug, slug: input.projectSlug });
+}
+
+/** Projects in an entity the actor can see (instance/entity admins: all; others: shared with them). */
+export async function listProjects(ctx: Ctx, actor: Actor, entityId: string): Promise<Project[]> {
+  const sees = (await isInstanceAdmin(ctx, actor.userId)) || (await isEntityMember(ctx, actor.userId, entityId)) === 'admin';
+  let q = ctx.db.selectFrom('projects as p').selectAll('p').where('p.entity_id', '=', entityId);
+  if (actor.tokenEntityId && actor.tokenEntityId !== entityId) return [];
+  if (actor.tokenProjectId) q = q.where('p.id', '=', actor.tokenProjectId);
+  if (!sees) {
+    q = q.where((eb) => eb.exists(eb.selectFrom('share_members as s').select('s.user_id')
+      .where('s.target_type', '=', 'project').whereRef('s.target_id', '=', 'p.id').where('s.user_id', '=', actor.userId)));
+  }
+  return q.orderBy('p.slug').execute();
 }

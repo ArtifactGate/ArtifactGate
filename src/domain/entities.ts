@@ -56,3 +56,24 @@ export async function resolveEntity(ctx: Ctx, actor: Actor, slug: string): Promi
   if (!share) throw new NotFound('entity');
   return e;
 }
+
+/** Entities the actor belongs to or has anything shared from. */
+export async function listEntities(ctx: Ctx, actor: Actor): Promise<{ id: string; slug: string; name: string; role: 'admin' | 'member' | 'guest' }[]> {
+  const all = await isInstanceAdmin(ctx, actor.userId);
+  let q = ctx.db.selectFrom('entities as e')
+    .leftJoin('entity_members as em', (j) => j.onRef('em.entity_id', '=', 'e.id').on('em.user_id', '=', actor.userId))
+    .select(['e.id', 'e.slug', 'e.name', 'em.role']);
+  if (actor.tokenEntityId) q = q.where('e.id', '=', actor.tokenEntityId);
+  if (!all) {
+    q = q.where((eb) => eb.or([
+      eb('em.user_id', 'is not', null),
+      eb.exists(eb.selectFrom('share_members as s')
+        .leftJoin('projects as p', (j) => j.onRef('p.id', '=', 's.target_id').on('s.target_type', '=', 'project'))
+        .leftJoin('artifacts as a', (j) => j.onRef('a.id', '=', 's.target_id').on('s.target_type', '=', 'artifact'))
+        .select('s.user_id').where('s.user_id', '=', actor.userId)
+        .where((e2) => e2.or([e2('p.entity_id', '=', e2.ref('e.id')), e2('a.entity_id', '=', e2.ref('e.id'))]))),
+    ]));
+  }
+  const rows = await q.orderBy('e.slug').execute();
+  return rows.map((r) => ({ id: r.id, slug: r.slug, name: r.name, role: r.role ?? (all ? 'admin' : 'guest') }));
+}

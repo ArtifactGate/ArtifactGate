@@ -1,0 +1,109 @@
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { z } from 'zod';
+import { getArtifact, listArtifacts, publishArtifact, readArtifactFile, updateArtifact, type FileInput } from '@/domain/artifacts';
+import type { Actor, Ctx } from '@/domain/ctx';
+import { listEntities, resolveEntity } from '@/domain/entities';
+import { DomainError, InvalidInput } from '@/domain/errors';
+import { isTextPath } from '@/domain/paths';
+import { listProjects, resolveProject } from '@/domain/projects';
+
+const fileSchema = z.object({
+  path: z.string().describe('Relative path, e.g. index.html or assets/app.css'),
+  content: z.string(),
+  encoding: z.enum(['utf8', 'base64']).default('utf8'),
+});
+const body = {
+  content: z.string().optional().describe('Single-file artifact body (becomes index.html or index.md)'),
+  files: z.array(fileSchema).optional().describe('Multi-file artifact; must include index.html (html) or index.md (markdown)'),
+  message: z.string().optional().describe('Version note'),
+};
+
+type Result = { content: { type: 'text'; text: string }[]; isError?: boolean };
+const ok = (data: unknown): Result => ({ content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] });
+
+function toFiles(kind: 'html' | 'markdown', a: { content?: string; files?: FileInput[] }): FileInput[] {
+  if ((a.content === undefined) === (a.files === undefined)) throw new InvalidInput('give exactly one of content or files');
+  return a.content !== undefined ? [{ path: kind === 'html' ? 'index.html' : 'index.md', content: a.content, encoding: 'utf8' }] : a.files!;
+}
+
+/** One MCP server per request/actor; tools are thin wrappers over src/domain. */
+export function buildMcpServer(ctx: Ctx, actor: Actor): McpServer {
+  const server = new McpServer({ name: 'artifactgate', version: '0.1.0' });
+
+  const run = (fn: (args: any) => Promise<unknown>) => async (args: any): Promise<Result> => {
+    try {
+      return ok(await fn(args));
+    } catch (e) {
+      if (e instanceof DomainError) return { isError: true, content: [{ type: 'text', text: `${e.code}: ${e.message}` }] };
+      ctx.log.error({ err: e }, 'mcp tool failed');
+      return { isError: true, content: [{ type: 'text', text: 'internal_error: unexpected server error' }] };
+    }
+  };
+  const artifactUrl = (id: string) => `${ctx.config.appUrl}/a/${id}`;
+
+  server.registerTool('list_entities', { description: 'Entities (organizations) you belong to or have content shared from.', inputSchema: {} },
+    run(async () => (await listEntities(ctx, actor)).map(({ slug, name, role }) => ({ slug, name, role }))));
+
+  server.registerTool('list_projects', { description: 'Projects you can see in an entity.', inputSchema: { entity: z.string() } },
+    run(async (a) => {
+      const e = await resolveEntity(ctx, actor, a.entity);
+      return (await listProjects(ctx, actor, e.id)).map(({ slug, name }) => ({ slug, name }));
+    }));
+
+  server.registerTool('list_artifacts', {
+    description: 'Artifacts you can see in an entity, optionally within one project.',
+    inputSchema: { entity: z.string(), project: z.string().optional() },
+  }, run(async (a) => {
+    const e = await resolveEntity(ctx, actor, a.entity);
+    const p = a.project ? await resolveProject(ctx, actor, { entityId: e.id, projectSlug: a.project, createIfMissing: false }) : undefined;
+    const rows = await listArtifacts(ctx, actor, { entityId: e.id, projectId: p?.id });
+    return rows.map((r) => ({ artifact_id: r.id, slug: r.slug, title: r.title, kind: r.kind, updated_at: r.updated_at, url: artifactUrl(r.id) }));
+  }));
+
+  server.registerTool('publish_artifact', {
+    description: 'Publish a new HTML or Markdown artifact. Omit project for an entity-level artifact; an unknown project name is created.',
+    inputSchema: { entity: z.string(), project: z.string().optional(), title: z.string(), kind: z.enum(['html', 'markdown']), ...body },
+  }, run(async (a) => {
+    const files = toFiles(a.kind, a);
+    const e = await resolveEntity(ctx, actor, a.entity);
+    const p = a.project ? await resolveProject(ctx, actor, { entityId: e.id, projectSlug: a.project, createIfMissing: true }) : undefined;
+    const { artifact, version } = await publishArtifact(ctx, actor, { entityId: e.id, projectId: p?.id, title: a.title, kind: a.kind, files, message: a.message });
+    return { artifact_id: artifact.id, version: version.number, entity: e.slug, project: p?.slug ?? null, url: artifactUrl(artifact.id) };
+  }));
+
+  server.registerTool('update_artifact', {
+    description: 'Publish a new version of an existing artifact. Old versions are kept.',
+    inputSchema: { artifact_id: z.string(), ...body },
+  }, run(async (a) => {
+    const { artifact } = await getArtifact(ctx, actor, { artifactId: a.artifact_id });
+    const version = await updateArtifact(ctx, actor, { artifactId: a.artifact_id, files: toFiles(artifact.kind, a), message: a.message });
+    return { artifact_id: a.artifact_id, version: version.number, url: artifactUrl(a.artifact_id) };
+  }));
+
+  server.registerTool('get_artifact', {
+    description: 'Artifact metadata, file list, and the entry file text for one version (latest by default).',
+    inputSchema: { artifact_id: z.string(), version: z.number().int().positive().optional() },
+  }, run(async (a) => {
+    const { artifact, version, files } = await getArtifact(ctx, actor, { artifactId: a.artifact_id, version: a.version });
+    const entry = artifact.kind === 'html' ? 'index.html' : 'index.md';
+    const { bytes } = await readArtifactFile(ctx, actor, { artifactId: a.artifact_id, version: version.number, path: entry });
+    return {
+      artifact_id: artifact.id, title: artifact.title, kind: artifact.kind, slug: artifact.slug, version: version.number,
+      message: version.message, created_at: version.created_at, url: artifactUrl(artifact.id),
+      files: files.map((f) => ({ path: f.path, content_type: f.contentType, size: f.size })),
+      entry_text: new TextDecoder().decode(bytes),
+    };
+  }));
+
+  server.registerTool('read_artifact_file', {
+    description: 'Read one file of an artifact version. Text files come back as utf8, others as base64.',
+    inputSchema: { artifact_id: z.string(), path: z.string(), version: z.number().int().positive().optional() },
+  }, run(async (a) => {
+    const { bytes, contentType } = await readArtifactFile(ctx, actor, { artifactId: a.artifact_id, version: a.version, path: a.path });
+    return isTextPath(a.path)
+      ? { path: a.path, content_type: contentType, encoding: 'utf8', content: new TextDecoder().decode(bytes) }
+      : { path: a.path, content_type: contentType, encoding: 'base64', content: Buffer.from(bytes).toString('base64') };
+  }));
+
+  return server;
+}
