@@ -1,0 +1,51 @@
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import type { Kysely } from 'kysely';
+import { migrateToLatest } from '@/db/migrate';
+import type { DB } from '@/db/types';
+import { testDb } from './helpers/test-db';
+
+let db: Kysely<DB>;
+let cleanup: () => Promise<void>;
+beforeEach(async () => ({ db, cleanup } = await testDb()));
+afterEach(async () => cleanup());
+
+const now = () => new Date().toISOString();
+
+async function seedArtifact(slug = 'a') {
+  await db.insertInto('users').values({ id: 'u1', email: 'u1@x.com', name: 'U1', status: 'active', is_instance_admin: 0, created_at: now() }).onConflict((oc) => oc.doNothing()).execute();
+  await db.insertInto('entities').values({ id: 'e1', slug: 'e1', name: 'E1', allow_external_sharing: 1, created_by: 'u1', created_at: now() }).onConflict((oc) => oc.doNothing()).execute();
+  await db.insertInto('artifacts').values({ id: `art-${slug}`, entity_id: 'e1', project_id: null, slug, title: 'A', kind: 'html', created_by: 'u1', current_version_id: null, created_at: now(), updated_at: now(), deleted_at: null }).execute();
+}
+
+describe('db', () => {
+  it('migrates empty db', async () => {
+    expect(await db.selectFrom('users').selectAll().execute()).toEqual([]);
+  });
+
+  it('migrate is idempotent', async () => {
+    await migrateToLatest(db);
+    expect(await db.selectFrom('artifacts').selectAll().execute()).toEqual([]);
+  });
+
+  it('enforces unique artifacts(entity_id, slug)', async () => {
+    await seedArtifact('dup');
+    await expect(
+      db.insertInto('artifacts').values({ id: 'art-2', entity_id: 'e1', project_id: null, slug: 'dup', title: 'B', kind: 'html', created_by: 'u1', current_version_id: null, created_at: now(), updated_at: now(), deleted_at: null }).execute(),
+    ).rejects.toThrow();
+  });
+
+  it('enforces foreign key versions.artifact_id', async () => {
+    await seedArtifact();
+    await expect(
+      db.insertInto('versions').values({ id: 'v1', artifact_id: 'missing', number: 1, created_by_user: 'u1', created_by_token: null, message: null, created_at: now() }).execute(),
+    ).rejects.toThrow();
+  });
+
+  it('roundtrips ISO timestamp text and 0/1 boolean', async () => {
+    const at = '2026-11-16T01:02:03.456Z';
+    await db.insertInto('users').values({ id: 'u9', email: 'u9@x.com', name: 'N', status: 'active', is_instance_admin: 1, created_at: at }).execute();
+    const row = await db.selectFrom('users').selectAll().where('id', '=', 'u9').executeTakeFirstOrThrow();
+    expect(row.created_at).toBe(at);
+    expect(Number(row.is_instance_admin)).toBe(1);
+  });
+});
