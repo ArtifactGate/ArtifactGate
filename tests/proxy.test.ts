@@ -51,6 +51,12 @@ describe('proxy', () => {
     expect(res.status).toBe(404);
   });
 
+  it('app host trailing slash redirects to the canonical path (the built-in redirect is disabled so content hosts keep their slash)', () => {
+    const res = proxy(req('http://localhost:3000/login/?x=1', 'localhost:3000'));
+    expect(res.status).toBe(308);
+    expect(res.headers.get('location')).toBe('http://localhost:3000/login?x=1');
+  });
+
   it('app host normal path passes through', () => {
     const res = proxy(req('http://localhost:3000/login', 'localhost:3000'));
     expect(isRewrite(res)).toBe(false);

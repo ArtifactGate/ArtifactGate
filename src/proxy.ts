@@ -20,6 +20,13 @@ export function proxy(req: NextRequest) {
     return NextResponse.rewrite(url);
   }
   if (path === '/content' || path.startsWith('/content/')) return notFound();
+  // next.config sets skipTrailingSlashRedirect (content URLs need their trailing slash for relative links);
+  // keep the usual canonical redirect for app pages here.
+  if (path.length > 1 && path.endsWith('/')) {
+    const url = new URL(req.url); // plain URL: NextURL re-applies trailing-slash formatting
+    url.pathname = path.replace(/\/+$/, '');
+    return NextResponse.redirect(url, 308);
+  }
   if (host.kind === 'unknown' && process.env.NODE_ENV === 'production') return notFound();
   return NextResponse.next();
 }
