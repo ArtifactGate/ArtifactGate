@@ -2,7 +2,7 @@
 export type Bool = number;
 
 export interface UsersTable { id: string; email: string; name: string; status: 'active' | 'deactivated'; is_instance_admin: Bool; created_at: string }
-export interface EntitiesTable { id: string; slug: string; name: string; allow_external_sharing: Bool; created_by: string; created_at: string }
+export interface EntitiesTable { id: string; slug: string; name: string; allow_external_sharing: Bool; created_by: string | null; created_at: string }
 export interface EntityMembersTable { entity_id: string; user_id: string; role: 'admin' | 'member'; source: string; created_at: string }
 export interface ProjectsTable { id: string; entity_id: string; slug: string; name: string; created_by: string; created_at: string }
 export interface ArtifactsTable {

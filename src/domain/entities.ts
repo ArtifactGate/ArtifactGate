@@ -1,0 +1,58 @@
+import crypto from 'node:crypto';
+import { isEntityMember, isInstanceAdmin } from './access';
+import { recordAudit } from './audit';
+import { isSystem, type Actor, type AnyActor, type Ctx } from './ctx';
+import { Conflict, Forbidden, InvalidInput, NotFound } from './errors';
+
+const SLUG = /^[a-z0-9][a-z0-9-]{0,62}$/;
+
+export async function createEntity(ctx: Ctx, actor: AnyActor, input: { slug: string; name: string }): Promise<{ id: string }> {
+  if (!isSystem(actor) && (actor.tokenId || !(await isInstanceAdmin(ctx, actor.userId)))) {
+    throw new Forbidden('only instance admins can create entities');
+  }
+  if (!SLUG.test(input.slug)) throw new InvalidInput('slug must be lowercase letters, digits, dashes', 'slug');
+  if (!input.name.trim()) throw new InvalidInput('name required', 'name');
+  const exists = await ctx.db.selectFrom('entities').select('id').where('slug', '=', input.slug).executeTakeFirst();
+  if (exists) throw new Conflict(`entity "${input.slug}" already exists`);
+  const id = crypto.randomUUID();
+  await ctx.db.transaction().execute(async (trx) => {
+    await trx.insertInto('entities').values({
+      id, slug: input.slug, name: input.name.trim(), allow_external_sharing: 1,
+      created_by: isSystem(actor) ? null : actor.userId, created_at: new Date().toISOString(),
+    }).execute();
+    await recordAudit(ctx, { actor, action: 'entity.created', targetType: 'entity', targetId: id, entityId: id }, trx);
+  });
+  return { id };
+}
+
+export async function addEntityMember(ctx: Ctx, actor: AnyActor, entityId: string, userId: string, role: 'admin' | 'member'): Promise<void> {
+  if (!isSystem(actor)) {
+    const ok = !actor.tokenId && ((await isInstanceAdmin(ctx, actor.userId)) || (await isEntityMember(ctx, actor.userId, entityId)) === 'admin');
+    if (!ok) throw new Forbidden('only entity or instance admins can add members');
+  }
+  await ctx.db.transaction().execute(async (trx) => {
+    await trx.insertInto('entity_members')
+      .values({ entity_id: entityId, user_id: userId, role, source: 'direct', created_at: new Date().toISOString() })
+      .onConflict((oc) => oc.columns(['entity_id', 'user_id']).doUpdateSet({ role }))
+      .execute();
+    await recordAudit(ctx, { actor, action: 'entity.member_set', targetType: 'user', targetId: userId, entityId, metadata: { role } }, trx);
+  });
+}
+
+/** Resolve an entity slug for an actor: visible if instance admin, entity member, or holder of any share inside it. */
+export async function resolveEntity(ctx: Ctx, actor: Actor, slug: string): Promise<{ id: string; slug: string; name: string }> {
+  const e = await ctx.db.selectFrom('entities').select(['id', 'slug', 'name']).where('slug', '=', slug).executeTakeFirst();
+  if (!e) throw new NotFound('entity');
+  if (actor.tokenEntityId && actor.tokenEntityId !== e.id) throw new NotFound('entity');
+  if (await isInstanceAdmin(ctx, actor.userId)) return e;
+  if (await isEntityMember(ctx, actor.userId, e.id)) return e;
+  const share = await ctx.db.selectFrom('share_members as s')
+    .leftJoin('projects as p', (j) => j.onRef('p.id', '=', 's.target_id').on('s.target_type', '=', 'project'))
+    .leftJoin('artifacts as a', (j) => j.onRef('a.id', '=', 's.target_id').on('s.target_type', '=', 'artifact'))
+    .select('s.user_id')
+    .where('s.user_id', '=', actor.userId)
+    .where((eb) => eb.or([eb('p.entity_id', '=', e.id), eb('a.entity_id', '=', e.id)]))
+    .executeTakeFirst();
+  if (!share) throw new NotFound('entity');
+  return e;
+}

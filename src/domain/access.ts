@@ -1,0 +1,69 @@
+import { Forbidden, NotFound } from './errors';
+import type { Actor, Ctx } from './ctx';
+
+export type Role = 'viewer' | 'commenter' | 'editor' | 'owner';
+const RANK: Record<Role, number> = { viewer: 1, commenter: 2, editor: 3, owner: 4 };
+
+export const roleAtLeast = (role: Role | null, min: Role) => role !== null && RANK[role] >= RANK[min];
+
+export type Target = { type: 'project' | 'artifact'; id: string };
+
+export async function isEntityMember(ctx: Ctx, userId: string, entityId: string): Promise<'admin' | 'member' | null> {
+  const row = await ctx.db.selectFrom('entity_members').select('role')
+    .where('entity_id', '=', entityId).where('user_id', '=', userId).executeTakeFirst();
+  return row?.role ?? null;
+}
+
+/** Where a target lives and which share list governs it. null = target doesn't exist. */
+async function locate(ctx: Ctx, t: Target): Promise<{ entityId: string; projectId: string | null; share: Target } | null> {
+  if (t.type === 'project') {
+    const p = await ctx.db.selectFrom('projects').select('entity_id').where('id', '=', t.id).executeTakeFirst();
+    return p ? { entityId: p.entity_id, projectId: t.id, share: t } : null;
+  }
+  const a = await ctx.db.selectFrom('artifacts').select(['entity_id', 'project_id'])
+    .where('id', '=', t.id).where('deleted_at', 'is', null).executeTakeFirst();
+  if (!a) return null;
+  return {
+    entityId: a.entity_id,
+    projectId: a.project_id,
+    share: a.project_id ? { type: 'project', id: a.project_id } : t, // artifacts in a project use the project's sharing
+  };
+}
+
+/**
+ * The single place access is decided. Order: user active → token narrowing → instance admin →
+ * entity admin → share list. Read-scoped tokens cap at viewer.
+ */
+export async function effectiveRole(ctx: Ctx, actor: Actor, target: Target): Promise<Role | null> {
+  const user = await ctx.db.selectFrom('users').select(['status', 'is_instance_admin']).where('id', '=', actor.userId).executeTakeFirst();
+  if (!user || user.status !== 'active') return null;
+  const loc = await locate(ctx, target);
+  if (!loc) return null;
+  if (actor.tokenEntityId && actor.tokenEntityId !== loc.entityId) return null;
+  if (actor.tokenProjectId && actor.tokenProjectId !== loc.projectId) return null;
+
+  let role: Role | null = null;
+  if (Number(user.is_instance_admin) === 1 || (await isEntityMember(ctx, actor.userId, loc.entityId)) === 'admin') {
+    role = 'owner';
+  } else {
+    const share = await ctx.db.selectFrom('share_members').select('role')
+      .where('target_type', '=', loc.share.type).where('target_id', '=', loc.share.id).where('user_id', '=', actor.userId)
+      .executeTakeFirst();
+    role = share?.role ?? null;
+  }
+  if (role && actor.tokenScope === 'read') return 'viewer';
+  return role;
+}
+
+/** Throws NotFound when the actor has no access at all (no existence leak), Forbidden when the role is too low. */
+export async function requireRole(ctx: Ctx, actor: Actor, target: Target, min: Role): Promise<Role> {
+  const role = await effectiveRole(ctx, actor, target);
+  if (role === null) throw new NotFound(target.type);
+  if (!roleAtLeast(role, min)) throw new Forbidden(`requires ${min} on this ${target.type}`);
+  return role;
+}
+
+export async function isInstanceAdmin(ctx: Ctx, userId: string): Promise<boolean> {
+  const u = await ctx.db.selectFrom('users').select(['is_instance_admin', 'status']).where('id', '=', userId).executeTakeFirst();
+  return !!u && u.status === 'active' && Number(u.is_instance_admin) === 1;
+}
