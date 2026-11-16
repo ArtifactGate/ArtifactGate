@@ -110,7 +110,7 @@ A self-hosted artifact server that every coding agent (Claude Code, Codex, Curso
 ### 7.4 Content isolation & viewing
 - Viewer page on app origin embeds a sandboxed iframe pointing at `https://v-<versionId>.<CONTENT_DOMAIN>/t/<token>/<path>`.
 - **No cookies on the content host.** Third-party cookies in an opaque-origin sandboxed iframe are blocked by Safari/Firefox, so the token lives in the URL path prefix; relative subresource URLs inherit it automatically. Token = HMAC(`APP_SECRET`, versionId + userId + expiry), TTL 12h (viewer re-mints on reload). Content host serves only blobs of that version and rejects tokens for other versions. `Referrer-Policy: no-referrer` so tokens don't leak outbound. Revocation granularity = token TTL (accepted ceiling).
-- Content domain should be a separate registrable domain (preferred) or at least a different subdomain tree; no cookies means either works.
+- Content domain should be a separate registrable domain. A subdomain of the app's own domain is weaker: content is also served with a CSP `sandbox` (opaque origin, so it can't set cookies even when opened top-level), but a shared parent domain still lets other same-site code toss cookies. *(Corrected 2026-11-17 after Phase 3 review.)*
 - Markdown: rendered server-side to HTML (markdown-it, raw HTML disabled, then sanitize) and served from the content host too.
 - Content host headers: strict CSP (no access to app origin), `X-Content-Type-Options: nosniff`, never sets or reads cookies.
 - iframe `sandbox="allow-scripts allow-popups"` (no `allow-same-origin` with app).

@@ -20,6 +20,7 @@ export function proxy(req: NextRequest) {
     return NextResponse.rewrite(url);
   }
   if (path === '/content' || path.startsWith('/content/')) return notFound();
+  if (host.kind === 'unknown' && process.env.NODE_ENV === 'production') return notFound(); // before any redirect to that Host
   // next.config sets skipTrailingSlashRedirect (content URLs need their trailing slash for relative links);
   // keep the usual canonical redirect for app pages here.
   if (path.length > 1 && path.endsWith('/')) {
@@ -27,6 +28,5 @@ export function proxy(req: NextRequest) {
     url.pathname = path.replace(/\/+$/, '');
     return NextResponse.redirect(url, 308);
   }
-  if (host.kind === 'unknown' && process.env.NODE_ENV === 'production') return notFound();
   return NextResponse.next();
 }

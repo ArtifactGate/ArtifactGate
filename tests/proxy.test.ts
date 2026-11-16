@@ -63,6 +63,12 @@ describe('proxy', () => {
     expect(res.status).toBe(200);
   });
 
+  it('unknown host with trailing slash → 404 in production (no redirect to the foreign host)', () => {
+    (process.env as Record<string, string>).NODE_ENV = 'production';
+    const res = proxy(req('http://evil.com/login/', 'evil.com'));
+    expect(res.status).toBe(404);
+  });
+
   it('unknown host → 404 in production', () => {
     (process.env as Record<string, string>).NODE_ENV = 'production';
     const res = proxy(req('http://evil.com/login', 'evil.com'));

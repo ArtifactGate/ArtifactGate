@@ -5,7 +5,7 @@ export async function register() {
   const { runGc } = await import('./jobs/gc');
   const DAY = 24 * 3600_000;
   // ponytail: in-process timer, single replica; needs a leader lock (or an external cron calling `pnpm admin gc`) when scaled out.
-  setInterval(async () => {
+  const gc = async () => {
     try {
       const ctx = await getCtx();
       const r = await runGc(ctx);
@@ -13,5 +13,7 @@ export async function register() {
     } catch (err) {
       console.error('gc failed', err);
     }
-  }, DAY).unref();
+  };
+  setTimeout(gc, 5 * 60_000).unref(); // also shortly after boot, so frequently redeployed servers still collect
+  setInterval(gc, DAY).unref();
 }

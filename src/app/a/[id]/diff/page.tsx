@@ -71,7 +71,9 @@ function FileBody({ f, split }: { f: FileDiff; split: boolean }) {
     /* eslint-enable @next/next/no-img-element */
   }
   if (f.kind !== 'text' || !f.hunks) {
-    return <p className="empty">{f.kind === 'too_large' ? 'File is too large to diff (over 1 MB). Open both versions to compare.' : 'Binary file — open both versions to compare.'}</p>;
+    return <p className="empty">{f.kind === 'too_large' ? 'File is too large to diff (over 1 MB). Open both versions to compare.'
+          : f.kind === 'too_different' ? 'The versions differ too much for a line diff. Open both versions to compare.'
+          : 'Binary file — open both versions to compare.'}</p>;
   }
   return split ? <SplitView hunks={f.hunks} /> : <UnifiedView hunks={f.hunks} />;
 }

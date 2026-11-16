@@ -8,7 +8,7 @@ export type Hunk = { type: 'add' | 'del' | 'ctx'; lines: string[] } | { type: 's
 export type FileDiff = {
   path: string;
   status: 'added' | 'removed' | 'changed' | 'same';
-  kind: 'text' | 'image' | 'binary' | 'too_large';
+  kind: 'text' | 'image' | 'binary' | 'too_large' | 'too_different';
   hunks?: Hunk[];
   fromSrc?: string;
   toSrc?: string;
@@ -16,6 +16,8 @@ export type FileDiff = {
 
 const MAX_DIFF_BYTES = 1_048_576;
 const CONTEXT = 3;
+// Myers diff is O(N·D); cap D so a wholesale rewrite can't pin the event loop (observed: 54 s for two 20k-line files).
+const MAX_EDIT_LENGTH = 5000;
 const IMAGE = /\.(png|jpe?g|gif|webp)$/i;
 
 const toLines = (s: string) => {
@@ -25,8 +27,9 @@ const toLines = (s: string) => {
 };
 
 /** Unified line hunks with unchanged runs trimmed to CONTEXT lines around changes. */
-function lineHunks(a: string, b: string): Hunk[] {
-  const parts = diffLines(a, b);
+function lineHunks(a: string, b: string): Hunk[] | undefined {
+  const parts = diffLines(a, b, { maxEditLength: MAX_EDIT_LENGTH });
+  if (!parts) return undefined;
   const out: Hunk[] = [];
   parts.forEach((p, i) => {
     const lines = toLines(p.value);
@@ -60,7 +63,9 @@ export async function diffVersions(ctx: Ctx, actor: Actor, input: { artifactId: 
   const after = new Map(b.files.map((f) => [f.path, f]));
   const paths = [...new Set([...before.keys(), ...after.keys()])].sort();
 
-  const files = await Promise.all(paths.map(async (path): Promise<FileDiff> => {
+  const files: FileDiff[] = [];
+  for (const path of paths) { // sequential: each text diff is CPU-bound
+    files.push(await (async (): Promise<FileDiff> => {
     const x = before.get(path);
     const y = after.get(path);
     const status = !x ? 'added' : !y ? 'removed' : x.sha256 === y.sha256 ? 'same' : 'changed';
@@ -71,9 +76,12 @@ export async function diffVersions(ctx: Ctx, actor: Actor, input: { artifactId: 
       if (y) d.toSrc = toSrc(path);
     }
     if (kind === 'text' && status !== 'same') {
-      d.hunks = lineHunks(x ? await text(x.sha256) : '', y ? await text(y.sha256) : '');
+      const hunks = lineHunks(x ? await text(x.sha256) : '', y ? await text(y.sha256) : '');
+      if (hunks) d.hunks = hunks;
+      else d.kind = 'too_different';
     }
     return d;
-  }));
+    })());
+  }
   return { files };
 }

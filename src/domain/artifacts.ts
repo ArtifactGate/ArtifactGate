@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import { sql } from 'kysely';
 import type { ArtifactsTable, VersionsTable } from '@/db/types';
-import { effectiveRole, isInstanceAdmin, requireEntityCreator, requireRole } from './access';
+import { effectiveRole, isEntityMember, isInstanceAdmin, requireEntityCreator, requireRole } from './access';
 import { recordAudit } from './audit';
 import type { Actor, Ctx } from './ctx';
 import { InvalidInput, NotFound } from './errors';
@@ -196,7 +196,7 @@ export async function listDeletedArtifacts(ctx: Ctx, actor: Actor, input: { enti
 
 /**
  * Loose → project: owner of the artifact + editor on the target (same entity); its own share list is dropped.
- * Project → loose: owner of the project; the creator (or the mover, if the creator is inactive) becomes owner.
+ * Project → loose: owner of the project; the creator becomes owner if still an active entity member, else the mover.
  */
 export async function moveArtifact(ctx: Ctx, actor: Actor, input: { artifactId: string; toProjectId: string | null }): Promise<void> {
   await requireRole(ctx, actor, { type: 'artifact', id: input.artifactId }, 'owner');
@@ -209,8 +209,10 @@ export async function moveArtifact(ctx: Ctx, actor: Actor, input: { artifactId: 
   }
   let owner = art.created_by;
   if (!input.toProjectId) {
+    // The creator only gets ownership back if they're still an active member of the entity — never a removed
+    // member or an outside collaborator (spec §7.7: external collaborators can't be owners).
     const creator = await ctx.db.selectFrom('users').select('status').where('id', '=', art.created_by).executeTakeFirst();
-    if (creator?.status !== 'active') owner = actor.userId;
+    if (creator?.status !== 'active' || !(await isEntityMember(ctx, art.created_by, art.entity_id))) owner = actor.userId;
   }
   const now = new Date().toISOString();
   await ctx.db.transaction().execute(async (trx) => {

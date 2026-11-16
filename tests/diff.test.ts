@@ -82,4 +82,17 @@ describe('diffVersions', () => {
     await expect(diffVersions(ctx, { userId: 'm' }, { artifactId, from: 1, to: 9 })).rejects.toBeInstanceOf(NotFound);
     await expect(diffVersions(ctx, { userId: 'stranger' }, { artifactId, from: 1, to: 2 })).rejects.toBeInstanceOf(NotFound);
   });
+
+  it('wholesale rewrite of a large file → too_different, and returns quickly', async () => {
+    const a = Array.from({ length: 20000 }, (_, i) => `alpha ${i} ${'a'.repeat(10)}`).join('\n');
+    const b = Array.from({ length: 20000 }, (_, i) => `omega ${i} ${'b'.repeat(10)}`).join('\n');
+    await updateArtifact(ctx, { userId: 'm' }, { artifactId, files: [u('index.html', a)] });
+    await updateArtifact(ctx, { userId: 'm' }, { artifactId, files: [u('index.html', b)] });
+    const t = Date.now();
+    const f = await byPath(3, 4);
+    expect(Date.now() - t).toBeLessThan(3000);
+    expect(f['index.html']).toMatchObject({ status: 'changed', kind: 'too_different' });
+    expect(f['index.html'].hunks).toBeUndefined();
+  });
 });
+

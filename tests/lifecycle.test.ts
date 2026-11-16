@@ -112,6 +112,14 @@ describe('move', () => {
     expect(audit).toHaveLength(1);
   });
 
+  it('project→loose when the creator is no longer an entity member makes the mover owner', async () => {
+    const id = await inProject();
+    await ctx.db.deleteFrom('entity_members').where('entity_id', '=', 'e1').where('user_id', '=', 'ed').execute();
+    await moveArtifact(ctx, { userId: 'own' }, { artifactId: id, toProjectId: null });
+    expect(await effectiveRole(ctx, { userId: 'ed' }, { type: 'artifact', id })).toBeNull();
+    expect(await effectiveRole(ctx, { userId: 'own' }, { type: 'artifact', id })).toBe('owner');
+  });
+
   it('project→loose with inactive creator makes the mover owner', async () => {
     const id = await inProject();
     await ctx.db.updateTable('users').set({ status: 'deactivated' }).where('id', '=', 'ed').execute();
