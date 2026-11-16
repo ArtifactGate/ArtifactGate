@@ -176,3 +176,19 @@ input[type="checkbox"] { accent-color: var(--accent); width: 16px; height: 16px;
 .viewer-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .version-select { font: inherit; font-size: .85rem; padding: 5px 8px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); color: var(--text); max-width: 260px; }
 .viewer-frame { flex: 1; width: 100%; border: 0; background: #fff; }
+
+/* Diff */
+.mono { font-family: var(--mono); font-size: .95rem; }
+.diff-files li { display: flex; gap: 8px; align-items: center; }
+.diff { margin: 0; padding: 8px 0; font: .82rem/1.5 var(--mono); overflow-x: auto; }
+.diff > div { padding: 0 16px; white-space: pre; }
+.diff-add { background: var(--ok-soft); }
+.diff-del { background: var(--danger-soft); }
+.diff-skip { color: var(--muted); background: var(--bg); padding: 2px 16px; font: .8rem var(--mono); }
+.diff-split { width: 100%; table-layout: fixed; border-collapse: collapse; font: .82rem/1.5 var(--mono); }
+.diff-split td { vertical-align: top; padding: 0 8px; border-right: 1px solid var(--border); }
+.diff-split pre { margin: 0; white-space: pre-wrap; word-break: break-all; font: inherit; }
+.diff-images { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; padding: 16px; }
+.diff-images figure { margin: 0; text-align: center; }
+.diff-images img { max-width: 100%; border: 1px solid var(--border); border-radius: var(--radius); background: #fff; }
+.diff-images figcaption { color: var(--muted); font-size: .85rem; margin-top: 4px; }

@@ -1,0 +1,79 @@
+import { diffLines } from 'diff';
+import { contentUrl, mintContentToken } from '@/content/token';
+import { getArtifact } from './artifacts';
+import type { Actor, Ctx } from './ctx';
+import { isTextPath } from './paths';
+
+export type Hunk = { type: 'add' | 'del' | 'ctx'; lines: string[] } | { type: 'skip'; count: number };
+export type FileDiff = {
+  path: string;
+  status: 'added' | 'removed' | 'changed' | 'same';
+  kind: 'text' | 'image' | 'binary' | 'too_large';
+  hunks?: Hunk[];
+  fromSrc?: string;
+  toSrc?: string;
+};
+
+const MAX_DIFF_BYTES = 1_048_576;
+const CONTEXT = 3;
+const IMAGE = /\.(png|jpe?g|gif|webp)$/i;
+
+const toLines = (s: string) => {
+  const l = s.split('\n');
+  if (l[l.length - 1] === '') l.pop();
+  return l;
+};
+
+/** Unified line hunks with unchanged runs trimmed to CONTEXT lines around changes. */
+function lineHunks(a: string, b: string): Hunk[] {
+  const parts = diffLines(a, b);
+  const out: Hunk[] = [];
+  parts.forEach((p, i) => {
+    const lines = toLines(p.value);
+    if (p.added) return void out.push({ type: 'add', lines });
+    if (p.removed) return void out.push({ type: 'del', lines });
+    const first = i === 0;
+    const last = i === parts.length - 1;
+    const head = first ? [] : lines.slice(0, CONTEXT);
+    const tail = last ? [] : lines.slice(Math.max(head.length, lines.length - CONTEXT));
+    const skipped = lines.length - head.length - tail.length;
+    if (head.length) out.push({ type: 'ctx', lines: head });
+    if (skipped > 0) out.push({ type: 'skip', count: skipped });
+    if (tail.length) out.push({ type: 'ctx', lines: tail });
+  });
+  return out;
+}
+
+/** File-by-file comparison of two versions of one artifact (viewer+). Same sha → no diff work. */
+export async function diffVersions(ctx: Ctx, actor: Actor, input: { artifactId: string; from: number; to: number }): Promise<{ files: FileDiff[] }> {
+  const a = await getArtifact(ctx, actor, { artifactId: input.artifactId, version: input.from });
+  const b = await getArtifact(ctx, actor, { artifactId: input.artifactId, version: input.to });
+  const src = (versionId: string) => {
+    const token = mintContentToken(ctx.config.appSecret, { versionId, userId: actor.userId });
+    return (path: string) => contentUrl(ctx.config, { versionId, token, path });
+  };
+  const fromSrc = src(a.version.id);
+  const toSrc = src(b.version.id);
+  const text = async (sha: string) => new TextDecoder().decode((await ctx.blobs.get(sha)) ?? new Uint8Array());
+
+  const before = new Map(a.files.map((f) => [f.path, f]));
+  const after = new Map(b.files.map((f) => [f.path, f]));
+  const paths = [...new Set([...before.keys(), ...after.keys()])].sort();
+
+  const files = await Promise.all(paths.map(async (path): Promise<FileDiff> => {
+    const x = before.get(path);
+    const y = after.get(path);
+    const status = !x ? 'added' : !y ? 'removed' : x.sha256 === y.sha256 ? 'same' : 'changed';
+    const kind = IMAGE.test(path) ? 'image' : !isTextPath(path) ? 'binary' : Math.max(x?.size ?? 0, y?.size ?? 0) > MAX_DIFF_BYTES ? 'too_large' : 'text';
+    const d: FileDiff = { path, status, kind };
+    if (kind === 'image') {
+      if (x) d.fromSrc = fromSrc(path);
+      if (y) d.toSrc = toSrc(path);
+    }
+    if (kind === 'text' && status !== 'same') {
+      d.hunks = lineHunks(x ? await text(x.sha256) : '', y ? await text(y.sha256) : '');
+    }
+    return d;
+  }));
+  return { files };
+}
