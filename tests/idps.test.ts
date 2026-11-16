@@ -25,11 +25,11 @@ describe('idps', () => {
     await expect(createIdp(ctx, a, { ...input, issuer: 'http://idp.example.com' })).rejects.toBeInstanceOf(InvalidInput);
     await expect(createIdp(ctx, a, { ...input, issuer: 'http://localhost:8080' })).resolves.toHaveProperty('id');
   });
-  it('strips trailing slash, encrypts secret, audits, updates', async () => {
+  it('encrypts secret, audits, updates', async () => {
     const ctx = await setup();
     const { id } = await createIdp(ctx, { userId: 'admin' }, input);
     const row = await ctx.db.selectFrom('identity_providers').selectAll().where('id', '=', id).executeTakeFirstOrThrow();
-    expect(row.issuer).toBe('https://idp.example.com');
+    expect(row.issuer).toBe('https://idp.example.com/');
     expect(row.client_secret_enc).not.toContain('shh');
     expect((await getIdpWithSecret(ctx, id))?.clientSecret).toBe('shh');
     await updateIdp(ctx, { userId: 'admin' }, id, { enabled: false, clientSecret: 'new' });
@@ -59,5 +59,17 @@ describe('idps', () => {
     expect(await listIdps(ctx, { enabledOnly: false })).toHaveLength(0);
     const { id } = await createIdp(ctx, { userId: 'admin' }, { ...input, clientSecret: '' });
     expect((await getIdpWithSecret(ctx, id))?.clientSecret).toBe('');
+  });
+  it('issuer trailing slash preserved', async () => {
+    const ctx = await setup();
+    const { id } = await createIdp(ctx, { userId: 'admin' }, { ...input, issuer: ' https://auth.example.com/application/o/ag/ ' });
+    const r = await ctx.db.selectFrom('identity_providers').select('issuer').where('id', '=', id).executeTakeFirstOrThrow();
+    expect(r.issuer).toBe('https://auth.example.com/application/o/ag/');
+  });
+  it('bootstrap treats issuer with/without trailing slash as the same IdP', async () => {
+    const ctx = await setup({ oidc: { issuer: 'https://x.example.com', clientId: 'c' } });
+    await createIdp(ctx, { userId: 'admin' }, { ...input, issuer: 'https://x.example.com/' });
+    await bootstrapIdpFromEnv(ctx);
+    expect(await listIdps(ctx, { enabledOnly: false })).toHaveLength(1);
   });
 });

@@ -18,7 +18,8 @@ function normalizeIssuer(raw: string): string {
   try { u = new URL(raw.trim()); } catch { throw new InvalidInput('issuer must be a URL', 'issuer'); }
   const local = u.hostname === 'localhost' || u.hostname === '127.0.0.1';
   if (u.protocol !== 'https:' && !(u.protocol === 'http:' && local)) throw new InvalidInput('issuer must be https (http only for localhost)', 'issuer');
-  return raw.trim().replace(/\/+$/, '');
+  // Stored verbatim: OIDC issuers are compared as exact strings (trailing slash is significant).
+  return raw.trim();
 }
 
 const toPublic = (r: { id: string; kind: 'google' | 'oidc'; name: string; issuer: string; client_id: string; enabled: number | boolean }): IdpPublic =>
@@ -72,10 +73,11 @@ export async function bootstrapIdpFromEnv(ctx: Ctx): Promise<void> {
   const o = ctx.config.oidc;
   if (!o) return;
   const issuer = normalizeIssuer(o.issuer);
-  const exists = await ctx.db.selectFrom('identity_providers').select('id').where('issuer', '=', issuer).executeTakeFirst();
+  const bare = issuer.replace(/\/+$/, '');
+  const exists = (await ctx.db.selectFrom('identity_providers').select('issuer').execute()).some((r) => r.issuer.replace(/\/+$/, '') === bare);
   if (exists) return;
   await createIdp(ctx, SYSTEM, {
-    kind: issuer === 'https://accounts.google.com' ? 'google' : 'oidc',
+    kind: bare === 'https://accounts.google.com' ? 'google' : 'oidc',
     name: o.name || new URL(issuer).host, issuer, clientId: o.clientId, clientSecret: o.clientSecret ?? '',
   });
 }
