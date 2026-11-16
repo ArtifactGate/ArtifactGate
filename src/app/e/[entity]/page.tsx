@@ -1,8 +1,8 @@
-import { listArtifacts } from '@/domain/artifacts';
+import { listArtifacts, listDeletedArtifacts } from '@/domain/artifacts';
 import { resolveEntity } from '@/domain/entities';
 import { listProjects } from '@/domain/projects';
 import { getCtx } from '@/runtime';
-import { createProjectForm } from '@/web/actions';
+import { createProjectForm, restoreArtifactForm } from '@/web/actions';
 import { currentActor, fmtDate, orNotFound, requireUser } from '@/web/session';
 import { ActionForm } from '@/web/ui';
 import Link from 'next/link';
@@ -15,6 +15,7 @@ export default async function EntityPage({ params }: PageProps<'/e/[entity]'>) {
   const e = await orNotFound(resolveEntity(ctx, actor, slug));
   const projects = await listProjects(ctx, actor, e.id);
   const loose = (await listArtifacts(ctx, actor, { entityId: e.id })).filter((a) => !a.project_id);
+  const trash = await listDeletedArtifacts(ctx, actor, { entityId: e.id });
 
   return (
     <main className="page">
@@ -75,6 +76,26 @@ export default async function EntityPage({ params }: PageProps<'/e/[entity]'>) {
           ) : <p className="empty">No loose artifacts. Agents publish here over MCP.</p>}
         </section>
       </div>
+
+      {trash.length > 0 && (
+        <section className="card" aria-labelledby="trash">
+          <div className="card-head"><h2 id="trash">Recently deleted</h2><span className="meta">Restorable for 30 days</span></div>
+          <ul className="list">
+            {trash.map((a) => (
+              <li key={a.id} className="row">
+                <div>
+                  <div className="title">{a.title}</div>
+                  <div className="meta">{a.kind} · deleted {fmtDate(a.deleted_at)}</div>
+                </div>
+                <ActionForm action={restoreArtifactForm} className="inline-form">
+                  <input type="hidden" name="artifactId" value={a.id} />
+                  <button className="btn btn-sm" type="submit">Restore</button>
+                </ActionForm>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
     </main>
   );
 }

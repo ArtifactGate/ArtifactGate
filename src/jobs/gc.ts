@@ -1,0 +1,32 @@
+import { recordAudit } from '@/domain/audit';
+import { SYSTEM, type Ctx } from '@/domain/ctx';
+
+const RESTORE_WINDOW_MS = 30 * 24 * 3600_000;
+const BLOB_GRACE_MS = 3600_000; // blobs are written before their version commits; never collect fresh ones
+
+/**
+ * Purges artifacts soft-deleted more than 30 days ago (versions/files/shares cascade), then deletes blobs
+ * that no version references and that are older than 1 h.
+ */
+export async function runGc(ctx: Ctx, now = Date.now()): Promise<{ purgedArtifacts: number; deletedBlobs: number }> {
+  const cutoff = new Date(now - RESTORE_WINDOW_MS).toISOString();
+  const expired = await ctx.db.selectFrom('artifacts').select(['id', 'entity_id']).where('deleted_at', '<', cutoff).execute();
+  for (const a of expired) {
+    await ctx.db.transaction().execute(async (trx) => {
+      await trx.deleteFrom('share_members').where('target_type', '=', 'artifact').where('target_id', '=', a.id).execute();
+      await trx.deleteFrom('artifacts').where('id', '=', a.id).execute(); // versions + version_files cascade
+      await recordAudit(ctx, { actor: SYSTEM, action: 'artifact.purged', targetType: 'artifact', targetId: a.id, entityId: a.entity_id }, trx);
+    });
+  }
+
+  const referenced = new Set((await ctx.db.selectFrom('version_files').select('blob_sha256').distinct().execute()).map((r) => r.blob_sha256));
+  let deletedBlobs = 0;
+  for await (const b of ctx.blobs.list()) {
+    if (referenced.has(b.sha) || now - b.mtimeMs < BLOB_GRACE_MS) continue;
+    await ctx.blobs.delete(b.sha);
+    deletedBlobs++;
+  }
+  // ponytail: loads every referenced sha into memory; switch to batched existence checks past ~millions of files.
+  await recordAudit(ctx, { actor: SYSTEM, action: 'gc.run', metadata: { purgedArtifacts: expired.length, deletedBlobs } });
+  return { purgedArtifacts: expired.length, deletedBlobs };
+}

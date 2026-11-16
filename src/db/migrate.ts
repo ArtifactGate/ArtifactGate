@@ -7,8 +7,12 @@ import * as m0002 from './migrations/0002_auth';
 // Static list so migrations survive bundling (no filesystem scan).
 const migrations: Record<string, Migration> = { '0001_core': m0001, '0002_auth': m0002 };
 
-export async function migrateToLatest(db: Kysely<DB>): Promise<void> {
-  const migrator = new Migrator({ db, provider: { getMigrations: async () => migrations } });
+/**
+ * `schema` (Postgres only): where Kysely's bookkeeping tables live. Needed when the connection uses a non-default
+ * search_path — Kysely's "does the lock table exist" check otherwise matches the same table in any other schema.
+ */
+export async function migrateToLatest(db: Kysely<DB>, opts: { schema?: string } = {}): Promise<void> {
+  const migrator = new Migrator({ db, provider: { getMigrations: async () => migrations }, ...(opts.schema && { migrationTableSchema: opts.schema }) });
   const { error } = await migrator.migrateToLatest();
   if (error) throw error;
 }

@@ -192,3 +192,7 @@ input[type="checkbox"] { accent-color: var(--accent); width: 16px; height: 16px;
 .diff-images figure { margin: 0; text-align: center; }
 .diff-images img { max-width: 100%; border: 1px solid var(--border); border-radius: var(--radius); background: #fff; }
 .diff-images figcaption { color: var(--muted); font-size: .85rem; margin-top: 4px; }
+.manage { position: relative; }
+.manage > summary { list-style: none; cursor: pointer; }
+.manage > summary::-webkit-details-marker { display: none; }
+.manage-panel { position: absolute; right: 0; top: calc(100% + 6px); z-index: 10; width: min(320px, 90vw); display: grid; gap: 12px; padding: 12px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: 0 8px 24px rgb(0 0 0 / .12); }

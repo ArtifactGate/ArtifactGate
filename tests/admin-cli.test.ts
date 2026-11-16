@@ -46,3 +46,13 @@ describe('admin cli', () => {
     expect(out.join('\n')).toMatch(/usage/i);
   });
 });
+
+describe('admin cli gc', () => {
+  it('gc reports what it purged', async () => {
+    const ctxOut: string[] = [];
+    const { ctx: c, cleanup: done } = await testCtx();
+    expect(await run(['gc'], c, { log: (s) => ctxOut.push(s) })).toBe(0);
+    expect(ctxOut.join('\n')).toMatch(/gc: purged 0 artifact\(s\), deleted 0 file\(s\)/);
+    await done();
+  });
+});

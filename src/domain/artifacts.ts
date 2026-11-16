@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import { sql } from 'kysely';
 import type { ArtifactsTable, VersionsTable } from '@/db/types';
-import { isInstanceAdmin, requireEntityCreator, requireRole } from './access';
+import { effectiveRole, isInstanceAdmin, requireEntityCreator, requireRole } from './access';
 import { recordAudit } from './audit';
 import type { Actor, Ctx } from './ctx';
 import { InvalidInput, NotFound } from './errors';
@@ -157,4 +157,68 @@ export async function countVersions(ctx: Ctx, artifactIds: string[]): Promise<Ma
   const rows = await ctx.db.selectFrom('versions').select(['artifact_id', (eb) => eb.fn.countAll().as('n')])
     .where('artifact_id', 'in', artifactIds).groupBy('artifact_id').execute();
   return new Map(rows.map((r) => [r.artifact_id, Number(r.n)]));
+}
+
+const RESTORE_WINDOW_MS = 30 * 24 * 3600_000;
+
+/** Soft delete (owner or entity admin). Blobs stay until GC purges the artifact after the restore window. */
+export async function deleteArtifact(ctx: Ctx, actor: Actor, artifactId: string): Promise<void> {
+  await requireRole(ctx, actor, { type: 'artifact', id: artifactId }, 'owner');
+  const art = await ctx.db.selectFrom('artifacts').select('entity_id').where('id', '=', artifactId).executeTakeFirstOrThrow();
+  await ctx.db.transaction().execute(async (trx) => {
+    await trx.updateTable('artifacts').set({ deleted_at: new Date().toISOString() }).where('id', '=', artifactId).where('deleted_at', 'is', null).execute();
+    await recordAudit(ctx, { actor, action: 'artifact.deleted', targetType: 'artifact', targetId: artifactId, entityId: art.entity_id }, trx);
+  });
+}
+
+export async function restoreArtifact(ctx: Ctx, actor: Actor, artifactId: string): Promise<void> {
+  const art = await ctx.db.selectFrom('artifacts').select(['entity_id', 'deleted_at']).where('id', '=', artifactId).executeTakeFirst();
+  if (!art?.deleted_at || Date.now() - Date.parse(art.deleted_at) > RESTORE_WINDOW_MS) throw new NotFound('artifact');
+  await requireRole(ctx, actor, { type: 'artifact', id: artifactId }, 'owner', { includeDeleted: true });
+  await ctx.db.transaction().execute(async (trx) => {
+    await trx.updateTable('artifacts').set({ deleted_at: null }).where('id', '=', artifactId).execute();
+    await recordAudit(ctx, { actor, action: 'artifact.restored', targetType: 'artifact', targetId: artifactId, entityId: art.entity_id }, trx);
+  });
+}
+
+/** Deleted artifacts in an entity that the actor could restore (owner or entity admin), still inside the window. */
+export async function listDeletedArtifacts(ctx: Ctx, actor: Actor, input: { entityId: string }): Promise<(ArtifactSummary & { deleted_at: string })[]> {
+  const cutoff = new Date(Date.now() - RESTORE_WINDOW_MS).toISOString();
+  const rows = await ctx.db.selectFrom('artifacts')
+    .select(['id', 'entity_id', 'project_id', 'slug', 'title', 'kind', 'updated_at', 'deleted_at'])
+    .where('entity_id', '=', input.entityId).where('deleted_at', '>', cutoff).orderBy('deleted_at', 'desc').execute();
+  const out: (ArtifactSummary & { deleted_at: string })[] = [];
+  for (const r of rows) {
+    if ((await effectiveRole(ctx, actor, { type: 'artifact', id: r.id }, { includeDeleted: true })) === 'owner') out.push({ ...r, deleted_at: r.deleted_at! });
+  }
+  return out;
+}
+
+/**
+ * Loose → project: owner of the artifact + editor on the target (same entity); its own share list is dropped.
+ * Project → loose: owner of the project; the creator (or the mover, if the creator is inactive) becomes owner.
+ */
+export async function moveArtifact(ctx: Ctx, actor: Actor, input: { artifactId: string; toProjectId: string | null }): Promise<void> {
+  await requireRole(ctx, actor, { type: 'artifact', id: input.artifactId }, 'owner');
+  const art = await ctx.db.selectFrom('artifacts').select(['entity_id', 'project_id', 'created_by']).where('id', '=', input.artifactId).executeTakeFirstOrThrow();
+  if (art.project_id === input.toProjectId) return;
+  if (input.toProjectId) {
+    const target = await ctx.db.selectFrom('projects').select('entity_id').where('id', '=', input.toProjectId).executeTakeFirst();
+    if (target && target.entity_id !== art.entity_id) throw new InvalidInput('artifacts can only move within their entity', 'project');
+    await requireRole(ctx, actor, { type: 'project', id: input.toProjectId }, 'editor');
+  }
+  let owner = art.created_by;
+  if (!input.toProjectId) {
+    const creator = await ctx.db.selectFrom('users').select('status').where('id', '=', art.created_by).executeTakeFirst();
+    if (creator?.status !== 'active') owner = actor.userId;
+  }
+  const now = new Date().toISOString();
+  await ctx.db.transaction().execute(async (trx) => {
+    await trx.deleteFrom('share_members').where('target_type', '=', 'artifact').where('target_id', '=', input.artifactId).execute();
+    await trx.updateTable('artifacts').set({ project_id: input.toProjectId, updated_at: now }).where('id', '=', input.artifactId).execute();
+    if (!input.toProjectId) {
+      await trx.insertInto('share_members').values({ target_type: 'artifact', target_id: input.artifactId, user_id: owner, role: 'owner', source: 'direct', created_at: now }).execute();
+    }
+    await recordAudit(ctx, { actor, action: 'artifact.moved', targetType: 'artifact', targetId: input.artifactId, entityId: art.entity_id, metadata: { from: art.project_id, to: input.toProjectId } }, trx);
+  });
 }

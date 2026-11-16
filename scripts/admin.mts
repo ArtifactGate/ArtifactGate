@@ -8,10 +8,12 @@ import { createApiToken } from '@/auth/tokens';
 import { SYSTEM, type Ctx } from '@/domain/ctx';
 import { addEntityMember, createEntity } from '@/domain/entities';
 import { DomainError } from '@/domain/errors';
+import { runGc } from '@/jobs/gc';
 import { ensureUser, normalizeEmail } from '@/domain/users';
 
 const USAGE = `usage: pnpm admin <command>
   migrate
+  gc            (purge artifacts deleted >30 days ago and unreferenced files)
   create-admin  --email <e> [--name <n>]
   create-entity --slug <s> --name <n> --admin-email <e>
   create-token  --email <e> --name <n> [--scope read|write] [--entity <slug>]`;
@@ -35,6 +37,11 @@ export async function run(argv: string[], ctx: Ctx, io: IO = { log: console.log 
       case 'migrate':
         io.log('migrations applied'); // getCtx/testCtx already migrated
         return 0;
+      case 'gc': {
+        const r = await runGc(ctx);
+        io.log(`gc: purged ${r.purgedArtifacts} artifact(s), deleted ${r.deletedBlobs} file(s)`);
+        return 0;
+      }
       case 'create-admin': {
         const u = await ensureUser(ctx, SYSTEM, { email: need('email'), name: str('name'), instanceAdmin: true });
         io.log(`${u.created ? 'created' : 'ensured'} instance admin ${need('email').toLowerCase()} (${u.id})`);

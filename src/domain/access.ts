@@ -15,13 +15,13 @@ export async function isEntityMember(ctx: Ctx, userId: string, entityId: string)
 }
 
 /** Where a target lives and which share list governs it. null = target doesn't exist. */
-async function locate(ctx: Ctx, t: Target): Promise<{ entityId: string; projectId: string | null; share: Target } | null> {
+async function locate(ctx: Ctx, t: Target, includeDeleted = false): Promise<{ entityId: string; projectId: string | null; share: Target } | null> {
   if (t.type === 'project') {
     const p = await ctx.db.selectFrom('projects').select('entity_id').where('id', '=', t.id).executeTakeFirst();
     return p ? { entityId: p.entity_id, projectId: t.id, share: t } : null;
   }
   const a = await ctx.db.selectFrom('artifacts').select(['entity_id', 'project_id'])
-    .where('id', '=', t.id).where('deleted_at', 'is', null).executeTakeFirst();
+    .where('id', '=', t.id).$if(!includeDeleted, (q) => q.where('deleted_at', 'is', null)).executeTakeFirst();
   if (!a) return null;
   return {
     entityId: a.entity_id,
@@ -34,10 +34,11 @@ async function locate(ctx: Ctx, t: Target): Promise<{ entityId: string; projectI
  * The single place access is decided. Order: user active → token narrowing → instance admin →
  * entity admin → share list. Read-scoped tokens cap at viewer.
  */
-export async function effectiveRole(ctx: Ctx, actor: Actor, target: Target): Promise<Role | null> {
+/** `includeDeleted` is only for restoring soft-deleted artifacts; every other caller treats deleted artifacts as absent. */
+export async function effectiveRole(ctx: Ctx, actor: Actor, target: Target, opts: { includeDeleted?: boolean } = {}): Promise<Role | null> {
   const user = await ctx.db.selectFrom('users').select(['status', 'is_instance_admin']).where('id', '=', actor.userId).executeTakeFirst();
   if (!user || user.status !== 'active') return null;
-  const loc = await locate(ctx, target);
+  const loc = await locate(ctx, target, opts.includeDeleted);
   if (!loc) return null;
   if (actor.tokenEntityId && actor.tokenEntityId !== loc.entityId) return null;
   if (actor.tokenProjectId && actor.tokenProjectId !== loc.projectId) return null;
@@ -56,8 +57,8 @@ export async function effectiveRole(ctx: Ctx, actor: Actor, target: Target): Pro
 }
 
 /** Throws NotFound when the actor has no access at all (no existence leak), Forbidden when the role is too low. */
-export async function requireRole(ctx: Ctx, actor: Actor, target: Target, min: Role): Promise<Role> {
-  const role = await effectiveRole(ctx, actor, target);
+export async function requireRole(ctx: Ctx, actor: Actor, target: Target, min: Role, opts: { includeDeleted?: boolean } = {}): Promise<Role> {
+  const role = await effectiveRole(ctx, actor, target, opts);
   if (role === null) throw new NotFound(target.type);
   if (!roleAtLeast(role, min)) throw new Forbidden(`requires ${min} on this ${target.type}`);
   return role;

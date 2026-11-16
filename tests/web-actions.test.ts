@@ -5,7 +5,7 @@ import { Forbidden, InvalidInput, NotFound } from '@/domain/errors';
 import { countVersions } from '@/domain/artifacts';
 import { resolveEntity } from '@/domain/entities';
 import { getProject } from '@/domain/projects';
-import { addIdpAction, createEntityAction, createProjectAction, createTokenAction, inviteMemberAction, shareAction } from '@/web/actions';
+import { addIdpAction, createEntityAction, createProjectAction, createTokenAction, deleteArtifactAction, inviteMemberAction, moveArtifactAction, restoreArtifactAction, shareAction } from '@/web/actions';
 import { seed, testCtx } from './helpers/seed';
 
 let ctx: Ctx;
@@ -139,5 +139,33 @@ describe('no account enumeration through add-by-email', () => {
       expect(known).toMatch(who === 'eve' ? /^NotFound/ : /^Forbidden/);
     }
     expect(await ctx.db.selectFrom('invites').selectAll().execute()).toEqual([]);
+  });
+});
+
+describe('artifact lifecycle actions', () => {
+  const html = [{ path: 'index.html', content: '<p>x</p>', encoding: 'utf8' as const }];
+  const setup = async () => {
+    const s = seed(ctx.db);
+    await s.member('acme', 'bob');
+    await s.project('p1', 'acme', 'alice');
+    await s.share('project', 'p1', 'alice', 'owner');
+    await s.share('project', 'p1', 'bob', 'editor');
+    const { publishArtifact } = await import('@/domain/artifacts');
+    return (await publishArtifact(ctx, { userId: 'bob' }, { entityId: 'acme', projectId: 'p1', title: 'Doc', kind: 'html', files: html })).artifact.id;
+  };
+
+  it('deleteArtifactAction: editor Forbidden, owner deletes; restoreArtifactAction brings it back', async () => {
+    const id = await setup();
+    await expect(deleteArtifactAction(ctx, as('bob'), form({ artifactId: id }))).rejects.toBeInstanceOf(Forbidden);
+    await deleteArtifactAction(ctx, as('alice'), form({ artifactId: id }));
+    expect((await ctx.db.selectFrom('artifacts').select('deleted_at').where('id', '=', id).executeTakeFirstOrThrow()).deleted_at).not.toBeNull();
+    await restoreArtifactAction(ctx, as('alice'), form({ artifactId: id }));
+    expect((await ctx.db.selectFrom('artifacts').select('deleted_at').where('id', '=', id).executeTakeFirstOrThrow()).deleted_at).toBeNull();
+  });
+
+  it('moveArtifactAction: empty toProjectId means loose', async () => {
+    const id = await setup();
+    await moveArtifactAction(ctx, as('alice'), form({ artifactId: id, toProjectId: '' }));
+    expect((await ctx.db.selectFrom('artifacts').select('project_id').where('id', '=', id).executeTakeFirstOrThrow()).project_id).toBeNull();
   });
 });

@@ -9,7 +9,9 @@ import type { Ctx } from '@/domain/ctx';
 import { addEntityMember, createEntity, removeEntityMember, requireEntityAdmin, updateEntitySettings } from '@/domain/entities';
 import { DomainError, InvalidInput } from '@/domain/errors';
 import { createInvite, revokeInvite } from '@/domain/invites';
+import { deleteArtifact, moveArtifact, restoreArtifact } from '@/domain/artifacts';
 import { createProject } from '@/domain/projects';
+import { safeReturnTo } from '@/auth/oidc';
 import { removeShareMember, setShareMember } from '@/domain/sharing';
 import { deactivateUser, findUserIdByEmail, normalizeEmail, reactivateUser } from '@/domain/users';
 import { getCtx } from '@/runtime';
@@ -72,6 +74,30 @@ export const createProjectAction: Core<{ id: string; slug: string }> = async (ct
 export async function createProjectForm(_: ActionState, fd: FormData) {
   'use server';
   return run(createProjectAction, fd, (r) => ({ ok: `Project “${r.slug}” created.` }));
+}
+
+// ── Artifacts ───────────────────────────────────────────────────────────────
+
+export const deleteArtifactAction: Core<void> = (ctx, user, fd) => deleteArtifact(ctx, currentActor(user), req(fd, 'artifactId'));
+export async function deleteArtifactForm(_: ActionState, fd: FormData) {
+  'use server';
+  const r = await run(deleteArtifactAction, fd, () => null);
+  if (r?.error) return r;
+  redirect(safeReturnTo(str(fd, 'returnTo') || '/'));
+}
+
+export const restoreArtifactAction: Core<void> = (ctx, user, fd) => restoreArtifact(ctx, currentActor(user), req(fd, 'artifactId'));
+export async function restoreArtifactForm(_: ActionState, fd: FormData) {
+  'use server';
+  return run(restoreArtifactAction, fd, () => ({ ok: 'Restored.' }));
+}
+
+/** toProjectId '' = make it a loose (entity-level) artifact. */
+export const moveArtifactAction: Core<void> = (ctx, user, fd) =>
+  moveArtifact(ctx, currentActor(user), { artifactId: req(fd, 'artifactId'), toProjectId: str(fd, 'toProjectId') || null });
+export async function moveArtifactForm(_: ActionState, fd: FormData) {
+  'use server';
+  return run(moveArtifactAction, fd, () => ({ ok: 'Moved.' }));
 }
 
 // ── Sharing ─────────────────────────────────────────────────────────────────

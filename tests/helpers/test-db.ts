@@ -20,7 +20,7 @@ export async function testDb(): Promise<{ db: Kysely<DB>; cleanup: () => Promise
     const u = new URL(url);
     u.searchParams.set('options', `-c search_path=${schema}`);
     const db = createDb({ dialect: 'postgres', url: u.toString() });
-    await migrateToLatest(db);
+    await migrateToLatest(db, { schema });
     return {
       db, dialect: 'postgres', url: u.toString(),
       cleanup: async () => {
