@@ -20,7 +20,7 @@ export type BrowseFilter = {
   match?: 'all' | 'any';
   q?: string;
   sort?: 'updated' | 'name';
-  /** Also include artifacts inside projects that match the tag filter. */
+  /** Also include artifacts whose project (not the artifact itself) matches the tag filter. */
   deep?: boolean;
 };
 
@@ -62,8 +62,9 @@ export async function browseEntity(ctx: Ctx, actor: Actor, f: BrowseFilter): Pro
         tags: tags.get(`artifact:${a.id}`) ?? [], updatedAt: a.updated_at,
       }))
       .filter((a) => (a.projectId
-        // in-project artifacts only with `deep` and a tag filter: via their project's match or their own tags
-        ? f.deep && want.length > 0 && (matchingProjects.has(a.projectId) || tagMatch(a.tags))
+        // In-project artifacts show when they carry a filtered tag themselves, when `deep` pulls them in through
+        // their project's tags, or when searching by title. A plain listing reaches them through their project.
+        ? (want.length ? tagMatch(a.tags) || (!!f.deep && matchingProjects.has(a.projectId)) : !!q)
         : tagMatch(a.tags))),
   ].filter((i) => textMatch(i.title));
 

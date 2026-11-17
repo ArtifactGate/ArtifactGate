@@ -51,6 +51,19 @@ describe('browseEntity', () => {
     expect(await titles('ea', { tags: ['nope'] })).toEqual([]);
   });
 
+  it('a tag filter shows in-project artifacts that carry the tag themselves (chip counts match the list)', async () => {
+    expect(await titles('ea', { tags: ['ux'] })).toEqual(['artifact:Mockup', 'project:design']);
+  });
+
+  it('search also finds artifacts inside projects', async () => {
+    expect(await titles('ea', { q: 'runbook' })).toEqual(['artifact:Runbook']);
+  });
+
+  it('filter tag names are normalized like stored names (inner whitespace)', async () => {
+    await setTags(ctx, A('ea'), { target: { type: 'artifact', id: ids['Loose_other'] }, names: ['two words'] });
+    expect(await titles('ea', { tags: ['  Two   Words '] })).toEqual(['artifact:Loose_other']);
+  });
+
   it('deep includes artifacts inside matching projects', async () => {
     expect(await titles('ea', { tags: ['ops'] })).toEqual(['project:infra']);
     expect(await titles('ea', { tags: ['ops'], deep: true })).toEqual(['artifact:Runbook', 'project:infra']);

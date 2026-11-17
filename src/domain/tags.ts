@@ -22,7 +22,8 @@ export function normalizeTagName(raw: string): { name: string; key: string } {
 
 /** Tag filter: `want` names (any case) must all (default) or any be present in `names`. Empty filter matches. */
 export function matchesTags(names: string[], want: string[] | undefined, match: 'all' | 'any' = 'all'): boolean {
-  const w = [...new Set((want ?? []).map((t) => t.trim().toLowerCase()).filter(Boolean))];
+  const keyOf = (t: string) => { try { return normalizeTagName(t).key; } catch { return ''; } }; // same normalization as stored names
+  const w = [...new Set((want ?? []).map(keyOf).filter(Boolean))];
   if (!w.length) return true;
   const have = new Set(names.map((n) => n.toLowerCase()));
   return match === 'any' ? w.some((t) => have.has(t)) : w.every((t) => have.has(t));
@@ -83,7 +84,9 @@ export async function setTags(ctx: Ctx, actor: Actor, input: { target: Target; n
       : [];
     await trx.deleteFrom(table).where(col, '=', input.target.id).execute();
     if (tags.length) {
-      await trx.insertInto(table).values(tags.map((t) => ({ [col]: input.target.id, tag_id: t.id }) as never)).execute();
+      // A concurrent setTags on the same target may have inserted the same links after our delete.
+      await trx.insertInto(table).values(tags.map((t) => ({ [col]: input.target.id, tag_id: t.id }) as never))
+        .onConflict((oc) => oc.doNothing()).execute();
     }
     await recordAudit(ctx, { actor, action: 'tags.set', targetType: input.target.type, targetId: input.target.id, entityId, metadata: { tags: tags.map((t) => t.name) } }, trx);
     return tags.map((t) => t.name).sort((a, b) => a.localeCompare(b));

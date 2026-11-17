@@ -81,7 +81,7 @@ export default async function EntityPage({ params, searchParams }: PageProps<'/e
 
       <Section
         title="Projects and artifacts"
-        description="Artifacts inside projects are reached through their project."
+        description="Artifacts inside projects are reached through their project; search and tag filters include them."
         flush
         action={e.role !== 'guest' && (
           <ActionForm action={createProjectForm} className="flex gap-2">
@@ -100,11 +100,17 @@ export default async function EntityPage({ params, searchParams }: PageProps<'/e
             <Input type="search" name="q" defaultValue={view.q} placeholder="Search by title" aria-label="Search by title" className="h-8" />
             <Button variant="outline" size="icon-sm" type="submit" aria-label="Search"><SearchIcon /></Button>
           </form>
-          {tags.length > 0 && (
+          {(tags.length > 0 || view.tags.length > 0) && (
             <div className="flex flex-wrap items-center gap-1.5" aria-label="Filter by tag">
               {tags.map((t) => (
                 <Chip key={t.id} active={isOn(t.name)} href={href(e.slug, view, { tags: isOn(t.name) ? view.tags.filter((x) => x.toLowerCase() !== t.name.toLowerCase()) : [...view.tags, t.name] })}>
                   {t.name}<span className="tabular-nums opacity-70">{t.projectCount + t.artifactCount}</span>
+                </Chip>
+              ))}
+              {/* Tags in the URL that no longer exist here (renamed, merged, deleted): show them so they can be removed. */}
+              {view.tags.filter((x) => !tags.some((t) => t.name.toLowerCase() === x.toLowerCase())).map((x) => (
+                <Chip key={`stale-${x}`} active href={href(e.slug, view, { tags: view.tags.filter((y) => y !== x) })}>
+                  {x}<XIcon className="size-3" />
                 </Chip>
               ))}
             </div>
