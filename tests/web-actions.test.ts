@@ -169,3 +169,21 @@ describe('artifact lifecycle actions', () => {
     expect((await ctx.db.selectFrom('artifacts').select('project_id').where('id', '=', id).executeTakeFirstOrThrow()).project_id).toBeNull();
   });
 });
+
+describe("'none' select sentinel (Radix Select can't carry an empty value)", () => {
+  it("moveArtifactAction: toProjectId 'none' means loose", async () => {
+    const s = seed(ctx.db);
+    await s.project('p9', 'acme', 'alice');
+    await s.share('project', 'p9', 'alice', 'owner');
+    const { publishArtifact } = await import('@/domain/artifacts');
+    const { artifact } = await publishArtifact(ctx, { userId: 'alice' }, { entityId: 'acme', projectId: 'p9', title: 'Doc', kind: 'html', files: [{ path: 'index.html', content: 'x', encoding: 'utf8' }] });
+    await moveArtifactAction(ctx, as('alice'), form({ artifactId: artifact.id, toProjectId: 'none' }));
+    expect((await ctx.db.selectFrom('artifacts').select('project_id').where('id', '=', artifact.id).executeTakeFirstOrThrow()).project_id).toBeNull();
+  });
+
+  it("createTokenAction: entityId 'none' means not narrowed", async () => {
+    await createTokenAction(ctx, as('alice'), form({ name: 'cli', scope: 'write', entityId: 'none' }));
+    const row = await ctx.db.selectFrom('api_tokens').select('entity_id').where('name', '=', 'cli').executeTakeFirstOrThrow();
+    expect(row.entity_id).toBeNull();
+  });
+});

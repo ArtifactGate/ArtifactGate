@@ -1,9 +1,11 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { Badge } from '@/components/ui/badge';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { listLibrary, type LibraryArtifact, type LibraryProject } from '@/domain/library';
 import { getCtx } from '@/runtime';
+import { Empty, LinkTabs, Page, PageHeader, Section, roleBadge } from '@/web/page';
 import { currentActor, fmtDate, requireUser } from '@/web/session';
-import { Tabs } from '@/web/tabs';
 
 export const metadata: Metadata = { title: 'Library' };
 
@@ -15,13 +17,12 @@ export default async function LibraryPage({ searchParams }: PageProps<'/library'
   const count = (k: 'created' | 'shared') => lib[k].projects.length + lib[k].artifacts.length;
 
   return (
-    <main className="page">
-      <div className="page-head page-head-tabs">
-        <div>
-          <h1>Library</h1>
-          <p className="sub">{tab === 'created' ? 'Projects you created and artifacts you published, across all entities.' : 'Projects and artifacts other people shared with you.'}</p>
-        </div>
-        <Tabs
+    <Page>
+      <PageHeader
+        title="Library"
+        description={tab === 'created' ? 'Projects you created and artifacts you published, across all entities.' : 'Projects and artifacts other people shared with you.'}
+      >
+        <LinkTabs
           label="Library"
           active={tab}
           items={[
@@ -29,63 +30,77 @@ export default async function LibraryPage({ searchParams }: PageProps<'/library'
             { key: 'shared', href: '/library?tab=shared', label: 'Shared with me', count: count('shared') },
           ]}
         />
-      </div>
+      </PageHeader>
 
-      <section className="card" aria-labelledby="lib-projects">
-        <div className="card-head"><h2 id="lib-projects">Projects</h2></div>
+      <Section title="Projects" flush>
         {view.projects.length ? <ProjectTable rows={view.projects} /> : (
-          <p className="empty">{tab === 'created' ? 'You haven’t created any projects yet.' : 'No projects have been shared with you.'}</p>
+          <Empty>{tab === 'created' ? 'You haven’t created any projects yet.' : 'No projects have been shared with you.'}</Empty>
         )}
-      </section>
+      </Section>
 
-      <section className="card" aria-labelledby="lib-artifacts">
-        <div className="card-head"><h2 id="lib-artifacts">Artifacts</h2></div>
+      <Section title="Artifacts" flush>
         {view.artifacts.length ? <ArtifactTable rows={view.artifacts} showProject={tab === 'created'} /> : (
-          <p className="empty">{tab === 'created' ? 'Nothing published yet. Agents publish over MCP — see Account → API tokens.' : 'No individual artifacts have been shared with you.'}</p>
+          <Empty>{tab === 'created' ? 'Nothing published yet. Agents publish over MCP; create a token under Account settings.' : 'No individual artifacts have been shared with you.'}</Empty>
         )}
-      </section>
-    </main>
+      </Section>
+    </Page>
   );
 }
 
 function ProjectTable({ rows }: { rows: LibraryProject[] }) {
   return (
-    <div className="table-wrap">
-      <table>
-        <thead><tr><th>Project</th><th>Entity</th><th>Your role</th><th>Created</th></tr></thead>
-        <tbody>
-          {rows.map((p) => (
-            <tr key={p.id}>
-              <td><Link className="title" href={`/p/${p.id}`}>{p.name}</Link></td>
-              <td><Link href={`/e/${p.entitySlug}`}>{p.entityName}</Link></td>
-              <td><span className="badge">{p.role}</span></td>
-              <td className="meta">{fmtDate(p.createdAt)}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+    <Table>
+      <TableHeader>
+        <TableRow>
+          <TableHead className="pl-(--card-spacing)">Project</TableHead>
+          <TableHead>Entity</TableHead>
+          <TableHead>Your role</TableHead>
+          <TableHead className="pr-(--card-spacing)">Created</TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {rows.map((p) => (
+          <TableRow key={p.id}>
+            <TableCell className="pl-(--card-spacing)"><Link className="font-medium hover:underline" href={`/p/${p.id}`}>{p.name}</Link></TableCell>
+            <TableCell><Link className="text-muted-foreground hover:text-foreground" href={`/e/${p.entitySlug}`}>{p.entityName}</Link></TableCell>
+            <TableCell>{roleBadge(p.role)}</TableCell>
+            <TableCell className="pr-(--card-spacing) text-muted-foreground">{fmtDate(p.createdAt)}</TableCell>
+          </TableRow>
+        ))}
+      </TableBody>
+    </Table>
   );
 }
 
 function ArtifactTable({ rows, showProject }: { rows: LibraryArtifact[]; showProject: boolean }) {
   return (
-    <div className="table-wrap">
-      <table>
-        <thead><tr><th>Title</th><th>Kind</th><th>Entity</th>{showProject && <th>Project</th>}<th>Your role</th><th>Updated</th></tr></thead>
-        <tbody>
-          {rows.map((a) => (
-            <tr key={a.id}>
-              <td><Link className="title" href={`/a/${a.id}`}>{a.title}</Link></td>
-              <td><span className="badge">{a.kind}</span></td>
-              <td><Link href={`/e/${a.entitySlug}`}>{a.entityName}</Link></td>
-              {showProject && <td>{a.projectId ? <Link href={`/p/${a.projectId}`}>{a.projectName}</Link> : <span className="meta">—</span>}</td>}
-              <td><span className="badge">{a.role}</span></td>
-              <td className="meta">{fmtDate(a.updatedAt)}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+    <Table>
+      <TableHeader>
+        <TableRow>
+          <TableHead className="pl-(--card-spacing)">Title</TableHead>
+          <TableHead>Kind</TableHead>
+          <TableHead>Entity</TableHead>
+          {showProject && <TableHead>Project</TableHead>}
+          <TableHead>Your role</TableHead>
+          <TableHead className="pr-(--card-spacing)">Updated</TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {rows.map((a) => (
+          <TableRow key={a.id}>
+            <TableCell className="pl-(--card-spacing)"><Link className="font-medium hover:underline" href={`/a/${a.id}`}>{a.title}</Link></TableCell>
+            <TableCell><Badge variant="outline">{a.kind}</Badge></TableCell>
+            <TableCell><Link className="text-muted-foreground hover:text-foreground" href={`/e/${a.entitySlug}`}>{a.entityName}</Link></TableCell>
+            {showProject && (
+              <TableCell>
+                {a.projectId ? <Link className="text-muted-foreground hover:text-foreground" href={`/p/${a.projectId}`}>{a.projectName}</Link> : <span className="text-muted-foreground">-</span>}
+              </TableCell>
+            )}
+            <TableCell>{roleBadge(a.role)}</TableCell>
+            <TableCell className="pr-(--card-spacing) text-muted-foreground">{fmtDate(a.updatedAt)}</TableCell>
+          </TableRow>
+        ))}
+      </TableBody>
+    </Table>
   );
 }

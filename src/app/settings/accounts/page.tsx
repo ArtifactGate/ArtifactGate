@@ -1,9 +1,12 @@
 import type { Metadata } from 'next';
+import { LinkIcon, LogOutIcon } from 'lucide-react';
+import { Alert, AlertDescription } from '@/components/ui/alert';
+import { Button } from '@/components/ui/button';
 import { listIdentities, listIdps } from '@/auth/idps';
 import { getCtx } from '@/runtime';
 import { signOutEverywhere } from '@/web/actions';
+import { AccountSettingsHeader, Empty, Page, Row, RowList, Section } from '@/web/page';
 import { fmtDate, loginErrorMessage, requireUser } from '@/web/session';
-import { AccountSettingsHeader } from '@/web/tabs';
 
 export const metadata: Metadata = { title: 'Account settings · Linked accounts' };
 
@@ -14,40 +17,40 @@ export default async function AccountsPage({ searchParams }: PageProps<'/setting
   const error = loginErrorMessage((await searchParams).error);
 
   return (
-    <main className="page">
+    <Page>
       <AccountSettingsHeader active="accounts" user={user} />
-      {error && <p className="alert alert-error" role="alert">{error}</p>}
+      {error && <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>}
 
-      <section className="card" aria-labelledby="linked">
-        <div className="card-head"><h2 id="linked">Linked sign-in providers</h2><p>Any of these signs you in to this same account.</p></div>
+      <Section title="Linked sign-in providers" description="Any of these signs you in to this same account." flush>
         {identities.length ? (
-          <ul className="list">
+          <RowList>
             {identities.map((i) => (
-              <li key={i.id}>
-                <div className="grow"><div className="title">{i.providerName}</div><div className="meta">{i.email || i.issuer}</div></div>
-                <span className="meta">linked {fmtDate(i.createdAt)}</span>
-              </li>
+              <Row key={i.id}>
+                <div className="grid min-w-0">
+                  <span className="font-medium">{i.providerName}</span>
+                  <span className="truncate text-sm text-muted-foreground">{i.email || i.issuer}</span>
+                </div>
+                <span className="text-sm text-muted-foreground">Linked {fmtDate(i.createdAt)}</span>
+              </Row>
             ))}
-          </ul>
-        ) : <p className="empty">No providers linked.</p>}
+          </RowList>
+        ) : <Empty>No providers linked.</Empty>}
         {idps.length > 0 && (
-          <div className="card-foot row">
+          <div className="flex flex-wrap gap-2 border-t px-(--card-spacing) py-4">
             {idps.map((i) => (
               <form key={i.id} action={`/auth/link/${i.id}`} method="post">
-                <button className="btn" type="submit">Link {i.name}</button>
+                <Button variant="outline" type="submit"><LinkIcon />Link {i.name}</Button>
               </form>
             ))}
           </div>
         )}
-      </section>
+      </Section>
 
-      <section className="card" aria-labelledby="sessions">
-        <div className="card-head"><h2 id="sessions">Sessions</h2></div>
-        <div className="card-body">
-          <p className="meta">Signs you out in every browser, including this one. API tokens keep working; revoke them under API tokens.</p>
-          <form action={signOutEverywhere}><button className="btn btn-danger" type="submit">Sign out everywhere</button></form>
-        </div>
-      </section>
-    </main>
+      <Section title="Sessions" description="Signs you out in every browser, including this one. API tokens keep working; revoke them under API tokens.">
+        <form action={signOutEverywhere}>
+          <Button variant="destructive" type="submit"><LogOutIcon />Sign out everywhere</Button>
+        </form>
+      </Section>
+    </Page>
   );
 }

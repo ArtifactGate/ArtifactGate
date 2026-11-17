@@ -43,5 +43,5 @@ export const loginErrorMessage = (code: unknown): string | null =>
   typeof code === 'string' && code ? (Object.hasOwn(LOGIN_ERRORS, code) ? LOGIN_ERRORS[code] : 'Sign-in failed. Please try again.') : null;
 
 export const fmtDate = (iso: string | null | undefined) =>
-  iso ? new Date(iso).toLocaleDateString('en', { year: 'numeric', month: 'short', day: 'numeric', timeZone: 'UTC' }) : '—';
+  iso ? new Date(iso).toLocaleDateString('en', { year: 'numeric', month: 'short', day: 'numeric', timeZone: 'UTC' }) : '-';
 export const isPast = (iso: string | null) => !!iso && Date.parse(iso) <= Date.now();

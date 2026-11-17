@@ -1,5 +1,9 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { getArtifact } from '@/domain/artifacts';
 import { Forbidden } from '@/domain/errors';
 import { listInvites } from '@/domain/invites';
@@ -7,13 +11,13 @@ import { getProject } from '@/domain/projects';
 import { listShareMembers } from '@/domain/sharing';
 import { getCtx } from '@/runtime';
 import { removeShareForm, revokeInviteForm, shareForm } from '@/web/actions';
+import { Empty, Field, Page, PageHeader, Row, RowList, Section, roleBadge } from '@/web/page';
 import { currentActor, fmtDate, orNotFound, requireUser } from '@/web/session';
-import { ActionForm } from '@/web/ui';
-import Link from 'next/link';
+import { ActionForm, FormSelect } from '@/web/ui';
 
 export const metadata: Metadata = { title: 'Sharing' };
 
-const ROLES = ['viewer', 'commenter', 'editor', 'owner'] as const;
+const ROLES = ['viewer', 'commenter', 'editor', 'owner'].map((r) => ({ value: r, label: r[0].toUpperCase() + r.slice(1) }));
 
 export default async function SharePage({ params }: PageProps<'/share/[type]/[id]'>) {
   const { type, id } = await params;
@@ -32,97 +36,91 @@ export default async function SharePage({ params }: PageProps<'/share/[type]/[id
     throw e;
   });
   const canManage = invites !== null;
+  const pending = invites?.filter((i) => !i.accepted_at) ?? [];
   const hidden = <><input type="hidden" name="type" value={type} /><input type="hidden" name="id" value={id} /></>;
 
   return (
-    <main className="page">
-      <div className="page-head">
-        <div>
-          <div className="crumbs"><Link href="/">Home</Link> / <Link href={back}>{title}</Link> / sharing</div>
-          <h1>Share “{title}”</h1>
-          <p className="sub">{type === 'project' ? 'Access applies to every artifact in this project.' : 'Access to this artifact only.'}</p>
-        </div>
-      </div>
+    <Page>
+      <PageHeader
+        crumbs={[{ href: '/', label: 'Home' }, { href: back, label: title }, { label: 'Sharing' }]}
+        title={<>Share “{title}”</>}
+        description={type === 'project' ? 'Access applies to every artifact in this project.' : 'Access to this artifact only.'}
+      />
 
-      <section className="card" aria-labelledby="people">
-        <div className="card-head"><h2 id="people">People with access</h2></div>
+      <Section title="People with access" flush>
         {members.length ? (
-          <div className="table-wrap">
-            <table>
-              <thead><tr><th>Person</th><th>Role</th>{canManage && <th aria-label="Actions" />}</tr></thead>
-              <tbody>
-                {members.map((m) => (
-                  <tr key={m.userId}>
-                    <td>
-                      <div>{m.name} {m.external && <span className="badge">external</span>}</div>
-                      <div className="meta">{m.email}</div>
-                    </td>
-                    <td>
-                      {canManage ? (
-                        <ActionForm action={shareForm} className="inline-form">
-                          {hidden}
-                          <input type="hidden" name="email" value={m.email} />
-                          <select name="role" defaultValue={m.role} aria-label={`Role for ${m.email}`}>
-                            {ROLES.map((r) => <option key={r} value={r}>{r}</option>)}
-                          </select>
-                          <button className="btn btn-sm" type="submit">Save</button>
-                        </ActionForm>
-                      ) : <span className="badge">{m.role}</span>}
-                    </td>
-                    {canManage && (
-                      <td className="actions">
-                        <ActionForm action={removeShareForm} className="inline-form" confirm={`Remove access for ${m.email}?`}>
-                          {hidden}
-                          <input type="hidden" name="userId" value={m.userId} />
-                          <button className="btn btn-sm btn-danger" type="submit">Remove</button>
-                        </ActionForm>
-                      </td>
-                    )}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        ) : <p className="empty">Only entity admins can see this yet.</p>}
-      </section>
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead className="pl-(--card-spacing)">Person</TableHead>
+                <TableHead>Role</TableHead>
+                {canManage && <TableHead className="pr-(--card-spacing)"><span className="sr-only">Actions</span></TableHead>}
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {members.map((m) => (
+                <TableRow key={m.userId}>
+                  <TableCell className="pl-(--card-spacing)">
+                    <div className="flex items-center gap-2 font-medium">{m.name}{m.external && <Badge variant="outline">external</Badge>}</div>
+                    <div className="text-muted-foreground">{m.email}</div>
+                  </TableCell>
+                  <TableCell>
+                    {canManage ? (
+                      <ActionForm action={shareForm} className="flex items-center gap-2">
+                        {hidden}
+                        <input type="hidden" name="email" value={m.email} />
+                        <FormSelect name="role" defaultValue={m.role} options={ROLES} className="w-32" ariaLabel={`Role for ${m.email}`} />
+                        <Button variant="outline" size="sm" type="submit">Save</Button>
+                      </ActionForm>
+                    ) : roleBadge(m.role)}
+                  </TableCell>
+                  {canManage && (
+                    <TableCell className="pr-(--card-spacing) text-right">
+                      <ActionForm action={removeShareForm} confirm={{ title: `Remove access for ${m.email}?`, action: 'Remove' }}>
+                        {hidden}
+                        <input type="hidden" name="userId" value={m.userId} />
+                        <Button variant="ghost" size="sm" className="text-destructive" type="submit">Remove</Button>
+                      </ActionForm>
+                    </TableCell>
+                  )}
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        ) : <Empty>Only entity admins can see this yet.</Empty>}
+      </Section>
 
       {canManage && (
-        <div className="grid-2">
-          <section className="card" aria-labelledby="add">
-            <div className="card-head"><h2 id="add">Add people</h2></div>
-            <div className="card-body">
-              <p className="meta">Someone with an account gets access right away; for anyone else you get an invite link to send them.</p>
-              <ActionForm action={shareForm}>
-                {hidden}
-                <div className="row">
-                  <label className="field">Email<input type="email" name="email" required placeholder="name@company.com" /></label>
-                  <label className="field narrow">Role
-                    <select name="role" defaultValue="viewer">{ROLES.map((r) => <option key={r} value={r}>{r}</option>)}</select>
-                  </label>
-                  <button className="btn btn-primary" type="submit">Share</button>
-                </div>
-              </ActionForm>
-            </div>
-          </section>
+        <div className="grid items-start gap-6 md:grid-cols-2">
+          <Section title="Add people" description="Someone with an account gets access right away; for anyone else you get an invite link to send them.">
+            <ActionForm action={shareForm} className="grid gap-4 sm:grid-cols-[1fr_9rem_auto] sm:items-end">
+              {hidden}
+              <Field label="Email" htmlFor="share-email"><Input id="share-email" type="email" name="email" required placeholder="name@company.com" /></Field>
+              <Field label="Role" htmlFor="share-role"><FormSelect id="share-role" name="role" defaultValue="viewer" options={ROLES} /></Field>
+              <Button type="submit">Share</Button>
+            </ActionForm>
+          </Section>
 
-          <section className="card" aria-labelledby="pending">
-            <div className="card-head"><h2 id="pending">Pending invites</h2></div>
-            {invites.some((i) => !i.accepted_at) ? (
-              <ul className="list">
-                {invites.filter((i) => !i.accepted_at).map((i) => (
-                  <li key={i.id}>
-                    <div className="grow"><div>{i.email}</div><div className="meta">{i.role} · expires {fmtDate(i.expires_at)}</div></div>
-                    <ActionForm action={revokeInviteForm} className="inline-form">
+          <Section title="Pending invites" flush>
+            {pending.length ? (
+              <RowList>
+                {pending.map((i) => (
+                  <Row key={i.id}>
+                    <div className="grid min-w-0">
+                      <span className="truncate">{i.email}</span>
+                      <span className="text-sm text-muted-foreground">{i.role} · expires {fmtDate(i.expires_at)}</span>
+                    </div>
+                    <ActionForm action={revokeInviteForm}>
                       <input type="hidden" name="inviteId" value={i.id} />
-                      <button className="btn btn-sm btn-danger" type="submit">Revoke</button>
+                      <Button variant="ghost" size="sm" className="text-destructive" type="submit">Revoke</Button>
                     </ActionForm>
-                  </li>
+                  </Row>
                 ))}
-              </ul>
-            ) : <p className="empty">No pending invites.</p>}
-          </section>
+              </RowList>
+            ) : <Empty>No pending invites.</Empty>}
+          </Section>
         </div>
       )}
-    </main>
+    </Page>
   );
 }

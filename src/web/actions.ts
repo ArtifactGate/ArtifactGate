@@ -34,6 +34,12 @@ export type ActionState = {
 type Core<T> = (ctx: Ctx, user: SessionUser, fd: FormData) => Promise<T>;
 
 const str = (fd: FormData, k: string) => String(fd.get(k) ?? '').trim();
+/** Optional id from a select: '' or the 'none' sentinel (Radix Select can't use an empty value) mean absent. */
+export const NONE = 'none';
+const optional = (fd: FormData, k: string) => {
+  const v = str(fd, k);
+  return v && v !== NONE ? v : undefined;
+};
 const req = (fd: FormData, k: string) => {
   const v = str(fd, k);
   if (!v) throw new InvalidInput(`${k} required`, k);
@@ -92,9 +98,9 @@ export async function restoreArtifactForm(_: ActionState, fd: FormData) {
   return run(restoreArtifactAction, fd, () => ({ ok: 'Restored.' }));
 }
 
-/** toProjectId '' = make it a loose (entity-level) artifact. */
+/** toProjectId '' or 'none' = make it a loose (entity-level) artifact. */
 export const moveArtifactAction: Core<void> = (ctx, user, fd) =>
-  moveArtifact(ctx, currentActor(user), { artifactId: req(fd, 'artifactId'), toProjectId: str(fd, 'toProjectId') || null });
+  moveArtifact(ctx, currentActor(user), { artifactId: req(fd, 'artifactId'), toProjectId: optional(fd, 'toProjectId') ?? null });
 export async function moveArtifactForm(_: ActionState, fd: FormData) {
   'use server';
   return run(moveArtifactAction, fd, () => ({ ok: 'Moved.' }));
@@ -119,7 +125,7 @@ export const shareAction: Core<{ inviteUrl?: string }> = async (ctx, user, fd) =
 export async function shareForm(_: ActionState, fd: FormData) {
   'use server';
   return run(shareAction, fd, (r) => r.inviteUrl
-    ? { ok: 'No account with that email yet. Send them this invite link (valid 14 days):', secret: { label: 'Invite link', value: r.inviteUrl } }
+    ? { ok: 'No account with that email yet. Send them the invite link below (valid 14 days).', secret: { label: 'Invite link', value: r.inviteUrl } }
     : { ok: 'Access updated.' });
 }
 
@@ -167,7 +173,7 @@ export const inviteMemberAction: Core<{ inviteUrl?: string }> = async (ctx, user
 export async function inviteMemberForm(_: ActionState, fd: FormData) {
   'use server';
   return run(inviteMemberAction, fd, (r) => r.inviteUrl
-    ? { ok: 'No account with that email yet. Send them this invite link (valid 14 days):', secret: { label: 'Invite link', value: r.inviteUrl } }
+    ? { ok: 'No account with that email yet. Send them the invite link below (valid 14 days).', secret: { label: 'Invite link', value: r.inviteUrl } }
     : { ok: 'Member added.' });
 }
 
@@ -195,13 +201,13 @@ export function mcpSnippets(appUrl: string, token: string): { label: string; cod
 export const createTokenAction: Core<{ token: string; snippets: { label: string; code: string }[] }> = async (ctx, user, fd) => {
   const scope = str(fd, 'scope');
   if (scope !== 'read' && scope !== 'write') throw new InvalidInput('scope must be read or write', 'scope');
-  const { token } = await createApiToken(ctx, currentActor(user), { name: req(fd, 'name'), scope, entityId: str(fd, 'entityId') || undefined });
+  const { token } = await createApiToken(ctx, currentActor(user), { name: req(fd, 'name'), scope, entityId: optional(fd, 'entityId') });
   return { token, snippets: mcpSnippets(ctx.config.appUrl, token) };
 };
 export async function createTokenForm(_: ActionState, fd: FormData) {
   'use server';
   return run(createTokenAction, fd, (r) => ({
-    ok: 'Token created. Copy it now — it will not be shown again.', secret: { label: 'Token', value: r.token }, snippets: r.snippets,
+    ok: 'Token created.', secret: { label: 'Token', value: r.token }, snippets: r.snippets,
   }));
 }
 
@@ -253,7 +259,7 @@ export const createEntityAction: Core<{ inviteUrl?: string }> = async (ctx, user
 export async function createEntityForm(_: ActionState, fd: FormData) {
   'use server';
   return run(createEntityAction, fd, (r) => r.inviteUrl
-    ? { ok: 'Entity created. Its admin has no account yet — send them this invite link:', secret: { label: 'Invite link', value: r.inviteUrl } }
+    ? { ok: 'Entity created. Its admin has no account yet, so send them the invite link below.', secret: { label: 'Invite link', value: r.inviteUrl } }
     : { ok: 'Entity created.' });
 }
 

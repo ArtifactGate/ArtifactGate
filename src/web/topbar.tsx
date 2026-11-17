@@ -1,0 +1,65 @@
+'use client';
+
+import Link from 'next/link';
+import { usePathname } from 'next/navigation';
+import { ChevronDownIcon, LogOutIcon, SettingsIcon } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import {
+  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import { cn } from '@/lib/utils';
+
+export function NavLinks({ isAdmin }: { isAdmin: boolean }) {
+  const path = usePathname();
+  const links = [
+    { href: '/', label: 'Home', active: path === '/' || path.startsWith('/e/') || path.startsWith('/p/') },
+    { href: '/library', label: 'Library', active: path.startsWith('/library') },
+    ...(isAdmin ? [{ href: '/admin', label: 'Admin', active: path.startsWith('/admin') }] : []),
+  ];
+  return (
+    <nav aria-label="Main" className="flex items-center gap-1">
+      {links.map((l) => (
+        <Link
+          key={l.href}
+          href={l.href}
+          aria-current={l.active ? 'page' : undefined}
+          className={cn(
+            'rounded-md px-2.5 py-1.5 text-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground',
+            l.active && 'text-foreground font-medium',
+          )}
+        >
+          {l.label}
+        </Link>
+      ))}
+    </nav>
+  );
+}
+
+/** Email in the top right opens the account menu (Account settings, Sign out). */
+export function UserMenu({ email, name }: { email: string; name: string }) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button variant="ghost" size="sm" className="max-w-56 text-muted-foreground" aria-label={`Account menu (${email})`}>
+          <span className="truncate">{email}</span>
+          <ChevronDownIcon />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-56">
+        <DropdownMenuLabel className="grid font-normal">
+          <span className="truncate font-medium">{name}</span>
+          <span className="truncate text-xs text-muted-foreground">{email}</span>
+        </DropdownMenuLabel>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem asChild>
+          <Link href="/settings/accounts"><SettingsIcon />Account settings</Link>
+        </DropdownMenuItem>
+        <form action="/auth/logout" method="post">
+          <DropdownMenuItem asChild>
+            <button type="submit" className="w-full"><LogOutIcon />Sign out</button>
+          </DropdownMenuItem>
+        </form>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}

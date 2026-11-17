@@ -1,11 +1,15 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
+import { PlusIcon } from 'lucide-react';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import { listIdps } from '@/auth/idps';
 import { getCtx } from '@/runtime';
 import { addIdpForm, updateIdpForm } from '@/web/actions';
+import { Field, Page, PageHeader, Section } from '@/web/page';
 import { requireUser } from '@/web/session';
-import { ActionForm, CopyButton } from '@/web/ui';
-import Link from 'next/link';
+import { ActionForm, CopyButton, FormSelect } from '@/web/ui';
 
 export const metadata: Metadata = { title: 'Sign-in providers' };
 
@@ -17,68 +21,61 @@ export default async function IdpsPage() {
   const callback = `${ctx.config.appUrl}/auth/callback`;
 
   return (
-    <main className="page">
-      <div className="page-head">
-        <div>
-          <div className="crumbs"><Link href="/admin">Admin</Link> / sign-in providers</div>
-          <h1>Sign-in providers</h1>
-          <p className="sub">OpenID Connect providers people can sign in with. Client secrets are write-only.</p>
-        </div>
-      </div>
+    <Page>
+      <PageHeader
+        crumbs={[{ href: '/admin', label: 'Admin' }, { label: 'Sign-in providers' }]}
+        title="Sign-in providers"
+        description="OpenID Connect providers people can sign in with. Client secrets are write-only."
+      />
 
-      <section className="card" aria-labelledby="callback">
-        <div className="card-head"><h2 id="callback">Redirect URI</h2><p>Paste this into the provider’s client configuration.</p></div>
-        <div className="card-body"><div className="secret"><code>{callback}</code><CopyButton text={callback} /></div></div>
-      </section>
+      <Section title="Redirect URI" description="Paste this into the provider’s client configuration.">
+        <div className="flex items-center gap-2 rounded-md border bg-muted/50 p-2">
+          <code className="min-w-0 flex-1 truncate font-mono text-sm">{callback}</code>
+          <CopyButton text={callback} />
+        </div>
+      </Section>
 
       {idps.map((i) => (
-        <section className="card" key={i.id} aria-label={i.name}>
-          <div className="card-head">
-            <div>
-              <h2>{i.name} <span className={i.enabled ? 'badge badge-ok' : 'badge'}>{i.enabled ? 'enabled' : 'disabled'}</span></h2>
-              <p>{i.kind === 'google' ? 'Google' : 'OIDC'} · <code>{i.issuer}</code></p>
-            </div>
-            <ActionForm action={updateIdpForm} className="inline-form">
-              <input type="hidden" name="id" value={i.id} />
-              <input type="hidden" name="enabled" value={i.enabled ? '0' : '1'} />
-              <button className={i.enabled ? 'btn btn-sm btn-danger' : 'btn btn-sm'} type="submit">{i.enabled ? 'Disable' : 'Enable'}</button>
-            </ActionForm>
-          </div>
-          <div className="card-body">
+        <Section
+          key={i.id}
+          title={<span className="flex items-center gap-2">{i.name}<Badge variant={i.enabled ? 'secondary' : 'outline'}>{i.enabled ? 'enabled' : 'disabled'}</Badge></span>}
+          description={<>{i.kind === 'google' ? 'Google' : 'OIDC'} · <code className="font-mono">{i.issuer}</code></>}
+          action={(
             <ActionForm action={updateIdpForm}>
               <input type="hidden" name="id" value={i.id} />
-              <div className="row">
-                <label className="field">Display name<input type="text" name="name" required defaultValue={i.name} /></label>
-                <label className="field">Client ID<input type="text" name="clientId" required defaultValue={i.clientId} /></label>
-                <label className="field">Client secret<input type="password" name="clientSecret" autoComplete="off" placeholder="unchanged" /></label>
-                <button className="btn" type="submit">Save</button>
-              </div>
+              <input type="hidden" name="enabled" value={i.enabled ? '0' : '1'} />
+              <Button variant={i.enabled ? 'ghost' : 'outline'} size="sm" className={i.enabled ? 'text-destructive' : undefined} type="submit">
+                {i.enabled ? 'Disable' : 'Enable'}
+              </Button>
             </ActionForm>
-          </div>
-        </section>
+          )}
+        >
+          <ActionForm action={updateIdpForm} className="grid gap-4 md:grid-cols-[1fr_1fr_1fr_auto] md:items-end">
+            <input type="hidden" name="id" value={i.id} />
+            <Field label="Display name" htmlFor={`name-${i.id}`}><Input id={`name-${i.id}`} name="name" required defaultValue={i.name} /></Field>
+            <Field label="Client ID" htmlFor={`cid-${i.id}`}><Input id={`cid-${i.id}`} name="clientId" required defaultValue={i.clientId} /></Field>
+            <Field label="Client secret" htmlFor={`sec-${i.id}`}><Input id={`sec-${i.id}`} type="password" name="clientSecret" autoComplete="off" placeholder="unchanged" /></Field>
+            <Button variant="outline" type="submit">Save</Button>
+          </ActionForm>
+        </Section>
       ))}
 
-      <section className="card" aria-labelledby="add">
-        <div className="card-head"><h2 id="add">Add a provider</h2></div>
-        <div className="card-body">
-          <ActionForm action={addIdpForm}>
-            <div className="row">
-              <label className="field narrow">Type
-                <select name="kind" defaultValue="oidc"><option value="oidc">OIDC</option><option value="google">Google</option></select>
-              </label>
-              <label className="field">Display name<input type="text" name="name" required placeholder="Company SSO" /></label>
-            </div>
-            <label className="field">Issuer URL<input type="url" name="issuer" placeholder="https://auth.example.com/application/o/artifactgate/" />
-              <span className="hint">Ignored for Google (uses https://accounts.google.com).</span>
-            </label>
-            <div className="row">
-              <label className="field">Client ID<input type="text" name="clientId" required /></label>
-              <label className="field">Client secret<input type="password" name="clientSecret" autoComplete="off" placeholder="empty for a public client" /></label>
-            </div>
-            <div><button className="btn btn-primary" type="submit">Add provider</button></div>
-          </ActionForm>
-        </div>
-      </section>
-    </main>
+      <Section title="Add a provider">
+        <ActionForm action={addIdpForm} className="grid gap-4">
+          <div className="grid gap-4 sm:grid-cols-[10rem_1fr]">
+            <Field label="Type" htmlFor="idp-kind"><FormSelect id="idp-kind" name="kind" defaultValue="oidc" options={[{ value: 'oidc', label: 'OIDC' }, { value: 'google', label: 'Google' }]} /></Field>
+            <Field label="Display name" htmlFor="idp-name"><Input id="idp-name" name="name" required placeholder="Company SSO" /></Field>
+          </div>
+          <Field label="Issuer URL" htmlFor="idp-issuer" hint="Ignored for Google (uses https://accounts.google.com).">
+            <Input id="idp-issuer" type="url" name="issuer" placeholder="https://auth.example.com/application/o/artifactgate/" />
+          </Field>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="Client ID" htmlFor="idp-cid"><Input id="idp-cid" name="clientId" required /></Field>
+            <Field label="Client secret" htmlFor="idp-secret"><Input id="idp-secret" type="password" name="clientSecret" autoComplete="off" placeholder="Empty for a public client" /></Field>
+          </div>
+          <div><Button type="submit"><PlusIcon />Add provider</Button></div>
+        </ActionForm>
+      </Section>
+    </Page>
   );
 }

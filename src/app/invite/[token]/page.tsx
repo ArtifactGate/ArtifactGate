@@ -5,6 +5,9 @@ import { DomainError, Forbidden } from '@/domain/errors';
 import { acceptInvite, inviteStatusForUser } from '@/domain/invites';
 import type { Ctx } from '@/domain/ctx';
 import { getCtx } from '@/runtime';
+import { Alert, AlertDescription } from '@/components/ui/alert';
+import { Button } from '@/components/ui/button';
+import { AuthCard } from '@/web/page';
 import { optionalUser } from '@/web/session';
 
 export const metadata: Metadata = { title: 'Invitation' };
@@ -68,27 +71,23 @@ export default async function InvitePage({ params, searchParams }: PageProps<'/i
   const idps = user ? [] : await listIdps(await getCtx(), { enabledOnly: true });
   const returnTo = encodeURIComponent(`/invite/${token}`);
   return (
-    <main className="auth">
-      <div className="card">
-        <div className="card-body">
-          <div>
-            <h1>You’ve been invited</h1>
-            <p className="lead">
-              {user ? <>Accept to get access as <strong>{user.email}</strong>.</> : 'Sign in with the account this invite was sent to.'}
-            </p>
-          </div>
-          {message && <p className="alert alert-error" role="alert">{message}</p>}
-          {user ? (
-            <form action={accept}><button className="btn btn-primary btn-block" type="submit">Accept invite</button></form>
-          ) : (
-            <div className="providers">
-              {idps.map((i) => <a key={i.id} className="btn btn-block" href={`/auth/login/${i.id}?returnTo=${returnTo}`}>Continue with {i.name}</a>)}
-              {!idps.length && <p className="alert alert-error">No sign-in provider is configured yet.</p>}
-            </div>
-          )}
-          {user && <form action="/auth/logout" method="post"><button className="btn btn-sm btn-ghost btn-block" type="submit">Not you? Sign out</button></form>}
-        </div>
-      </div>
-    </main>
+    <AuthCard
+      title="You’ve been invited"
+      description={user ? <>Accept to get access as <strong className="text-foreground">{user.email}</strong>.</> : 'Sign in with the account this invite was sent to.'}
+    >
+      {message && <Alert variant="destructive"><AlertDescription>{message}</AlertDescription></Alert>}
+      {user ? (
+        <>
+          <form action={accept}><Button className="w-full" type="submit">Accept invite</Button></form>
+          <form action="/auth/logout" method="post"><Button variant="ghost" size="sm" className="w-full" type="submit">Not you? Sign out</Button></form>
+        </>
+      ) : idps.length ? idps.map((i) => (
+        <Button key={i.id} variant="outline" className="w-full" asChild>
+          <a href={`/auth/login/${i.id}?returnTo=${returnTo}`}>Continue with {i.name}</a>
+        </Button>
+      )) : (
+        <Alert variant="destructive"><AlertDescription>No sign-in provider is configured yet.</AlertDescription></Alert>
+      )}
+    </AuthCard>
   );
 }

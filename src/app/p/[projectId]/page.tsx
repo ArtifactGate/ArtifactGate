@@ -1,9 +1,14 @@
-import { countVersions, listArtifacts } from '@/domain/artifacts';
+import Link from 'next/link';
+import { UsersIcon } from 'lucide-react';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { roleAtLeast } from '@/domain/access';
+import { countVersions, listArtifacts } from '@/domain/artifacts';
 import { getProject } from '@/domain/projects';
 import { getCtx } from '@/runtime';
+import { Empty, Page, PageHeader, Section, roleBadge } from '@/web/page';
 import { currentActor, fmtDate, orNotFound, requireUser } from '@/web/session';
-import Link from 'next/link';
 
 export default async function ProjectPage({ params }: PageProps<'/p/[projectId]'>) {
   const { projectId } = await params;
@@ -15,36 +20,38 @@ export default async function ProjectPage({ params }: PageProps<'/p/[projectId]'
   const versions = await countVersions(ctx, artifacts.map((a) => a.id));
 
   return (
-    <main className="page">
-      <div className="page-head">
-        <div>
-          <div className="crumbs"><Link href="/">Home</Link> / <Link href={`/e/${p.entity_slug}`}>{p.entity_slug}</Link> / {p.slug}</div>
-          <h1>{p.name}</h1>
-          <p className="sub">Your role: {p.role}</p>
-        </div>
-        <Link className="btn" href={`/share/project/${p.id}`}>{roleAtLeast(p.role, 'owner') ? 'Share' : 'People'}</Link>
-      </div>
+    <Page>
+      <PageHeader
+        crumbs={[{ href: '/', label: 'Home' }, { href: `/e/${p.entity_slug}`, label: p.entity_slug }, { label: p.slug }]}
+        title={p.name}
+        description={<span className="flex items-center gap-2">Your role {roleBadge(p.role)}</span>}
+        actions={<Button variant="outline" asChild><Link href={`/share/project/${p.id}`}><UsersIcon />{roleAtLeast(p.role, 'owner') ? 'Share' : 'People'}</Link></Button>}
+      />
 
-      <section className="card" aria-labelledby="artifacts">
-        <div className="card-head"><h2 id="artifacts">Artifacts</h2></div>
+      <Section title="Artifacts" flush>
         {artifacts.length ? (
-          <div className="table-wrap">
-            <table>
-              <thead><tr><th>Title</th><th>Kind</th><th>Updated</th><th>Versions</th></tr></thead>
-              <tbody>
-                {artifacts.map((a) => (
-                  <tr key={a.id}>
-                    <td><Link className="title" href={`/a/${a.id}`}>{a.title}</Link></td>
-                    <td><span className="badge">{a.kind}</span></td>
-                    <td className="meta">{fmtDate(a.updated_at)}</td>
-                    <td className="meta">{versions.get(a.id) ?? 0}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        ) : <p className="empty">No artifacts yet. Agents publish into this project over MCP.</p>}
-      </section>
-    </main>
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead className="pl-(--card-spacing)">Title</TableHead>
+                <TableHead>Kind</TableHead>
+                <TableHead>Updated</TableHead>
+                <TableHead className="pr-(--card-spacing) text-right">Versions</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {artifacts.map((a) => (
+                <TableRow key={a.id}>
+                  <TableCell className="pl-(--card-spacing)"><Link className="font-medium hover:underline" href={`/a/${a.id}`}>{a.title}</Link></TableCell>
+                  <TableCell><Badge variant="outline">{a.kind}</Badge></TableCell>
+                  <TableCell className="text-muted-foreground">{fmtDate(a.updated_at)}</TableCell>
+                  <TableCell className="pr-(--card-spacing) text-right tabular-nums text-muted-foreground">{versions.get(a.id) ?? 0}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        ) : <Empty>No artifacts yet. Agents publish into this project over MCP.</Empty>}
+      </Section>
+    </Page>
   );
 }

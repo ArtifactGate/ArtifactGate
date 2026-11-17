@@ -5,7 +5,7 @@ Self-hosted artifact server shared by coding agents over MCP. Free/open stack on
 Spec: `docs/specs/2026-11-16-artifactgate-design.md`. Roadmap + plans: `~/Project/tasks/ArtifactGate/` (outside repo).
 
 ## Stack
-Next.js (App Router) + TypeScript, Kysely (Postgres **and** SQLite, chosen by `DB_DIALECT`), local-disk content-addressed blob store, `@modelcontextprotocol/sdk` at `/mcp`, pino, Vitest.
+Next.js (App Router) + TypeScript, Tailwind v4 + shadcn/ui (Radix base, neutral theme, lucide icons), Kysely (Postgres **and** SQLite, chosen by `DB_DIALECT`), local-disk content-addressed blob store, `@modelcontextprotocol/sdk` at `/mcp`, pino, Vitest.
 
 ## Commands
 - `pnpm dev` — app on :3000
@@ -36,4 +36,10 @@ Next.js (App Router) + TypeScript, Kysely (Postgres **and** SQLite, chosen by `D
 - Diffs render as React text only — never `dangerouslySetInnerHTML`.
 - Soft delete → 30-day restore → `runGc` (`src/jobs/gc.ts`, daily via `src/instrumentation.ts` or `pnpm admin gc`). Blob GC skips files younger than 1 h; `put` of existing content refreshes mtime.
 - Pg tests: `migrateToLatest(db, { schema })` scopes Kysely's lock table to the test schema.
+
+## UI
+- shadcn/ui components live in `src/components/ui/` (owned code; add more with `pnpm dlx shadcn@latest add <name>`). Theme tokens in `src/app/globals.css`; dark mode follows the OS (`@custom-variant dark` = `prefers-color-scheme`), no toggle.
+- Page building blocks in `src/web/page.tsx` (Page, PageHeader, Section, Row/RowList, Field, LinkTabs, AuthCard); client pieces in `src/web/ui.tsx` (ActionForm with toasts + confirm dialog, CopyButton, FormSelect, VersionSelect) and `src/web/topbar.tsx`.
+- Forms post to server actions. Use `FormSelect` (Radix Select with `name`) for selects; Radix can't carry an empty value, so "none/all" options use the `NONE` sentinel from `src/web/actions.ts`.
+- Row padding uses `px-(--card-spacing)` so content lines up with card titles.
 

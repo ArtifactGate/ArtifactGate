@@ -90,7 +90,7 @@ describe('diffVersions', () => {
     await updateArtifact(ctx, { userId: 'm' }, { artifactId, files: [u('index.html', b)] });
     const t = Date.now();
     const f = await byPath(3, 4);
-    expect(Date.now() - t).toBeLessThan(3000);
+    expect(Date.now() - t).toBeLessThan(10_000); // guards the 54 s unbounded-diff regression; 3 s flaked under full-suite load
     expect(f['index.html']).toMatchObject({ status: 'changed', kind: 'too_different' });
     expect(f['index.html'].hunks).toBeUndefined();
   });

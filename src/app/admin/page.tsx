@@ -1,12 +1,18 @@
 import type { Metadata } from 'next';
+import Link from 'next/link';
 import { notFound } from 'next/navigation';
+import { KeyRoundIcon, SearchIcon } from 'lucide-react';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { listEntities } from '@/domain/entities';
 import { listUsers } from '@/domain/users';
 import { getCtx } from '@/runtime';
 import { createEntityForm, setUserStatusForm } from '@/web/actions';
+import { Empty, Field, Page, PageHeader, Row, RowList, Section } from '@/web/page';
 import { currentActor, requireUser } from '@/web/session';
 import { ActionForm } from '@/web/ui';
-import Link from 'next/link';
 
 export const metadata: Metadata = { title: 'Admin' };
 
@@ -20,84 +26,91 @@ export default async function AdminPage({ searchParams }: PageProps<'/admin'>) {
   const [users, entities] = await Promise.all([listUsers(ctx, actor, { q: term }), listEntities(ctx, actor)]);
 
   return (
-    <main className="page">
-      <div className="page-head">
-        <div>
-          <h1>Instance admin</h1>
-          <p className="sub">Users, entities and sign-in providers for this ArtifactGate.</p>
-        </div>
-        <Link className="btn" href="/admin/idps">Sign-in providers</Link>
-      </div>
+    <Page>
+      <PageHeader
+        title="Instance admin"
+        description="Users, entities and sign-in providers for this ArtifactGate."
+        actions={<Button variant="outline" asChild><Link href="/admin/idps"><KeyRoundIcon />Sign-in providers</Link></Button>}
+      />
 
-      <div className="grid-2">
-        <section className="card" aria-labelledby="entities">
-          <div className="card-head"><h2 id="entities">Entities</h2></div>
+      <div className="grid items-start gap-6 md:grid-cols-2">
+        <Section title="Entities" flush>
           {entities.length ? (
-            <ul className="list">
+            <RowList>
               {entities.map((e) => (
-                <li key={e.id}>
-                  <div className="grow"><Link className="title" href={`/e/${e.slug}`}>{e.name}</Link><div className="meta">{e.slug}</div></div>
-                  <Link className="btn btn-sm" href={`/e/${e.slug}/settings`}>Settings</Link>
-                </li>
+                <Row key={e.id}>
+                  <div className="grid min-w-0">
+                    <Link className="truncate font-medium hover:underline" href={`/e/${e.slug}`}>{e.name}</Link>
+                    <span className="text-sm text-muted-foreground">{e.slug}</span>
+                  </div>
+                  <Button variant="outline" size="sm" asChild><Link href={`/e/${e.slug}/settings`}>Settings</Link></Button>
+                </Row>
               ))}
-            </ul>
-          ) : <p className="empty">No entities yet.</p>}
-        </section>
+            </RowList>
+          ) : <Empty>No entities yet.</Empty>}
+        </Section>
 
-        <section className="card" aria-labelledby="new-entity">
-          <div className="card-head"><h2 id="new-entity">New entity</h2><p>An organization or team that owns projects.</p></div>
-          <div className="card-body">
-            <ActionForm action={createEntityForm}>
-              <label className="field">Name<input type="text" name="name" required placeholder="Acme Inc." /></label>
-              <label className="field">Slug<input type="text" name="slug" required pattern="[a-z0-9][a-z0-9\-]{0,62}" placeholder="acme" />
-                <span className="hint">Lowercase letters, digits and dashes. Used in URLs and by agents.</span>
-              </label>
-              <label className="field">First admin’s email<input type="email" name="adminEmail" required placeholder="lead@acme.com" /></label>
-              <div><button className="btn btn-primary" type="submit">Create entity</button></div>
-            </ActionForm>
-          </div>
-        </section>
+        <Section title="New entity" description="An organization or team that owns projects.">
+          <ActionForm action={createEntityForm} className="grid gap-4">
+            <Field label="Name" htmlFor="entity-name"><Input id="entity-name" name="name" required placeholder="Northwind" /></Field>
+            <Field label="Slug" htmlFor="entity-slug" hint="Lowercase letters, digits and dashes. Used in URLs and by agents.">
+              <Input id="entity-slug" name="slug" required pattern="[a-z0-9][a-z0-9\-]{0,62}" placeholder="northwind" />
+            </Field>
+            <Field label="First admin’s email" htmlFor="entity-admin"><Input id="entity-admin" type="email" name="adminEmail" required placeholder="lead@northwind.dev" /></Field>
+            <div><Button type="submit">Create entity</Button></div>
+          </ActionForm>
+        </Section>
       </div>
 
-      <section className="card" aria-labelledby="users">
-        <div className="card-head">
-          <h2 id="users">Users</h2>
-          <form method="get" className="inline-form" role="search">
-            <input type="search" name="q" defaultValue={term} placeholder="Search name or email" aria-label="Search users" />
-            <button className="btn btn-sm" type="submit">Search</button>
+      <Section
+        title="Users"
+        flush
+        action={(
+          <form method="get" role="search" className="flex gap-2">
+            <Input type="search" name="q" defaultValue={term} placeholder="Search name or email" aria-label="Search users" className="w-48 sm:w-60" />
+            <Button variant="outline" size="icon" type="submit" aria-label="Search"><SearchIcon /></Button>
           </form>
-        </div>
+        )}
+      >
         {users.length ? (
-          <div className="table-wrap">
-            <table>
-              <thead><tr><th>User</th><th>Status</th><th aria-label="Actions" /></tr></thead>
-              <tbody>
-                {users.map((u) => (
-                  <tr key={u.id}>
-                    <td>
-                      <div>{u.name} {u.isInstanceAdmin && <span className="badge badge-accent">instance admin</span>}</div>
-                      <div className="meta">{u.email}</div>
-                    </td>
-                    <td><span className={u.status === 'active' ? 'badge badge-ok' : 'badge badge-danger'}>{u.status}</span></td>
-                    <td className="actions">
-                      {u.id !== user.userId && (
-                        <ActionForm action={setUserStatusForm} className="inline-form"
-                          confirm={u.status === 'active' ? `Deactivate ${u.email}? They are signed out everywhere and their tokens stop working.` : undefined}>
-                          <input type="hidden" name="userId" value={u.id} />
-                          <input type="hidden" name="status" value={u.status === 'active' ? 'deactivated' : 'active'} />
-                          <button className={u.status === 'active' ? 'btn btn-sm btn-danger' : 'btn btn-sm'} type="submit">
-                            {u.status === 'active' ? 'Deactivate' : 'Reactivate'}
-                          </button>
-                        </ActionForm>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        ) : <p className="empty">No users match.</p>}
-      </section>
-    </main>
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead className="pl-(--card-spacing)">User</TableHead>
+                <TableHead>Status</TableHead>
+                <TableHead className="pr-(--card-spacing)"><span className="sr-only">Actions</span></TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {users.map((u) => (
+                <TableRow key={u.id}>
+                  <TableCell className="pl-(--card-spacing)">
+                    <div className="flex items-center gap-2 font-medium">{u.name}{u.isInstanceAdmin && <Badge>instance admin</Badge>}</div>
+                    <div className="text-muted-foreground">{u.email}</div>
+                  </TableCell>
+                  <TableCell>
+                    <Badge variant={u.status === 'active' ? 'secondary' : 'destructive'}>{u.status}</Badge>
+                  </TableCell>
+                  <TableCell className="pr-(--card-spacing) text-right">
+                    {u.id !== user.userId && (
+                      <ActionForm
+                        action={setUserStatusForm}
+                        confirm={u.status === 'active' ? { title: `Deactivate ${u.email}?`, description: 'They are signed out everywhere and their tokens stop working.', action: 'Deactivate' } : undefined}
+                      >
+                        <input type="hidden" name="userId" value={u.id} />
+                        <input type="hidden" name="status" value={u.status === 'active' ? 'deactivated' : 'active'} />
+                        <Button variant="ghost" size="sm" className={u.status === 'active' ? 'text-destructive' : undefined} type="submit">
+                          {u.status === 'active' ? 'Deactivate' : 'Reactivate'}
+                        </Button>
+                      </ActionForm>
+                    )}
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        ) : <Empty>No users match.</Empty>}
+      </Section>
+    </Page>
   );
 }

@@ -1,78 +1,161 @@
 'use client';
 
-import { useActionState, useState, type ReactNode } from 'react';
+import { useActionState, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
+import { CheckIcon, CopyIcon } from 'lucide-react';
+import { toast } from 'sonner';
+import { Button } from '@/components/ui/button';
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
+  AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { cn } from '@/lib/utils';
 import type { ActionState } from './actions';
 
 type ServerAction = (prev: ActionState, fd: FormData) => Promise<ActionState>;
 
-/** A form bound to a server action; shows its error / success / one-time secret below the fields. */
-export function ActionForm({ action, children, className = 'form', confirm }: {
-  action: ServerAction; children: ReactNode; className?: string; confirm?: string;
+/**
+ * A form bound to a server action. Errors and confirmations show as toasts; one-time secrets
+ * (tokens, invite links) and config snippets render inline below the fields so they can be copied.
+ * With `confirm`, submitting first opens a confirmation dialog.
+ */
+export function ActionForm({ action, children, className, confirm }: {
+  action: ServerAction;
+  children: ReactNode;
+  className?: string;
+  confirm?: { title: string; description?: string; action: string };
 }) {
   const [state, formAction, pending] = useActionState(action, null);
+  const [asking, setAsking] = useState(false);
+  const formRef = useRef<HTMLFormElement>(null);
+  const confirmed = useRef(false);
+
+  useEffect(() => {
+    if (state?.error) toast.error(state.error);
+    else if (state?.ok) toast.success(state.ok);
+  }, [state]);
+
   return (
-    <form
-      action={formAction}
-      className={className}
-      aria-busy={pending}
-      onSubmit={confirm ? (e) => { if (!window.confirm(confirm)) e.preventDefault(); } : undefined}
-    >
-      <fieldset disabled={pending} style={{ display: 'contents' }}>{children}</fieldset>
-      {state && <Result state={state} />}
-    </form>
+    <>
+      <form
+        ref={formRef}
+        action={formAction}
+        className={className}
+        aria-busy={pending}
+        onSubmit={confirm ? (e) => {
+          if (confirmed.current) { confirmed.current = false; return; }
+          e.preventDefault();
+          setAsking(true);
+        } : undefined}
+      >
+        <fieldset disabled={pending} className="contents">{children}</fieldset>
+        {state && (state.secret || state.snippets) && <Secrets state={state} />}
+      </form>
+      {confirm && (
+        <AlertDialog open={asking} onOpenChange={setAsking}>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>{confirm.title}</AlertDialogTitle>
+              {confirm.description && <AlertDialogDescription>{confirm.description}</AlertDialogDescription>}
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>Cancel</AlertDialogCancel>
+              <AlertDialogAction
+                variant="destructive"
+                onClick={() => { confirmed.current = true; formRef.current?.requestSubmit(); }}
+              >
+                {confirm.action}
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+      )}
+    </>
   );
 }
 
-function Result({ state }: { state: NonNullable<ActionState> }) {
+function Secrets({ state }: { state: NonNullable<ActionState> }) {
   return (
-    <div className="form-result" role={state.error ? 'alert' : 'status'}>
-      {state.error && <p className="alert alert-error">{state.error}</p>}
-      {state.ok && <p className="alert alert-ok">{state.ok}</p>}
+    <div className="col-span-full mt-4 grid gap-3" role="status">
       {state.secret && (
-        <div className="secret" aria-label={state.secret.label}>
-          <code>{state.secret.value}</code>
-          <CopyButton text={state.secret.value} />
+        <div className="grid gap-1.5" aria-label={state.secret.label}>
+          <p className="text-sm text-muted-foreground">{state.secret.label}. Copy it now, it won&apos;t be shown again.</p>
+          <div className="flex items-center gap-2 rounded-md border bg-muted/50 p-2">
+            <code className="min-w-0 flex-1 truncate font-mono text-sm">{state.secret.value}</code>
+            <CopyButton text={state.secret.value} />
+          </div>
         </div>
       )}
       {state.snippets?.map((s) => (
-        <div className="snippet" key={s.label}>
-          <div className="snippet-head"><span>{s.label}</span><CopyButton text={s.code} /></div>
-          <pre>{s.code}</pre>
+        <div key={s.label} className="overflow-hidden rounded-md border">
+          <div className="flex items-center justify-between border-b bg-muted/50 px-3 py-1.5">
+            <span className="text-sm font-medium">{s.label}</span>
+            <CopyButton text={s.code} />
+          </div>
+          <pre className="overflow-x-auto p-3 font-mono text-xs leading-relaxed">{s.code}</pre>
         </div>
       ))}
     </div>
   );
 }
 
-export function CopyButton({ text }: { text: string }) {
+export function CopyButton({ text, label = 'Copy', className }: { text: string; label?: string; className?: string }) {
   const [copied, setCopied] = useState(false);
   return (
-    <button
+    <Button
       type="button"
-      className="btn btn-sm"
+      variant="outline"
+      size="sm"
+      className={className}
       onClick={async () => {
-        await navigator.clipboard.writeText(text);
-        setCopied(true);
-        setTimeout(() => setCopied(false), 1500);
+        try {
+          await navigator.clipboard.writeText(text);
+          setCopied(true);
+          setTimeout(() => setCopied(false), 1500);
+        } catch {
+          toast.error('Copy failed. Your browser blocked clipboard access (it needs HTTPS).');
+        }
       }}
     >
-      {copied ? 'Copied' : 'Copy'}
-    </button>
+      {copied ? <CheckIcon /> : <CopyIcon />}
+      {copied ? 'Copied' : label}
+    </Button>
   );
 }
 
-/** Version picker for the viewer: navigates to ?v=N (keeps the rest of the path). */
+/** Select that posts with the surrounding form (Radix renders a hidden native select carrying `name`). */
+export function FormSelect({ name, defaultValue, options, id, className, ariaLabel }: {
+  name: string;
+  defaultValue: string;
+  options: { value: string; label: string }[];
+  id?: string;
+  className?: string;
+  ariaLabel?: string;
+}) {
+  return (
+    <Select name={name} defaultValue={defaultValue}>
+      <SelectTrigger id={id} className={cn('w-full', className)} aria-label={ariaLabel}>
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent>
+        {options.map((o) => <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>)}
+      </SelectContent>
+    </Select>
+  );
+}
+
+/** Version picker for the viewer: navigates to ?v=N. */
 export function VersionSelect({ current, versions, base }: { current: number; versions: { number: number; label: string }[]; base: string }) {
   const router = useRouter();
   return (
-    <select
-      className="version-select"
-      aria-label="Version"
-      value={current}
-      onChange={(e) => router.push(`${base}?v=${e.target.value}`)}
-    >
-      {versions.map((v) => <option key={v.number} value={v.number}>{v.label}</option>)}
-    </select>
+    <Select value={String(current)} onValueChange={(v) => router.push(`${base}?v=${v}`)}>
+      <SelectTrigger size="sm" className="w-auto max-w-72" aria-label="Version">
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent>
+        {versions.map((v) => <SelectItem key={v.number} value={String(v.number)}>{v.label}</SelectItem>)}
+      </SelectContent>
+    </Select>
   );
 }

@@ -1,11 +1,17 @@
 import Link from 'next/link';
+import { ExternalLinkIcon, GitCompareIcon, SettingsIcon, UsersIcon } from 'lucide-react';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { Separator } from '@/components/ui/separator';
 import { roleAtLeast } from '@/domain/access';
 import { loadViewer } from '@/content/viewer';
-import { getCtx } from '@/runtime';
 import { listProjects } from '@/domain/projects';
-import { deleteArtifactForm, moveArtifactForm } from '@/web/actions';
-import { ActionForm, CopyButton, VersionSelect } from '@/web/ui';
+import { getCtx } from '@/runtime';
+import { deleteArtifactForm, moveArtifactForm, NONE } from '@/web/actions';
+import { Breadcrumbs, Field } from '@/web/page';
 import { currentActor, fmtDate, orNotFound, requireUser } from '@/web/session';
+import { ActionForm, CopyButton, FormSelect, VersionSelect } from '@/web/ui';
 
 export default async function ArtifactPage({ params, searchParams }: PageProps<'/a/[id]'>) {
   const { id } = await params;
@@ -22,55 +28,77 @@ export default async function ArtifactPage({ params, searchParams }: PageProps<'
   const back = breadcrumb.project ? `/p/${breadcrumb.project.id}` : `/e/${breadcrumb.entity.slug}`;
 
   return (
-    <main className="viewer">
-      <div className="viewer-bar">
-        <div className="viewer-title">
-          <div className="crumbs">
-            <Link href="/">Home</Link> / <Link href={`/e/${breadcrumb.entity.slug}`}>{breadcrumb.entity.slug}</Link>
-            {breadcrumb.project && <> / <Link href={`/p/${breadcrumb.project.id}`}>{breadcrumb.project.slug}</Link></>}
+    // Full-height viewer under the 3.5rem top bar.
+    <main className="flex h-[calc(100dvh-3.5rem)] flex-col">
+      <div className="border-b bg-background">
+        <div className="mx-auto flex max-w-5xl flex-wrap items-end justify-between gap-3 px-4 py-3">
+          <div className="grid min-w-0 gap-0.5">
+            <Breadcrumbs items={[
+              { href: '/', label: 'Home' },
+              { href: `/e/${breadcrumb.entity.slug}`, label: breadcrumb.entity.slug },
+              ...(breadcrumb.project ? [{ href: `/p/${breadcrumb.project.id}`, label: breadcrumb.project.slug }] : []),
+            ]} />
+            <h1 className="flex items-center gap-2 truncate text-lg font-semibold tracking-tight">
+              <span className="truncate">{artifact.title}</span>
+              <Badge variant="outline">{artifact.kind}</Badge>
+            </h1>
+            <p className="truncate text-sm text-muted-foreground">
+              v{version.number} · {fmtDate(version.created_at)}{version.message ? ` · ${version.message}` : ''}
+            </p>
           </div>
-          <h1>{artifact.title} <span className="badge">{artifact.kind}</span></h1>
-          <p className="sub">
-            v{version.number} · {fmtDate(version.created_at)}{version.message ? ` · ${version.message}` : ''}
-          </p>
-        </div>
-        <div className="viewer-actions">
-          <VersionSelect
-            base={`/a/${artifact.id}`}
-            current={version.number}
-            versions={v.versions.map((x) => ({ number: x.number, label: `v${x.number} · ${fmtDate(x.created_at)} · ${x.author}` }))}
-          />
-          {prev && <Link className="btn btn-sm" href={`/a/${artifact.id}/diff?from=${prev.number}&to=${version.number}`}>Diff</Link>}
-          <CopyButton text={link} />
-          <a className="btn btn-sm" href={v.frameSrc} target="_blank" rel="noopener noreferrer">Open</a>
-          {isOwner && !artifact.project_id && <Link className="btn btn-sm" href={`/share/artifact/${artifact.id}`}>Share</Link>}
-          {isOwner && (
-            <details className="manage">
-              <summary className="btn btn-sm">Manage</summary>
-              <div className="manage-panel">
-                <ActionForm action={moveArtifactForm} className="form">
-                  <input type="hidden" name="artifactId" value={artifact.id} />
-                  <label className="field">Move to
-                    <select name="toProjectId" defaultValue={artifact.project_id ?? ''}>
-                      <option value="">No project (entity-level, own sharing)</option>
-                      {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-                    </select>
-                  </label>
-                  <p className="fine">Moving into a project replaces this artifact&apos;s own sharing with the project&apos;s.</p>
-                  <button className="btn btn-sm" type="submit">Move</button>
-                </ActionForm>
-                <ActionForm action={deleteArtifactForm} className="form" confirm={`Delete “${artifact.title}”? It can be restored for 30 days.`}>
-                  <input type="hidden" name="artifactId" value={artifact.id} />
-                  <input type="hidden" name="returnTo" value={back} />
-                  <button className="btn btn-sm btn-danger" type="submit">Delete</button>
-                </ActionForm>
-              </div>
-            </details>
-          )}
+          <div className="flex flex-wrap items-center gap-2">
+            <VersionSelect
+              base={`/a/${artifact.id}`}
+              current={version.number}
+              versions={v.versions.map((x) => ({ number: x.number, label: `v${x.number} · ${fmtDate(x.created_at)} · ${x.author}` }))}
+            />
+            {prev && (
+              <Button variant="outline" size="sm" asChild>
+                <Link href={`/a/${artifact.id}/diff?from=${prev.number}&to=${version.number}`}><GitCompareIcon />Diff</Link>
+              </Button>
+            )}
+            <CopyButton text={link} label="Copy link" />
+            <Button variant="outline" size="sm" asChild>
+              <a href={v.frameSrc} target="_blank" rel="noopener noreferrer"><ExternalLinkIcon />Open</a>
+            </Button>
+            {isOwner && !artifact.project_id && (
+              <Button variant="outline" size="sm" asChild><Link href={`/share/artifact/${artifact.id}`}><UsersIcon />Share</Link></Button>
+            )}
+            {isOwner && (
+              <Popover>
+                <PopoverTrigger asChild>
+                  <Button variant="outline" size="sm"><SettingsIcon />Manage</Button>
+                </PopoverTrigger>
+                <PopoverContent align="end" className="grid w-80 gap-4">
+                  <ActionForm action={moveArtifactForm} className="grid gap-3">
+                    <input type="hidden" name="artifactId" value={artifact.id} />
+                    <Field label="Move to" htmlFor="move-to" hint="Moving into a project replaces this artifact's own sharing with the project's.">
+                      <FormSelect
+                        id="move-to"
+                        name="toProjectId"
+                        defaultValue={artifact.project_id ?? NONE}
+                        options={[{ value: NONE, label: 'No project (own sharing)' }, ...projects.map((p) => ({ value: p.id, label: p.name }))]}
+                      />
+                    </Field>
+                    <div><Button variant="outline" size="sm" type="submit">Move</Button></div>
+                  </ActionForm>
+                  <Separator />
+                  <ActionForm
+                    action={deleteArtifactForm}
+                    confirm={{ title: `Delete “${artifact.title}”?`, description: 'It can be restored for 30 days from the entity page.', action: 'Delete' }}
+                  >
+                    <input type="hidden" name="artifactId" value={artifact.id} />
+                    <input type="hidden" name="returnTo" value={back} />
+                    <Button variant="destructive" size="sm" type="submit">Delete artifact</Button>
+                  </ActionForm>
+                </PopoverContent>
+              </Popover>
+            )}
+          </div>
         </div>
       </div>
       <iframe
-        className="viewer-frame"
+        className="w-full flex-1 border-0 bg-white"
         title={artifact.title}
         src={v.frameSrc}
         sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"
