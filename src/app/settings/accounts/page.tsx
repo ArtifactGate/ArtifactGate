@@ -44,7 +44,7 @@ export default async function AccountsPage({ searchParams }: PageProps<'/setting
       <section className="card" aria-labelledby="sessions">
         <div className="card-head"><h2 id="sessions">Sessions</h2></div>
         <div className="card-body">
-          <p className="meta">Signs you out in every browser, including this one. API tokens keep working; revoke them under Tokens.</p>
+          <p className="meta">Signs you out in every browser, including this one. API tokens keep working; revoke them under API tokens.</p>
           <form action={signOutEverywhere}><button className="btn btn-danger" type="submit">Sign out everywhere</button></form>
         </div>
       </section>

@@ -77,6 +77,8 @@ Set `DB_DIALECT=postgres` and `DATABASE_URL=postgres://user:pass@host:5432/db`. 
 
 ## Development
 
+In `pnpm dev`, CSS file names aren't content-hashed and Chrome can keep serving an old stylesheet after changes (pages look unstyled). Hard-reload the affected page (Cmd+Shift+R), or preview with `pnpm build && pnpm start`.
+
 ```sh
 pnpm test                                         # SQLite
 docker compose -f docker-compose.dev.yml up -d
