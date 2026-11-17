@@ -1,0 +1,207 @@
+# Artifact Gate — UI & UX Design Guidelines
+
+**Artifact Gate** is a generic viewer and host for HTML and Markdown artifacts. Because the service renders user- and machine-generated content of wildly varying styles, the core UI/UX philosophy is **"The Invisible Frame"**—providing powerful inspection, responsive testing, and reading tools within an ultra-clean, neutral shell that never competes with the artifact itself.
+
+---
+
+## 1. Design Philosophy & UX Principles
+
+1. **Content Supremacy (The Invisible Frame):** Application chrome must be compact, monochromatic, and strictly separated from the viewport. The user's eye should immediately land on the rendered artifact.
+2. **Adaptive Reading vs. Full-Bleed Canvas:**
+   * **Markdown** is treated as *reading material*—rendered inside a well-proportioned, typographically refined document container.
+   * **HTML** is treated as an *application or canvas*—rendered edge-to-edge (`100%` width and height of the viewport stage) with responsive breakpoint controls.
+3. **Instant Context & Inspection:** Users should immediately know *what* they are looking at (`HTML` vs `Markdown`), when it expires, and be able to toggle between **Rendered View** and **Raw Source** in a single click.
+4. **Zero-Chrome Embeddability:** Every view must gracefully collapse its UI chrome when embedded or viewed on small screens.
+
+---
+
+## 2. Color System & Theming
+
+The Gate Shell uses a neutral **Slate** palette so it never clashes with colorful HTML payloads. Both Light and Dark modes are supported.
+
+### 2.1. Gate Shell Tokens
+
+| Token | Light Mode | Dark Mode | Usage |
+| :--- | :--- | :--- | :--- |
+| `--bg-canvas` | `#F1F5F9` (Slate 100) | `#090D16` (Slate 950) | Backdrop behind responsive viewport frames |
+| `--bg-surface` | `#FFFFFF` (White) | `#0F172A` (Slate 900) | Top utility bar, drawers, modals, MD paper |
+| `--bg-subtle` | `#F8FAFC` (Slate 50) | `#1E293B` (Slate 800) | Segmented controls, hover states, code blocks |
+| `--border-hairline`| `#E2E8F0` (Slate 200) | `#334155` (Slate 700) | `1px` dividers between shell and viewport |
+| `--text-primary` | `#0F172A` (Slate 900) | `#F8FAFC` (Slate 50) | Artifact titles, primary headings, active icons |
+| `--text-secondary` | `#475569` (Slate 600) | `#94A3B8` (Slate 400) | Metadata labels, inactive tabs, secondary text |
+| `--text-muted` | `#94A3B8` (Slate 400) | `#64748B` (Slate 500) | Timestamps, byte size, disabled states |
+| `--accent-primary` | `#2563EB` (Blue 600) | `#3B82F6` (Blue 500) | Focus rings, active state indicators, links |
+
+### 2.2. Semantic Format Badges
+
+Format badges provide immediate visual scent in the header and artifact lists:
+
+Solid pills (`border-radius: 9999px`), extra-bold uppercase label in near-black `#09090B`, identical in light and dark mode:
+
+* **HTML Artifact Badge:** background `#FB923C` (Orange 400), label `HTML`.
+* **Markdown Artifact Badge:** background `#38BDF8` (Sky 400), label `MD` followed by a down arrow (`ArrowDown`, the Markdown mark).
+* **Size:** `18px` tall, `10px` text, `padding: 0 8px` in lists; may scale up in the top bar.
+* **TTL / Expiring Soon Warning:**
+  * Text & Icon: `#D97706` (Amber 600)
+
+---
+
+## 3. Typography
+
+### 3.1. Font Stack
+
+* **UI Shell & Markdown Body (`--font-sans`):** `'Inter'`, `-apple-system`, `BlinkMacSystemFont`, `'Segoe UI'`, `Roboto`, sans-serif.
+* **Code, Source View & Metadata IDs (`--font-mono`):** `'JetBrains Mono'`, `'Fira Code'`, `'SFMono-Regular'`, `Consolas`, monospace.
+
+### 3.2. UI Shell Type Scale
+
+* **Artifact Title (Header):** `14px` (`0.875rem`), `font-weight: 600`, truncated with ellipsis (`max-width: 320px`).
+* **Utility Controls / Buttons:** `13px` (`0.8125rem`), `font-weight: 500`.
+* **Badges & Metadata Pills:** `11px` (`0.6875rem`), `font-weight: 600`, uppercase, `letter-spacing: 0.04em`.
+
+### 3.3. Markdown Document Type Scale
+
+Designed for optimal long-form readability:
+
+* **Base Body:** `16px` (`1rem`), `line-height: 1.65`, max line width `70ch` (`768px` container).
+* **H1:** `30px` (`1.875rem`), `font-weight: 700`, `line-height: 1.25`, bottom border `1px solid var(--border-hairline)`, `padding-bottom: 0.5rem`.
+* **H2:** `24px` (`1.5rem`), `font-weight: 600`, `line-height: 1.3`, `margin-top: 2rem`.
+* **H3:** `18px` (`1.125rem`), `font-weight: 600`, `line-height: 1.4`.
+* **Inline Code:** `0.875em`, background `var(--bg-subtle)`, `padding: 0.2em 0.4em`, `border-radius: 4px`.
+
+---
+
+## 4. Layout & Spatial Architecture
+
+The primary viewer screen occupies `100vw` by `100vh` with zero page-level scroll on the outer shell (scrolling happens strictly inside the viewport).
+
+```
+┌──────────────────────────────────────────────────────────────────────────┐
+│ [Logo]  quarterly-report.md [MD]     ( Rendered | Code )   [Copy] [⬇] [☼]│ ◄── 48px Top Utility Bar
+├──────────────────────────────────────────────────────────────────────────┤
+│                                                                          │
+│                 ┌──────────────────────────────────────┐                 │
+│                 │                                      │                 │
+│                 │   Artifact Viewport Stage            │                 │
+│                 │   - Document Card (for Markdown)     │                 │
+│                 │   - Full-bleed or Resizable (HTML)   │                 │
+│                 │                                      │                 │
+│                 └──────────────────────────────────────┘                 │
+│                                                                          │
+└──────────────────────────────────────────────────────────────────────────┘
+```
+
+### 4.1. Top Utility Bar (`height: 48px`)
+
+Divided into three balanced zones with `padding: 0 16px` and a `1px` bottom border:
+
+1. **Left Zone (Identity & Context):**
+   * **Brand Mark:** Minimalist icon (`24x24px`), links to home/dashboard.
+   * **Artifact Title:** Editable or static filename/title. Hovering reveals full title and byte size (`24.5 KB`).
+   * **Format Badge:** `HTML` or `MD` pill.
+   * **TTL Indicator:** Subtle clock icon with remaining time (e.g., `6d left`) if ephemeral.
+2. **Center Zone (View & Viewport Controls):**
+   * **Mode Segmented Control:** `Preview` (Eye icon), `Source` (Code brackets icon) and `Split` (Columns icon: preview and source side by side).
+   * **Responsive Sizer (HTML Preview Only):** Quick-toggle icons for Desktop (`100%`), Tablet (`768px`), and Mobile (`375px`). When Tablet or Mobile is active, the HTML viewport centers itself on `--bg-canvas` with a subtle drop shadow and pixel dimension label.
+3. **Right Zone (Actions):**
+   * **Copy Button:** Split button or dropdown—primary click copies the **Share URL**; secondary option copies **Raw Content**.
+   * **Download Button:** Downloads raw `.html` or `.md` file.
+   * **Share Button:** Opens the sharing page (people, roles, invite links). Rendered in the accent color as the bar's primary action.
+   * **Open Raw / Fullscreen (`↗`):** Opens the artifact without the Gate Shell.
+   * **Theme Toggle:** Switches shell and Markdown theme between Light, Dark, and System.
+
+### 4.2. Minimal / Zen Mode (`?minimal=1`)
+
+When accessed with `?minimal=1` or inside an `<iframe>` smaller than `600px` wide:
+* The `48px` Top Utility Bar is hidden.
+* A translucent floating action pill (`bottom-right`, `12px` offset) appears on hover, offering only **Toggle Source** and **Open in Artifact Gate**.
+
+---
+
+## 5. Artifact Rendering Specifications
+
+### 5.1. Markdown Rendering Experience
+
+* **Container:** Centered paper layout (`max-width: 840px`, `padding: 48px 32px` on desktop, `24px 16px` on mobile).
+* **Table of Contents (Optional Auto-Rail):** If a Markdown artifact contains 3+ headings (`H2`/`H3`) and viewport width exceeds `1280px`, display a sticky, low-contrast Table of Contents on the right rail (`width: 220px`).
+* **Rich Block Enhancements:**
+  * **Code Blocks:** Include a top header bar showing the language label on the left and a one-click `Copy` button on the right (switches to a green checkmark `#10B981` for `1.5s` on click).
+  * **Tables:** Horizontally scrollable wrapper (`overflow-x: auto`) with alternating row striping (`--bg-subtle`) and sticky headers.
+  * **Mermaid Diagrams:** Rendered inside a pan-and-zoom capable card with a light/dark background switch if diagrams have hardcoded colors.
+  * **Callouts / Alerts:** Support GitHub-style alerts (`[!NOTE]`, `[!WARNING]`, `[!TIP]`) with colored left borders (`4px`) and semantic icons.
+
+### 5.2. HTML Rendering Experience
+
+* **Default Background:** Because many HTML fragments omit a `<body>` background color and assume white, the HTML viewport defaults to `#FFFFFF` even when the Gate Shell is in Dark Mode (users can toggle "Checkerboard / Dark Canvas" in the toolbar if inspecting transparent components).
+* **Loading State:** Display a subtle `2px` indeterminate progress bar along the bottom edge of the Top Utility Bar while external assets/scripts inside the HTML artifact finish loading.
+
+### 5.3. Raw Source View (`Source` Tab)
+
+When the user switches from `Preview` to `Source`:
+* Render the raw HTML or Markdown payload in a read-only code viewer.
+* Include line numbers in a muted left gutter (`48px` wide, `user-select: none`).
+* Support **Word Wrap** toggle and `Cmd/Ctrl + F` search highlighting.
+
+---
+
+## 6. Core User Flows & Empty/Error States
+
+### 6.1. Manual Creation / Upload Dropzone (Home View)
+
+If Artifact Gate provides a web UI for manual ingestion:
+* **Drag-and-Drop Zone:** Dashed border (`2px dashed var(--border-hairline)`), highlights in `--accent-primary` on drag-over. Accepts `.html`, `.htm`, `.md`, `.markdown` files.
+* **Paste Scratchpad:** Instant editor with auto-detection (detects `<!DOCTYPE html>` or `<div` tags vs. `# Heading` syntax and switches the format badge automatically).
+
+### 6.2. State Designs
+
+* **404 / Expired Artifact State:**
+  * Centered card (`max-width: 420px`) with a muted clock/archive illustration.
+  * Clear distinction between **"Artifact Not Found"** (`404`) and **"Artifact Expired"** (`410 Gone`—shows when it expired and its original title if non-sensitive).
+* **Large Payload Warning (`> 2MB` Source View):**
+  * When switching to `Source` on a massive single-file HTML bundle, display a non-blocking banner: *"Large file (4.2 MB). Syntax highlighting disabled for performance."*
+
+---
+
+## 7. Iconography
+
+All icons come from **Lucide** (`lucide-react`, the shadcn/ui default already installed). No other icon set, no hand-drawn SVG icons; the only custom SVG is the brand mark (`public/logo.svg`).
+
+### 7.1. Sizing & Style
+
+* **Shell controls:** `16px` (`size={16}`), `strokeWidth={1.5}`. Icon-only buttons get `padding: 6px` (`p-1.5`), `border-radius: 4px`, and an `aria-label` (icons never carry meaning alone).
+* **Inline with text** (buttons, menus, badges): `14px`, same stroke, `gap: 6px` to the label.
+* **Kind markers in lists:** the format badge (§2.2) before an artifact title and a muted `Folder` before a project, `gap: 8px`, with an `aria-label` ("HTML artifact", "Markdown artifact", "Project"). No separate "Kind" column.
+* **States:** inactive `--text-secondary`; hover `--text-primary` on `--bg-subtle`; active (selected mode) `--accent-primary` on `--bg-subtle`.
+
+### 7.2. Icon Map
+
+| Purpose | Lucide icon |
+| :--- | :--- |
+| Preview mode | `Eye` |
+| Source mode | `Code` |
+| Split mode (preview + source) | `Columns` |
+| Copy (share link / raw content) | `Copy` (switches to `Check` for `1.5s` after copying) |
+| Download raw file | `Download` |
+| Share | `Share2` |
+| Open raw / fullscreen | `ExternalLink` / `Maximize2` |
+| Responsive sizer | `Monitor` / `Tablet` / `Smartphone` |
+| TTL / expiring | `Clock` |
+| Theme toggle | `Sun` / `Moon` / `MonitorCog` (System) |
+| Comments | `MessageSquare` |
+| Diff between versions | `GitCompare` |
+| Tags | `Tag` |
+| Manage / settings | `Settings` |
+| Callouts: `[!NOTE]` / `[!TIP]` / `[!WARNING]` | `Info` / `Lightbulb` / `TriangleAlert` |
+| Project in lists | `Folder` (muted) |
+| HTML / Markdown artifact (before titles, replaces a "Kind" column) | Format badge pill (§2.2), not an icon; MD uses `ArrowDown` inside the pill |
+
+---
+
+## 8. Accessibility & Keyboard Shortcuts
+
+* **Keyboard Navigation:**
+  * `c` — Copy artifact share link (shows toast notification).
+  * `s` — Toggle between **Preview** and **Source** view.
+  * `f` — Toggle fullscreen / Minimal Mode (`Esc` to exit).
+  * `1` / `2` / `3` — Switch HTML viewport width (Desktop / Tablet / Mobile).
+* **Contrast & Focus:** All shell interactive controls must maintain a minimum `4.5:1` contrast ratio and display a clear `2px` focus ring (`outline: 2px solid var(--accent-primary); outline-offset: 2px`) on keyboard navigation.

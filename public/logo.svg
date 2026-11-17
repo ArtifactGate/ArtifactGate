@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="100%" height="100%">
+  <!-- Round Black/Zinc Background (Optional: remove `<rect>` if you want a transparent logo) -->
+  <rect width="100" height="100" rx="22" fill="#09090B" />
+  
+  <g transform="translate(4, 3)">
+    <!-- 1. The Gate (Indigo Archway) -->
+    <!-- Draw an open inverted-U archway using a thick stroke -->
+    <path d="M 25,75 L 25,45 A 21,21 0 0,1 67,45 L 67,75" fill="none" stroke="#6366F1" stroke-width="7" stroke-linecap="round" />
+
+    <!-- 2. The Artifact (Orange Folded Document) -->
+    <!-- Using SVG polygons to define the main body & dog-ear fold -->
+    <g transform="translate(1, -1)">
+      <!-- Document body -->
+      <path d="M 50,38 L 65,38 L 73,46 L 73,70 A 3,3 0 0,1 70,73 L 53,73 A 3,3 0 0,1 50,70 Z" fill="#FB923C" />
+      <!-- Small fold (Dog-ear corner) -->
+      <path d="M 65,38 L 65,46 L 73,46 Z" fill="#E26D27" /> <!-- Slightly darker shade for the 3D-fold effect -->
+    </g>
+
+    <!-- 3. The Code (Sky Blue Brackets) -->
+    <!-- Two basic polyline shapes -->
+    <g stroke="#38BDF8" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round" fill="none">
+      <!-- Left bracket < -->
+      <polyline points="45,63 38,68 45,73" />
+      <!-- Right bracket > -->
+      <polyline points="51,63 58,68 51,73" />
+    </g>
+  </g>
+</svg>
