@@ -28,6 +28,7 @@ Next.js (App Router) + TypeScript, Tailwind v4 + shadcn/ui (Radix base, neutral 
 - Sessions: cookie `ag_session`, stored as sha256, 7 d absolute / 24 h idle TTL. Deactivating a user revokes their sessions.
 - Admission order lives only in `src/auth/admission.ts`. Login binds on (issuer, subject); email admission needs `email_verified === true`; never auto-link by email to an account that already has a login. Only exception: a pre-provisioned user (zero identities, and instance admin / entity member / pending invite, e.g. created by `pnpm admin`) binds on first verified login.
 - Keep the rogue-key test: it guards the `enableNonRepudiationChecks` requirement above.
+- API tokens: users may create them unless an instance admin turns it off (`users.can_create_tokens`, `setTokenPermission` in `src/auth/tokens.ts`); turning it off also revokes their live tokens. Instance admins (signed in, not via a token) can list/revoke any user's tokens at `/admin/users/<id>`. The CLI (SYSTEM) is exempt.
 - Web server actions take the actor from the session only (never from input) and authorize before any lookup that could reveal existence.
 
 ## URLs

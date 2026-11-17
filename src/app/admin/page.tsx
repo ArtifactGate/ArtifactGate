@@ -85,7 +85,7 @@ export default async function AdminPage({ searchParams }: PageProps<'/admin'>) {
               {users.map((u) => (
                 <TableRow key={u.id}>
                   <TableCell className="pl-(--card-spacing)">
-                    <div className="flex items-center gap-2 font-medium">{u.name}{u.isInstanceAdmin && <Badge>instance admin</Badge>}</div>
+                    <div className="flex items-center gap-2 font-medium"><Link className="hover:underline" href={`/admin/users/${u.id}`}>{u.name}</Link>{u.isInstanceAdmin && <Badge>instance admin</Badge>}{!u.canCreateTokens && <Badge variant="outline">tokens off</Badge>}</div>
                     <div className="text-muted-foreground">{u.email}</div>
                   </TableCell>
                   <TableCell>

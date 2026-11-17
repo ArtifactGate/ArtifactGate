@@ -1,7 +1,9 @@
 import crypto from 'node:crypto';
 import { recordAudit } from '@/domain/audit';
 import { isSystem, type Actor, type AnyActor, type Ctx } from '@/domain/ctx';
+import { isInstanceAdmin } from '@/domain/access';
 import { Forbidden, InvalidInput, NotFound } from '@/domain/errors';
+import { requireInstanceAdmin } from '@/domain/users';
 
 const TOKEN = /^ag_[A-Za-z0-9_-]{43}$/;
 const sha256 = (s: string) => crypto.createHash('sha256').update(s).digest('hex');
@@ -17,6 +19,7 @@ export async function createApiToken(
   if (!isSystem(actor) && actor.tokenId) throw new Forbidden('tokens cannot mint tokens');
   const userId = isSystem(actor) ? input.userId : actor.userId;
   if (!userId) throw new InvalidInput('userId required', 'userId');
+  if (!isSystem(actor) && !(await canCreateTokens(ctx, userId))) throw new Forbidden('API tokens are turned off for your account');
   if (!input.name.trim()) throw new InvalidInput('name required', 'name');
   if (input.scope !== 'read' && input.scope !== 'write') throw new InvalidInput('scope must be read or write', 'scope');
   if (input.expiresAt && Number.isNaN(Date.parse(input.expiresAt))) throw new InvalidInput('expiresAt must be ISO-8601', 'expiresAt');
@@ -49,25 +52,49 @@ export async function authenticateBearer(ctx: Ctx, header: string | null, ip?: s
   return { userId: row.user_id, tokenId: row.id, tokenScope: row.scope, tokenEntityId: row.entity_id ?? undefined, tokenProjectId: row.project_id ?? undefined, ip };
 }
 
+/** Owner, instance admin (signed in, not via a token) or SYSTEM may revoke. */
 export async function revokeApiToken(ctx: Ctx, actor: AnyActor, tokenId: string): Promise<void> {
   const row = await ctx.db.selectFrom('api_tokens').select(['user_id', 'entity_id']).where('id', '=', tokenId).executeTakeFirst();
-  if (!row || (!isSystem(actor) && row.user_id !== actor.userId)) throw new NotFound('token');
+  const allowed = row && (isSystem(actor) || row.user_id === actor.userId || (!actor.tokenId && await isInstanceAdmin(ctx, actor.userId)));
+  if (!row || !allowed) throw new NotFound('token');
   await ctx.db.transaction().execute(async (trx) => {
     await trx.updateTable('api_tokens').set({ revoked_at: new Date().toISOString() }).where('id', '=', tokenId).where('revoked_at', 'is', null).execute();
     await recordAudit(ctx, { actor, action: 'token.revoked', targetType: 'token', targetId: tokenId, entityId: row.entity_id ?? undefined }, trx);
   });
 }
 
-/** The actor's own tokens, newest first. Never returns the hash. */
-export async function listApiTokens(ctx: Ctx, actor: Actor) {
+/** The actor's own tokens (or, for instance admins, `userId`'s), newest first. Never returns the hash. */
+export async function listApiTokens(ctx: Ctx, actor: Actor, userId = actor.userId) {
   if (actor.tokenId) throw new Forbidden('API tokens cannot list tokens');
+  if (userId !== actor.userId) await requireInstanceAdmin(ctx, actor);
   const rows = await ctx.db.selectFrom('api_tokens as t')
     .leftJoin('entities as e', 'e.id', 't.entity_id').leftJoin('projects as p', 'p.id', 't.project_id')
     .select(['t.id', 't.name', 't.scope', 't.entity_id', 'e.slug as entity_slug', 't.project_id', 'p.name as project_name',
       't.last_used_at', 't.expires_at', 't.revoked_at', 't.created_at'])
-    .where('t.user_id', '=', actor.userId).orderBy('t.created_at', 'desc').execute();
+    .where('t.user_id', '=', userId).orderBy('t.created_at', 'desc').execute();
   return rows.map((r) => ({
     id: r.id, name: r.name, scope: r.scope, entityId: r.entity_id, entitySlug: r.entity_slug, projectId: r.project_id, projectName: r.project_name,
     lastUsedAt: r.last_used_at, expiresAt: r.expires_at, revokedAt: r.revoked_at, createdAt: r.created_at,
   }));
+}
+
+export async function canCreateTokens(ctx: Ctx, userId: string): Promise<boolean> {
+  const u = await ctx.db.selectFrom('users').select('can_create_tokens').where('id', '=', userId).executeTakeFirst();
+  return !!u && Number(u.can_create_tokens) === 1;
+}
+
+/** Instance admin: allow/forbid a user to create tokens. Forbidding also revokes their live tokens. */
+export async function setTokenPermission(ctx: Ctx, actor: Actor, userId: string, allowed: boolean): Promise<void> {
+  await requireInstanceAdmin(ctx, actor);
+  const now = new Date().toISOString();
+  await ctx.db.transaction().execute(async (trx) => {
+    const r = await trx.updateTable('users').set({ can_create_tokens: allowed ? 1 : 0 }).where('id', '=', userId).executeTakeFirst();
+    if (!Number(r.numUpdatedRows)) throw new NotFound('user');
+    let revoked = 0;
+    if (!allowed) {
+      const res = await trx.updateTable('api_tokens').set({ revoked_at: now }).where('user_id', '=', userId).where('revoked_at', 'is', null).executeTakeFirst();
+      revoked = Number(res.numUpdatedRows);
+    }
+    await recordAudit(ctx, { actor, action: allowed ? 'user.tokens_allowed' : 'user.tokens_forbidden', targetType: 'user', targetId: userId, metadata: { revoked } }, trx);
+  });
 }

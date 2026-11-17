@@ -3,7 +3,7 @@ import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { createIdp, updateIdp } from '@/auth/idps';
 import { revokeUserSessions, SESSION_COOKIE, type SessionUser } from '@/auth/sessions';
-import { createApiToken, revokeApiToken } from '@/auth/tokens';
+import { createApiToken, revokeApiToken, setTokenPermission } from '@/auth/tokens';
 import { requireRole, type Target } from '@/domain/access';
 import type { Ctx } from '@/domain/ctx';
 import { addEntityMember, createEntity, removeEntityMember, requireEntityAdmin, updateEntitySettings } from '@/domain/entities';
@@ -345,6 +345,13 @@ export async function createEntityForm(_: ActionState, fd: FormData) {
   return run(createEntityAction, fd, (r) => r.inviteUrl
     ? { ok: 'Entity created. Its admin has no account yet, so send them the invite link below.', secret: { label: 'Invite link', value: r.inviteUrl } }
     : { ok: 'Entity created.' });
+}
+
+export const setTokenPermissionAction: Core<void> = (ctx, user, fd) =>
+  setTokenPermission(ctx, currentActor(user), req(fd, 'userId'), str(fd, 'allowed') === '1');
+export async function setTokenPermissionForm(_: ActionState, fd: FormData) {
+  'use server';
+  return run(setTokenPermissionAction, fd, () => ({ ok: str(fd, 'allowed') === '1' ? 'API tokens allowed.' : 'API tokens turned off and existing tokens revoked.' }));
 }
 
 export const setUserStatusAction: Core<void> = (ctx, user, fd) =>

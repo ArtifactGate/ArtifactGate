@@ -49,7 +49,7 @@ export async function ensureUser(
   return { id: winner.id, created: false };
 }
 
-async function requireInstanceAdmin(ctx: Ctx, actor: Actor): Promise<void> {
+export async function requireInstanceAdmin(ctx: Ctx, actor: Actor): Promise<void> {
   if (actor.tokenId || !(await isInstanceAdmin(ctx, actor.userId))) throw new Forbidden('only instance admins can manage users');
 }
 
@@ -71,13 +71,21 @@ export const reactivateUser = (ctx: Ctx, actor: Actor, userId: string) => setSta
 
 export async function listUsers(ctx: Ctx, actor: Actor, input: { q?: string } = {}) {
   await requireInstanceAdmin(ctx, actor);
-  let q = ctx.db.selectFrom('users').select(['id', 'email', 'name', 'status', 'is_instance_admin']).orderBy('email');
+  let q = ctx.db.selectFrom('users').select(['id', 'email', 'name', 'status', 'is_instance_admin', 'can_create_tokens']).orderBy('email');
   const term = input.q?.trim().toLowerCase();
   if (term) {
     const like = `%${term.replace(/[\\%_]/g, '\\$&')}%`;
     q = q.where((eb) => eb.or([sql<boolean>`lower(${eb.ref('email')}) like ${like} escape '\\'`, sql<boolean>`lower(${eb.ref('name')}) like ${like} escape '\\'`]));
   }
-  return (await q.execute()).map((u) => ({ id: u.id, email: u.email, name: u.name, status: u.status, isInstanceAdmin: Number(u.is_instance_admin) === 1 }));
+  return (await q.execute()).map((u) => ({ id: u.id, email: u.email, name: u.name, status: u.status, isInstanceAdmin: Number(u.is_instance_admin) === 1, canCreateTokens: Number(u.can_create_tokens) === 1 }));
+}
+
+/** One user, for the admin user page. */
+export async function getUser(ctx: Ctx, actor: Actor, userId: string) {
+  await requireInstanceAdmin(ctx, actor);
+  const u = await ctx.db.selectFrom('users').select(['id', 'email', 'name', 'status', 'is_instance_admin', 'can_create_tokens']).where('id', '=', userId).executeTakeFirst();
+  if (!u) throw new NotFound('user');
+  return { id: u.id, email: u.email, name: u.name, status: u.status, isInstanceAdmin: Number(u.is_instance_admin) === 1, canCreateTokens: Number(u.can_create_tokens) === 1 };
 }
 
 /** Id of the user with this email (case-insensitive), or null. */
