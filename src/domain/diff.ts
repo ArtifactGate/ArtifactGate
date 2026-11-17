@@ -1,4 +1,5 @@
 import { diffLines } from 'diff';
+import { canFormat, formatPair } from '@/content/format';
 import { contentUrl, mintContentToken } from '@/content/token';
 import { getArtifact } from './artifacts';
 import type { Actor, Ctx } from './ctx';
@@ -12,6 +13,8 @@ export type FileDiff = {
   hunks?: Hunk[];
   fromSrc?: string;
   toSrc?: string;
+  /** Text files: 'formatted' = both sides pretty-printed; 'unformattable' = format was asked but a side didn't parse or was too big. */
+  formatting?: 'formatted' | 'unformattable';
 };
 
 const MAX_DIFF_BYTES = 1_048_576;
@@ -48,7 +51,7 @@ function lineHunks(a: string, b: string): Hunk[] | undefined {
 }
 
 /** File-by-file comparison of two versions of one artifact (viewer+). Same sha → no diff work. */
-export async function diffVersions(ctx: Ctx, actor: Actor, input: { artifactId: string; from: number; to: number }): Promise<{ files: FileDiff[] }> {
+export async function diffVersions(ctx: Ctx, actor: Actor, input: { artifactId: string; from: number; to: number; format?: boolean }): Promise<{ files: FileDiff[] }> {
   const a = await getArtifact(ctx, actor, { artifactId: input.artifactId, version: input.from });
   const b = await getArtifact(ctx, actor, { artifactId: input.artifactId, version: input.to });
   const src = (versionId: string) => {
@@ -76,7 +79,13 @@ export async function diffVersions(ctx: Ctx, actor: Actor, input: { artifactId: 
       if (y) d.toSrc = toSrc(path);
     }
     if (kind === 'text' && status !== 'same') {
-      const hunks = lineHunks(x ? await text(x.sha256) : '', y ? await text(y.sha256) : '');
+      let [ta, tb] = [x ? await text(x.sha256) : '', y ? await text(y.sha256) : ''];
+      if (input.format && canFormat(path)) {
+        const pair = formatPair(path, ta, tb);
+        if (pair) [ta, tb] = pair;
+        d.formatting = pair ? 'formatted' : 'unformattable';
+      }
+      const hunks = lineHunks(ta, tb);
       if (hunks) d.hunks = hunks;
       else d.kind = 'too_different';
     }

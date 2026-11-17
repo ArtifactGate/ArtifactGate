@@ -33,10 +33,12 @@ export default async function DiffPage({ params, searchParams }: PageProps<'/e/[
   const v = await orNotFound(loadViewer(ctx, actor, { artifactId: id }));
   const to = num(sp.to) ?? v.version.number;
   const from = num(sp.from) ?? Math.max(1, to - 1);
-  const split = sp.view === 'split';
-  const { files } = await orNotFound(diffVersions(ctx, actor, { artifactId: id, from, to }));
+  // Side by side + formatted by default; ?view=unified / ?raw=1 switch back.
+  const split = sp.view !== 'unified';
+  const raw = sp.raw === '1';
+  const { files } = await orNotFound(diffVersions(ctx, actor, { artifactId: id, from, to, format: !raw }));
   const changed = files.filter((f) => f.status !== 'same');
-  const toggleHref = `${base}/diff?from=${from}&to=${to}${split ? '' : '&view=split'}`;
+  const href = (o: { split: boolean; raw: boolean }) => `${base}/diff?from=${from}&to=${to}${o.split ? '' : '&view=unified'}${o.raw ? '&raw=1' : ''}`;
   const options = v.versions.map((x) => ({ value: String(x.number), label: `v${x.number}` }));
 
   return (
@@ -51,9 +53,11 @@ export default async function DiffPage({ params, searchParams }: PageProps<'/e/[
             <FormSelect name="from" defaultValue={String(from)} options={options} className="w-20" ariaLabel="From version" />
             <span className="text-sm text-muted-foreground">to</span>
             <FormSelect name="to" defaultValue={String(to)} options={options} className="w-20" ariaLabel="To version" />
-            {split && <input type="hidden" name="view" value="split" />}
+            {!split && <input type="hidden" name="view" value="unified" />}
+            {raw && <input type="hidden" name="raw" value="1" />}
             <Button variant="outline" size="sm" type="submit">Compare</Button>
-            <Button variant="ghost" size="sm" asChild><Link href={toggleHref}>{split ? 'Unified' : 'Side by side'}</Link></Button>
+            <Button variant="ghost" size="sm" asChild><Link href={href({ split: !split, raw })}>{split ? 'Unified' : 'Side by side'}</Link></Button>
+            <Button variant="ghost" size="sm" asChild><Link href={href({ split, raw: !raw })}>{raw ? 'Formatted' : 'As stored'}</Link></Button>
           </form>
         )}
       />
@@ -76,6 +80,7 @@ export default async function DiffPage({ params, searchParams }: PageProps<'/e/[
           key={f.path}
           id={`f-${encodeURIComponent(f.path)}`}
           title={<span className="font-mono text-sm">{f.path}</span>}
+          description={f.formatting === 'formatted' ? 'Both versions formatted for comparison.' : f.formatting === 'unformattable' ? 'Couldn’t format this file (it doesn’t parse or is over 256 KB), so it’s compared as stored.' : undefined}
           action={<Badge variant={STATUS_VARIANT[f.status]}>{f.status}</Badge>}
           flush
         >
@@ -113,6 +118,7 @@ function FileBody({ f, split }: { f: FileDiff; split: boolean }) {
       </Empty>
     );
   }
+  if (!f.hunks.some((h) => h.type === 'add' || h.type === 'del')) return <Empty>Only whitespace or formatting changed.</Empty>;
   return split ? <SplitView hunks={f.hunks} /> : <UnifiedView hunks={f.hunks} />;
 }
 
