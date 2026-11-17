@@ -4,6 +4,7 @@ import { getArtifact, listArtifacts, publishArtifact, readArtifactFile, updateAr
 import type { Actor, Ctx } from '@/domain/ctx';
 import { listEntities, resolveEntity } from '@/domain/entities';
 import { addComment, listThreads, replyComment, setResolved } from '@/domain/comments';
+import { assertCanUseTags, matchesTags, setTags, tagsFor } from '@/domain/tags';
 import { DomainError, InvalidInput } from '@/domain/errors';
 import { isTextPath } from '@/domain/paths';
 import { listProjects, resolveProject } from '@/domain/projects';
@@ -47,32 +48,51 @@ export function buildMcpServer(ctx: Ctx, actor: Actor): McpServer {
   server.registerTool('list_entities', { description: 'Entities (organizations) you belong to or have content shared from.', inputSchema: {} },
     run(async () => (await listEntities(ctx, actor)).map(({ slug, name, role }) => ({ slug, name, role }))));
 
-  server.registerTool('list_projects', { description: 'Projects you can see in an entity.', inputSchema: { entity: z.string() } },
-    run(async (a) => {
-      const e = await resolveEntity(ctx, actor, a.entity);
-      return (await listProjects(ctx, actor, e.id)).map(({ slug, name }) => ({ slug, name }));
-    }));
+  const tagFilter = {
+    tags: z.array(z.string()).optional().describe('Only items with these tags (case-insensitive)'),
+    match: z.enum(['all', 'any']).optional().describe('all (default): every tag must be present; any: at least one'),
+  };
+
+  server.registerTool('list_projects', {
+    description: 'Projects you can see in an entity, with their tags. Optionally filter by tags.',
+    inputSchema: { entity: z.string(), ...tagFilter },
+  }, run(async (a) => {
+    const e = await resolveEntity(ctx, actor, a.entity);
+    const projects = await listProjects(ctx, actor, e.id);
+    const tags = await tagsFor(ctx, projects.map((p) => ({ type: 'project' as const, id: p.id })));
+    return projects
+      .map(({ id, slug, name }) => ({ slug, name, tags: tags.get(`project:${id}`) ?? [] }))
+      .filter((p) => matchesTags(p.tags, a.tags, a.match));
+  }));
 
   server.registerTool('list_artifacts', {
-    description: 'Artifacts you can see in an entity, optionally within one project.',
-    inputSchema: { entity: z.string(), project: z.string().optional() },
+    description: 'Artifacts you can see in an entity, optionally within one project, with their tags. Optionally filter by tags.',
+    inputSchema: { entity: z.string(), project: z.string().optional(), ...tagFilter },
   }, run(async (a) => {
     const e = await resolveEntity(ctx, actor, a.entity);
     const p = a.project ? await resolveProject(ctx, actor, { entityId: e.id, projectSlug: a.project, createIfMissing: false }) : undefined;
     const rows = await listArtifacts(ctx, actor, { entityId: e.id, projectId: p?.id });
-    return rows.map((r) => ({ artifact_id: r.id, slug: r.slug, title: r.title, kind: r.kind, updated_at: r.updated_at, url: artifactUrl(r.id) }));
+    const tags = await tagsFor(ctx, rows.map((r) => ({ type: 'artifact' as const, id: r.id })));
+    return rows
+      .map((r) => ({ artifact_id: r.id, slug: r.slug, title: r.title, kind: r.kind, tags: tags.get(`artifact:${r.id}`) ?? [], updated_at: r.updated_at, url: artifactUrl(r.id) }))
+      .filter((r) => matchesTags(r.tags, a.tags, a.match));
   }));
 
   server.registerTool('publish_artifact', {
     description: 'Publish a new HTML or Markdown artifact. Omit project for an entity-level artifact; an unknown project name is created.',
-    inputSchema: { entity: z.string(), project: z.string().optional(), title: z.string(), kind: z.enum(['html', 'markdown']), ...body },
+    inputSchema: {
+      entity: z.string(), project: z.string().optional(), title: z.string(), kind: z.enum(['html', 'markdown']), ...body,
+      tags: z.array(z.string()).optional().describe('Tags to apply (entity-scoped; new names are created if you are an entity member)'),
+    },
   }, run(async (a) => {
     const files = toFiles(a.kind, a);
     validateArtifactInput(ctx, { title: a.title, kind: a.kind, files }); // before any side effect such as creating the project
     const e = await resolveEntity(ctx, actor, a.entity);
+    if (a.tags?.length) await assertCanUseTags(ctx, actor, e.id, a.tags);
     const p = a.project ? await resolveProject(ctx, actor, { entityId: e.id, projectSlug: a.project, createIfMissing: true }) : undefined;
     const { artifact, version } = await publishArtifact(ctx, actor, { entityId: e.id, projectId: p?.id, title: a.title, kind: a.kind, files, message: a.message });
-    return { artifact_id: artifact.id, version: version.number, entity: e.slug, project: p?.slug ?? null, url: artifactUrl(artifact.id) };
+    const tags = a.tags?.length ? await setTags(ctx, actor, { target: { type: 'artifact', id: artifact.id }, names: a.tags }) : [];
+    return { artifact_id: artifact.id, version: version.number, entity: e.slug, project: p?.slug ?? null, tags, url: artifactUrl(artifact.id) };
   }));
 
   server.registerTool('update_artifact', {
@@ -107,6 +127,24 @@ export function buildMcpServer(ctx: Ctx, actor: Actor): McpServer {
     return isTextPath(a.path)
       ? { path: a.path, content_type: contentType, encoding: 'utf8', content: new TextDecoder().decode(bytes) }
       : { path: a.path, content_type: contentType, encoding: 'base64', content: Buffer.from(bytes).toString('base64') };
+  }));
+
+  server.registerTool('set_tags', {
+    description: 'Replace the tags on a project (target = project slug, with entity) or an artifact (target = artifact_id). Pass [] to clear. Requires editor access.',
+    inputSchema: {
+      target_type: z.enum(['project', 'artifact']),
+      target: z.string().describe('Project slug or artifact id'),
+      entity: z.string().optional().describe('Entity slug (required for projects)'),
+      tags: z.array(z.string()),
+    },
+  }, run(async (a) => {
+    let id = a.target;
+    if (a.target_type === 'project') {
+      if (!a.entity) throw new InvalidInput('entity is required for projects', 'entity');
+      const e = await resolveEntity(ctx, actor, a.entity);
+      id = (await resolveProject(ctx, actor, { entityId: e.id, projectSlug: a.target, createIfMissing: false })).id;
+    }
+    return { tags: await setTags(ctx, actor, { target: { type: a.target_type, id }, names: a.tags }) };
   }));
 
   const anchorSchema = z.object({

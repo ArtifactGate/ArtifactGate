@@ -35,7 +35,7 @@ describe('mcp tools', () => {
   it('lists the fixed tool set', async () => {
     const c = await connect({ userId: 'm' });
     const names = (await c.listTools()).tools.map((t) => t.name).sort();
-    expect(names).toEqual(['add_comment', 'get_artifact', 'list_artifacts', 'list_comments', 'list_entities', 'list_projects', 'publish_artifact', 'read_artifact_file', 'reply_comment', 'resolve_comment', 'update_artifact']);
+    expect(names).toEqual(['add_comment', 'get_artifact', 'list_artifacts', 'list_comments', 'list_entities', 'list_projects', 'publish_artifact', 'read_artifact_file', 'reply_comment', 'resolve_comment', 'set_tags', 'update_artifact']);
   });
 
   it('publish then get roundtrip (auto-creates project)', async () => {
@@ -82,6 +82,25 @@ describe('mcp tools', () => {
     const r = await call(c, 'list_projects', { entity: 'acme' });
     expect(r.isError).toBe(true);
     expect(r.content[0].text).toBe('not_found: entity not found');
+  });
+});
+
+describe('tag tools', () => {
+  it('publish with tags, set_tags, and filter lists by tags', async () => {
+    const c = await connect({ userId: 'm' });
+    const a = json(await call(c, 'publish_artifact', { entity: 'acme', project: 'web', title: 'Hero', kind: 'html', content: 'x', tags: ['UX', 'q4'] }));
+    expect(a.tags).toEqual(['q4', 'UX']);
+    json(await call(c, 'publish_artifact', { entity: 'acme', project: 'web', title: 'Copy', kind: 'html', content: 'y', tags: ['copy'] }));
+    const projects = json(await call(c, 'set_tags', { target_type: 'project', entity: 'acme', target: 'web', tags: ['site'] }));
+    expect(projects).toEqual({ tags: ['site'] });
+    expect(json(await call(c, 'list_projects', { entity: 'acme', tags: ['site'] }))).toEqual([{ slug: 'web', name: 'web', tags: ['site'] }]);
+    expect(json(await call(c, 'list_projects', { entity: 'acme', tags: ['nope'] }))).toEqual([]);
+    const ux = json(await call(c, 'list_artifacts', { entity: 'acme', project: 'web', tags: ['ux'] }));
+    expect(ux.map((r: { title: string; tags: string[] }) => [r.title, r.tags])).toEqual([['Hero', ['q4', 'UX']]]);
+    const any = json(await call(c, 'list_artifacts', { entity: 'acme', project: 'web', tags: ['ux', 'copy'], match: 'any' }));
+    expect(any).toHaveLength(2);
+    const set = json(await call(c, 'set_tags', { target_type: 'artifact', target: a.artifact_id, tags: [] }));
+    expect(set).toEqual({ tags: [] });
   });
 });
 

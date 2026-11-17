@@ -1,7 +1,7 @@
 import { listArtifacts } from './artifacts';
 import type { Actor, Ctx } from './ctx';
 import { listProjects } from './projects';
-import { tagsFor } from './tags';
+import { matchesTags, tagsFor } from './tags';
 
 export type BrowseItem = {
   type: 'project' | 'artifact';
@@ -42,12 +42,8 @@ export async function browseEntity(ctx: Ctx, actor: Actor, f: BrowseFilter): Pro
     if (a.project_id && a.updated_at > (lastTouched.get(a.project_id) ?? '')) lastTouched.set(a.project_id, a.updated_at);
   }
 
-  const want = [...new Set((f.tags ?? []).map((t) => t.trim().toLowerCase()).filter(Boolean))];
-  const tagMatch = (names: string[]) => {
-    if (!want.length) return true;
-    const have = new Set(names.map((n) => n.toLowerCase()));
-    return f.match === 'any' ? want.some((t) => have.has(t)) : want.every((t) => have.has(t));
-  };
+  const want = f.tags?.filter((t) => t.trim()) ?? [];
+  const tagMatch = (names: string[]) => matchesTags(names, want, f.match);
   const q = f.q?.trim().toLowerCase();
   const textMatch = (s: string) => !q || s.toLowerCase().includes(q);
 

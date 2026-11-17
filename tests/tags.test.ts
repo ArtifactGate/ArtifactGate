@@ -103,4 +103,13 @@ describe('admin tag management', () => {
     await setTags(ctx, A('ea'), { target: P('px'), names: ['b'] });
     await expect(mergeTags(ctx, A('ea'), { fromId: await id('a'), intoId: await id('b') })).rejects.toBeInstanceOf(InvalidInput);
   });
+
+  it('assertCanUseTags: external collaborator with a new tag name is refused up front; existing names pass', async () => {
+    const { assertCanUseTags } = await import('@/domain/tags');
+    await setTags(ctx, A('ea'), { target: P('p1'), names: ['known'] });
+    await expect(assertCanUseTags(ctx, A('ext'), 'e1', ['Known'])).resolves.toBeUndefined();
+    await expect(assertCanUseTags(ctx, A('ext'), 'e1', ['known', 'fresh'])).rejects.toBeInstanceOf(Forbidden);
+    await expect(assertCanUseTags(ctx, A('ed'), 'e1', ['fresh'])).resolves.toBeUndefined();
+  });
 });
+

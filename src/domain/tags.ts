@@ -20,6 +20,25 @@ export function normalizeTagName(raw: string): { name: string; key: string } {
   return { name, key: name.toLowerCase() };
 }
 
+/** Tag filter: `want` names (any case) must all (default) or any be present in `names`. Empty filter matches. */
+export function matchesTags(names: string[], want: string[] | undefined, match: 'all' | 'any' = 'all'): boolean {
+  const w = [...new Set((want ?? []).map((t) => t.trim().toLowerCase()).filter(Boolean))];
+  if (!w.length) return true;
+  const have = new Set(names.map((n) => n.toLowerCase()));
+  return match === 'any' ? w.some((t) => have.has(t)) : w.every((t) => have.has(t));
+}
+
+/** Pre-flight for publish-with-tags: validates names and refuses new names for non-members, before anything is written. */
+export async function assertCanUseTags(ctx: Ctx, actor: Actor, entityId: string, names: string[]): Promise<void> {
+  const keys = [...new Set(names.map((n) => normalizeTagName(n).key))];
+  if (keys.length > MAX_TAGS) throw new InvalidInput(`at most ${MAX_TAGS} tags`, 'tags');
+  if (!keys.length) return;
+  const found = await ctx.db.selectFrom('tags').select('name_key').where('entity_id', '=', entityId).where('name_key', 'in', keys).execute();
+  if (found.length < keys.length && !(await isInstanceAdmin(ctx, actor.userId)) && !(await isEntityMember(ctx, actor.userId, entityId))) {
+    throw new Forbidden('only members of this entity can create new tags');
+  }
+}
+
 async function entityOf(ctx: Ctx, target: Target): Promise<string> {
   const row = target.type === 'project'
     ? await ctx.db.selectFrom('projects').select('entity_id').where('id', '=', target.id).executeTakeFirst()
