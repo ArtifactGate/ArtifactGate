@@ -1,6 +1,7 @@
 import { effectiveRole } from '@/domain/access';
 import type { Ctx } from '@/domain/ctx';
 import { normalizeFilePath } from '@/domain/paths';
+import { injectAnnotator } from './annotate';
 import { renderMarkdownPage } from './markdown';
 import { verifyContentToken } from './token';
 
@@ -37,11 +38,17 @@ export async function serveContentFile(ctx: Ctx, input: { versionId: string; tok
   }
 
   const isMarkdown = path.toLowerCase().endsWith('.md');
-  const body = isMarkdown ? renderMarkdownPage(new TextDecoder().decode(bytes), v.title) : bytes;
+  const isHtml = isMarkdown || file.content_type.startsWith('text/html');
+  // HTML pages get the comment selection bridge (see src/content/annotate.ts); everything else is served as stored.
+  const body = isHtml
+    ? injectAnnotator(isMarkdown ? renderMarkdownPage(new TextDecoder().decode(bytes), v.title) : new TextDecoder().decode(bytes), {
+      appOrigin: new URL(ctx.config.appUrl).origin, file: path,
+    })
+    : bytes;
   return new Response(body as BodyInit, {
     status: 200,
     headers: {
-      'content-type': isMarkdown ? 'text/html; charset=utf-8' : file.content_type,
+      'content-type': isHtml ? 'text/html; charset=utf-8' : file.content_type,
       'x-content-type-options': 'nosniff',
       'referrer-policy': 'no-referrer',
       'cache-control': 'private, max-age=300',

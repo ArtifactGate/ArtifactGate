@@ -45,8 +45,15 @@ describe('serveContentFile', () => {
     expect(res.headers.get('set-cookie')).toBeNull();
   });
 
-  it('root path serves index.html', async () => {
-    expect(await (await serve('')).text()).toBe('<h1>hi</h1>');
+  it('root path serves index.html with the selection bridge appended', async () => {
+    const body = await (await serve('')).text();
+    expect(body.startsWith('<h1>hi</h1><script>')).toBe(true);
+    expect(body).toContain('"index.html"');
+    expect(body).toContain('"http://localhost:3000"');
+  });
+
+  it('non-HTML files are served untouched', async () => {
+    expect(await (await serve('assets/app.css')).text()).toBe('h1{color:red}');
   });
 
   it('markdown entry is rendered to HTML with escaped title', async () => {
@@ -55,6 +62,7 @@ describe('serveContentFile', () => {
     const body = await res.text();
     expect(body).toContain('<h1>Hello</h1>');
     expect(body).toContain('<title>Notes &lt;x&gt;</title>');
+    expect(body).toContain('"index.md"'); // bridge reports the markdown file as the anchor file
   });
 
   it('token for other version → 404', async () => {
