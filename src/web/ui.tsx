@@ -36,10 +36,18 @@ export function ActionForm({ action, children, className, confirm, onSuccess }: 
   const done = useRef(onSuccess);
   useEffect(() => { done.current = onSuccess; }, [onSuccess]);
   const submitted = useRef(false);
+  const toasted = useRef<ActionState>(null);
   useEffect(() => {
-    if (state?.error) toast.error(state.error);
-    else if (state?.ok) toast.success(state.ok);
+    // Effects re-run when a cached page is revealed again (Activity); toast each result only once.
+    if (!state || toasted.current === state) return;
+    toasted.current = state;
+    if (state.error) toast.error(state.error);
+    else if (state.ok) toast.success(state.ok);
   }, [state]);
+  // One-time secrets must not survive navigation: Next keeps visited pages alive in a hidden <Activity>
+  // and reveals them unchanged on Back. Hiding (or unmounting) runs this cleanup, which retires the result.
+  const [retired, setRetired] = useState<ActionState>(null);
+  useEffect(() => () => setRetired(state), [state]);
   useEffect(() => {
     // Fires once per completed submission (pending true -> false) without an error.
     if (pending) { submitted.current = true; return; }
@@ -63,7 +71,7 @@ export function ActionForm({ action, children, className, confirm, onSuccess }: 
         } : undefined}
       >
         <fieldset disabled={pending} className="contents">{children}</fieldset>
-        {state && (state.secret || state.snippets) && <Secrets state={state} />}
+        {state && state !== retired && (state.secret || state.snippets) && <Secrets state={state} />}
       </form>
       {confirm && (
         <AlertDialog open={asking} onOpenChange={setAsking}>

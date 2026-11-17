@@ -46,6 +46,7 @@ Next.js (App Router) + TypeScript, Tailwind v4 + shadcn/ui (Radix base, neutral 
 - shadcn/ui components live in `src/components/ui/` (owned code; add more with `pnpm dlx shadcn@latest add <name>`). Theme tokens in `src/app/globals.css`; dark mode follows the OS (`@custom-variant dark` = `prefers-color-scheme`), no toggle.
 - Page building blocks in `src/web/page.tsx` (Page, PageHeader, Section, Row/RowList, Field, LinkTabs, AuthCard); client pieces in `src/web/ui.tsx` (ActionForm with toasts + confirm dialog, CopyButton, FormSelect, VersionSelect) and `src/web/topbar.tsx`.
 - Forms post to server actions. Use `FormSelect` (Radix Select with `name`) for selects; Radix can't carry an empty value, so "none/all" options use the `NONE` sentinel from `src/web/actions.ts`.
+- `cacheComponents` keeps visited pages alive in a hidden `<Activity>` and reveals them unchanged on Back: client state survives navigation. One-time secrets must be retired on hide (see `ActionForm`'s `retired`), and effects re-run on reveal, so make them idempotent.
 - Row padding uses `px-(--card-spacing)` so content lines up with card titles.
 
 ## Comments
