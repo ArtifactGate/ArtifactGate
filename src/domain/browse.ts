@@ -6,6 +6,7 @@ import { matchesTags, tagsFor } from './tags';
 export type BrowseItem = {
   type: 'project' | 'artifact';
   id: string;
+  slug: string;
   title: string;
   kind?: 'html' | 'markdown';
   projectId?: string | null;
@@ -48,7 +49,7 @@ export async function browseEntity(ctx: Ctx, actor: Actor, f: BrowseFilter): Pro
   const textMatch = (s: string) => !q || s.toLowerCase().includes(q);
 
   const projectItems: BrowseItem[] = projects.map((p) => ({
-    type: 'project', id: p.id, title: p.name, tags: tags.get(`project:${p.id}`) ?? [],
+    type: 'project', id: p.id, slug: p.slug, title: p.name, tags: tags.get(`project:${p.id}`) ?? [],
     updatedAt: [p.created_at, lastTouched.get(p.id) ?? ''].sort().at(-1)!,
   }));
   const matchingProjects = new Set(projectItems.filter((p) => tagMatch(p.tags)).map((p) => p.id));
@@ -57,7 +58,7 @@ export async function browseEntity(ctx: Ctx, actor: Actor, f: BrowseFilter): Pro
     ...projectItems.filter((p) => matchingProjects.has(p.id)),
     ...artifacts
       .map((a): BrowseItem => ({
-        type: 'artifact', id: a.id, title: a.title, kind: a.kind, projectId: a.project_id,
+        type: 'artifact', id: a.id, slug: a.slug, title: a.title, kind: a.kind, projectId: a.project_id,
         projectName: a.project_id ? projectName.get(a.project_id) ?? null : null,
         tags: tags.get(`artifact:${a.id}`) ?? [], updatedAt: a.updated_at,
       }))

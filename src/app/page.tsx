@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { artifactPath, projectPath } from '@/domain/locate';
 import { KindIcon } from '@/web/kind-icon';
 import { listArtifacts } from '@/domain/artifacts';
 import { listEntities } from '@/domain/entities';
@@ -19,8 +20,8 @@ export default async function Home() {
     artifacts: (await listArtifacts(ctx, actor, { entityId: e.id })).filter((a) => !a.project_id),
   })));
   const sharedRows = shared.flatMap(({ entity, projects, artifacts }) => [
-    ...projects.map((p) => ({ key: p.id, href: `/p/${p.id}`, title: p.name, meta: `Project in ${entity.name}`, badge: 'project' as const })),
-    ...artifacts.map((a) => ({ key: a.id, href: `/a/${a.id}`, title: a.title, meta: `${entity.name} · updated ${fmtDate(a.updated_at)}`, badge: a.kind })),
+    ...projects.map((p) => ({ key: p.id, href: projectPath(entity.slug, p.slug), title: p.name, meta: `Project in ${entity.name}`, badge: 'project' as const })),
+    ...artifacts.map((a) => ({ key: a.id, href: artifactPath(entity.slug, a.slug), title: a.title, meta: `${entity.name} · updated ${fmtDate(a.updated_at)}`, badge: a.kind })),
   ]);
 
   return (

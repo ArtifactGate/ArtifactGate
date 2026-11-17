@@ -1,0 +1,128 @@
+import Link from 'next/link';
+import { ExternalLinkIcon, GitCompareIcon, SettingsIcon, UsersIcon } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { Separator } from '@/components/ui/separator';
+import { roleAtLeast } from '@/domain/access';
+import { loadViewer } from '@/content/viewer';
+import { artifactIdBySlug, artifactPath, projectPath } from '@/domain/locate';
+import { listProjects } from '@/domain/projects';
+import { getCtx } from '@/runtime';
+import { listThreads } from '@/domain/comments';
+import { tagEditorData, tagsFor } from '@/domain/tags';
+import { KindBadge } from '@/web/kind-icon';
+import { TagEditor, TagList } from '@/web/tags';
+import {
+  addCommentForm, deleteArtifactForm, deleteCommentForm, editCommentForm, moveArtifactForm, NONE, replyCommentForm, resolveCommentForm, setTagsForm,
+} from '@/web/actions';
+import { CommentsProvider, CommentsToggle, ViewerBody } from '@/web/comments';
+import { Breadcrumbs, Field } from '@/web/page';
+import { currentActor, fmtDate, orNotFound, requireUser } from '@/web/session';
+import { ActionForm, CopyButton, FormSelect, VersionSelect } from '@/web/ui';
+
+export default async function ArtifactPage({ params, searchParams }: PageProps<'/e/[entity]/a/[artifact]'>) {
+  const { entity, artifact: slug } = await params;
+  const sp = await searchParams;
+  const requested = typeof sp.v === 'string' && /^\d+$/.test(sp.v) ? Number(sp.v) : undefined;
+  const user = await requireUser(`${artifactPath(entity, slug)}${requested ? `?v=${requested}` : ''}`);
+  const ctx = await getCtx();
+  const v = await orNotFound(artifactIdBySlug(ctx, entity, slug).then((id) => loadViewer(ctx, currentActor(user), { artifactId: id, version: requested })));
+  const { artifact, version, breadcrumb } = v;
+  const self = artifactPath(breadcrumb.entity.slug, artifact.slug);
+  const link = `${ctx.config.appUrl}${self}${requested ? `?v=${version.number}` : ''}`;
+  const prev = v.versions.find((x) => x.number < version.number);
+  const isOwner = roleAtLeast(v.role, 'owner');
+  const projects = isOwner ? await listProjects(ctx, currentActor(user), artifact.entity_id) : [];
+  const back = breadcrumb.project ? projectPath(breadcrumb.entity.slug, breadcrumb.project.slug) : `/e/${breadcrumb.entity.slug}`;
+  const threads = await listThreads(ctx, currentActor(user), { artifactId: artifact.id, version: version.number });
+  const openThreads = threads.filter((t) => !t.root.resolvedAt).length;
+  const tags = (await tagsFor(ctx, [{ type: 'artifact', id: artifact.id }])).get(`artifact:${artifact.id}`) ?? [];
+  const tagEditor = roleAtLeast(v.role, 'editor') ? await tagEditorData(ctx, currentActor(user), artifact.entity_id) : null;
+
+  return (
+    // Full-height viewer under the 3.5rem top bar.
+    <CommentsProvider>
+    <main className="flex h-[calc(100dvh-3.5rem)] flex-col">
+      <div className="border-b bg-background">
+        <div className="mx-auto flex max-w-5xl flex-wrap items-end justify-between gap-3 px-4 py-3">
+          <div className="grid min-w-0 gap-0.5">
+            <Breadcrumbs items={[
+              { href: '/', label: 'Home' },
+              { href: `/e/${breadcrumb.entity.slug}`, label: breadcrumb.entity.slug },
+              ...(breadcrumb.project ? [{ href: back, label: breadcrumb.project.slug }] : []),
+            ]} />
+            <h1 className="flex items-center gap-2 truncate text-lg font-semibold tracking-tight">
+              <span className="truncate">{artifact.title}</span>
+              <KindBadge kind={artifact.kind} />
+            </h1>
+            <p className="flex min-w-0 flex-wrap items-center gap-2 text-sm text-muted-foreground">
+              <span className="truncate">v{version.number} · {fmtDate(version.created_at)}{version.message ? ` · ${version.message}` : ''}</span>
+              <TagList tags={tags} />
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <VersionSelect
+              base={self}
+              current={version.number}
+              versions={v.versions.map((x) => ({ number: x.number, label: `v${x.number} · ${fmtDate(x.created_at)} · ${x.author}` }))}
+            />
+            {prev && (
+              <Button variant="outline" size="sm" asChild>
+                <Link href={`${self}/diff?from=${prev.number}&to=${version.number}`}><GitCompareIcon />Diff</Link>
+              </Button>
+            )}
+            <CommentsToggle openCount={openThreads} />
+            {tagEditor && <TagEditor type="artifact" id={artifact.id} current={tags} {...tagEditor} action={setTagsForm} />}
+            <CopyButton text={link} label="Copy link" />
+            <Button variant="outline" size="sm" asChild>
+              <a href={v.frameSrc} target="_blank" rel="noopener noreferrer"><ExternalLinkIcon />Open</a>
+            </Button>
+            {isOwner && !artifact.project_id && (
+              <Button variant="outline" size="sm" asChild><Link href={`${self}/share`}><UsersIcon />Share</Link></Button>
+            )}
+            {isOwner && (
+              <Popover>
+                <PopoverTrigger asChild>
+                  <Button variant="outline" size="sm"><SettingsIcon />Manage</Button>
+                </PopoverTrigger>
+                <PopoverContent align="end" className="grid w-80 gap-4">
+                  <ActionForm action={moveArtifactForm} className="grid gap-3">
+                    <input type="hidden" name="artifactId" value={artifact.id} />
+                    <Field label="Move to" htmlFor="move-to" hint="Moving into a project replaces this artifact's own sharing with the project's.">
+                      <FormSelect
+                        id="move-to"
+                        name="toProjectId"
+                        defaultValue={artifact.project_id ?? NONE}
+                        options={[{ value: NONE, label: 'No project (own sharing)' }, ...projects.map((p) => ({ value: p.id, label: p.name }))]}
+                      />
+                    </Field>
+                    <div><Button variant="outline" size="sm" type="submit">Move</Button></div>
+                  </ActionForm>
+                  <Separator />
+                  <ActionForm
+                    action={deleteArtifactForm}
+                    confirm={{ title: `Delete “${artifact.title}”?`, description: 'It can be restored for 30 days from the entity page.', action: 'Delete' }}
+                  >
+                    <input type="hidden" name="artifactId" value={artifact.id} />
+                    <input type="hidden" name="returnTo" value={back} />
+                    <Button variant="destructive" size="sm" type="submit">Delete artifact</Button>
+                  </ActionForm>
+                </PopoverContent>
+              </Popover>
+            )}
+          </div>
+        </div>
+      </div>
+      <ViewerBody
+        frameSrc={v.frameSrc}
+        title={artifact.title}
+        artifactId={artifact.id}
+        version={version.number}
+        threads={threads}
+        canComment={roleAtLeast(v.role, 'commenter')}
+        actions={{ add: addCommentForm, reply: replyCommentForm, edit: editCommentForm, remove: deleteCommentForm, resolve: resolveCommentForm }}
+      />
+    </main>
+    </CommentsProvider>
+  );
+}

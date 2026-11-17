@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { artifactPath, projectPath } from '@/domain/locate';
 import Link from 'next/link';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { listLibrary, type LibraryArtifact, type LibraryProject } from '@/domain/library';
@@ -68,7 +69,7 @@ function ProjectTable({ rows, tags }: { rows: LibraryProject[]; tags: Map<string
         {rows.map((p) => (
           <TableRow key={p.id}>
             <TableCell className="pl-(--card-spacing)">
-              <div className="grid gap-1"><span className="flex items-center gap-2"><KindIcon kind="project" /><Link className="font-medium hover:underline" href={`/p/${p.id}`}>{p.name}</Link></span><TagList tags={tags.get(`project:${p.id}`) ?? []} /></div>
+              <div className="grid gap-1"><span className="flex items-center gap-2"><KindIcon kind="project" /><Link className="font-medium hover:underline" href={projectPath(p.entitySlug, p.slug)}>{p.name}</Link></span><TagList tags={tags.get(`project:${p.id}`) ?? []} /></div>
             </TableCell>
             <TableCell><Link className="text-muted-foreground hover:text-foreground" href={`/e/${p.entitySlug}`}>{p.entityName}</Link></TableCell>
             <TableCell>{roleBadge(p.role)}</TableCell>
@@ -96,12 +97,12 @@ function ArtifactTable({ rows, tags, showProject }: { rows: LibraryArtifact[]; t
         {rows.map((a) => (
           <TableRow key={a.id}>
             <TableCell className="pl-(--card-spacing)">
-              <div className="grid gap-1"><span className="flex items-center gap-2"><KindIcon kind={a.kind} /><Link className="font-medium hover:underline" href={`/a/${a.id}`}>{a.title}</Link></span><TagList tags={tags.get(`artifact:${a.id}`) ?? []} /></div>
+              <div className="grid gap-1"><span className="flex items-center gap-2"><KindIcon kind={a.kind} /><Link className="font-medium hover:underline" href={artifactPath(a.entitySlug, a.slug)}>{a.title}</Link></span><TagList tags={tags.get(`artifact:${a.id}`) ?? []} /></div>
             </TableCell>
             <TableCell><Link className="text-muted-foreground hover:text-foreground" href={`/e/${a.entitySlug}`}>{a.entityName}</Link></TableCell>
             {showProject && (
               <TableCell>
-                {a.projectId ? <Link className="text-muted-foreground hover:text-foreground" href={`/p/${a.projectId}`}>{a.projectName}</Link> : <span className="text-muted-foreground">-</span>}
+                {a.projectId ? <Link className="text-muted-foreground hover:text-foreground" href={projectPath(a.entitySlug, a.projectSlug!)}>{a.projectName}</Link> : <span className="text-muted-foreground">-</span>}
               </TableCell>
             )}
             <TableCell>{roleBadge(a.role)}</TableCell>

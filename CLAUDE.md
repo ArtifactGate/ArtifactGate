@@ -30,6 +30,11 @@ Next.js (App Router) + TypeScript, Tailwind v4 + shadcn/ui (Radix base, neutral 
 - Keep the rogue-key test: it guards the `enableNonRepudiationChecks` requirement above.
 - Web server actions take the actor from the session only (never from input) and authorize before any lookup that could reveal existence.
 
+## URLs
+- Readable paths: `/e/<entity>/p/<project>`, `/e/<entity>/a/<artifact>` (+ `/diff`, `/share`). Build them only via `projectPath`/`artifactPath` in `src/domain/locate.ts`. Artifact URLs omit the project so moves don't break links; slugs are unique per entity and kept on rename.
+- Slug→id lookups (`projectIdBySlug`/`artifactIdBySlug`) are unchecked: always `requireUser` first, then load through `getProject`/`getArtifact` (same NotFound for missing and hidden).
+- Old `/p/<id>`, `/a/<id>[/diff]`, `/share/<type>/<id>` only redirect (after the access check). Keep them: agents and people have those links.
+
 ## Viewer / content host
 - `src/proxy.ts` routes by Host: `v-<versionId>.<CONTENT_DOMAIN>` serves only `/t/<token>/<path>` (rewritten to `src/app/content/…`); the app host 404s `/content`. `skipTrailingSlashRedirect` is on — content entry URLs need their trailing slash; the proxy redirects app paths itself.
 - Content responses never set/read cookies; access is re-checked per request (`src/content/serve.ts`). Viewer iframe sandbox never gets `allow-same-origin`.

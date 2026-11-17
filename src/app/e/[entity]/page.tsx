@@ -5,6 +5,7 @@ import { Input } from '@/components/ui/input';
 import { listDeletedArtifacts } from '@/domain/artifacts';
 import { browseEntity } from '@/domain/browse';
 import { resolveEntity } from '@/domain/entities';
+import { artifactPath, projectPath } from '@/domain/locate';
 import { listTags } from '@/domain/tags';
 import { getCtx } from '@/runtime';
 import { cn } from '@/lib/utils';
@@ -146,7 +147,7 @@ export default async function EntityPage({ params, searchParams }: PageProps<'/e
                 <div className="flex min-w-0 items-start gap-3">
                   <KindIcon kind={i.type === 'project' ? 'project' : i.kind ?? 'html'} className="mt-0.5" />
                   <div className="grid min-w-0 gap-1">
-                    <Link className="truncate font-medium hover:underline" href={i.type === 'project' ? `/p/${i.id}` : `/a/${i.id}`}>{i.title}</Link>
+                    <Link className="truncate font-medium hover:underline" href={(i.type === 'project' ? projectPath : artifactPath)(e.slug, i.slug)}>{i.title}</Link>
                     <span className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
                       {i.projectName && <span>in {i.projectName}</span>}
                       <span>updated {fmtDate(i.updatedAt)}</span>
@@ -155,7 +156,7 @@ export default async function EntityPage({ params, searchParams }: PageProps<'/e
                   </div>
                 </div>
                 {!i.projectId && (
-                  <Button variant="outline" size="sm" asChild><Link href={`/share/${i.type}/${i.id}`}>Share</Link></Button>
+                  <Button variant="outline" size="sm" asChild><Link href={`${(i.type === 'project' ? projectPath : artifactPath)(e.slug, i.slug)}/share`}>Share</Link></Button>
                 )}
               </Row>
             ))}

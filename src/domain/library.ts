@@ -3,8 +3,8 @@ import type { Actor, Ctx } from './ctx';
 
 export type LibraryProject = { id: string; name: string; slug: string; entitySlug: string; entityName: string; role: Role; createdAt: string };
 export type LibraryArtifact = {
-  id: string; title: string; kind: 'html' | 'markdown'; entitySlug: string; entityName: string;
-  projectId: string | null; projectName: string | null; role: Role; updatedAt: string;
+  id: string; slug: string; title: string; kind: 'html' | 'markdown'; entitySlug: string; entityName: string;
+  projectId: string | null; projectSlug: string | null; projectName: string | null; role: Role; updatedAt: string;
 };
 export type Library = {
   created: { projects: LibraryProject[]; artifacts: LibraryArtifact[] };
@@ -30,7 +30,7 @@ export async function listLibrary(ctx: Ctx, actor: Actor): Promise<Library> {
   const artifactRows = (q: 'created' | 'shared') => {
     let b = ctx.db.selectFrom('artifacts as a').innerJoin('entities as e', 'e.id', 'a.entity_id')
       .leftJoin('projects as p', 'p.id', 'a.project_id')
-      .select(['a.id', 'a.title', 'a.kind', 'a.project_id', 'a.updated_at', 'p.name as projectName', 'e.slug as entitySlug', 'e.name as entityName'])
+      .select(['a.id', 'a.title', 'a.kind', 'a.slug', 'a.project_id', 'a.updated_at', 'p.slug as projectSlug', 'p.name as projectName', 'e.slug as entitySlug', 'e.name as entityName'])
       .where('a.deleted_at', 'is', null);
     b = q === 'created'
       ? b.where('a.created_by', '=', actor.userId)
@@ -54,8 +54,8 @@ export async function listLibrary(ctx: Ctx, actor: Actor): Promise<Library> {
       const role = await effectiveRole(ctx, actor, { type: 'artifact', id: r.id });
       if (role) {
         out.push({
-          id: r.id, title: r.title, kind: r.kind, entitySlug: r.entitySlug, entityName: r.entityName,
-          projectId: r.project_id, projectName: r.projectName, role, updatedAt: r.updated_at,
+          id: r.id, slug: r.slug, title: r.title, kind: r.kind, entitySlug: r.entitySlug, entityName: r.entityName,
+          projectId: r.project_id, projectSlug: r.projectSlug, projectName: r.projectName, role, updatedAt: r.updated_at,
         });
       }
     }

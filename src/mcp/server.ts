@@ -6,6 +6,7 @@ import { listEntities, resolveEntity } from '@/domain/entities';
 import { addComment, listThreads, replyComment, setResolved } from '@/domain/comments';
 import { assertCanUseTags, matchesTags, setTags, tagsFor } from '@/domain/tags';
 import { DomainError, InvalidInput } from '@/domain/errors';
+import { artifactPath, artifactPathById } from '@/domain/locate';
 import { isTextPath } from '@/domain/paths';
 import { listProjects, resolveProject } from '@/domain/projects';
 
@@ -43,7 +44,9 @@ export function buildMcpServer(ctx: Ctx, actor: Actor): McpServer {
       return { isError: true, content: [{ type: 'text', text: 'internal_error: unexpected server error' }] };
     }
   };
-  const artifactUrl = (id: string) => `${ctx.config.appUrl}/a/${id}`;
+  const artifactUrl = (entitySlug: string, slug: string) => `${ctx.config.appUrl}${artifactPath(entitySlug, slug)}`;
+  /** For an artifact the caller already passed an access check on. */
+  const artifactUrlById = async (id: string) => `${ctx.config.appUrl}${await artifactPathById(ctx, id)}`;
 
   server.registerTool('list_entities', { description: 'Entities (organizations) you belong to or have content shared from.', inputSchema: {} },
     run(async () => (await listEntities(ctx, actor)).map(({ slug, name, role }) => ({ slug, name, role }))));
@@ -74,7 +77,7 @@ export function buildMcpServer(ctx: Ctx, actor: Actor): McpServer {
     const rows = await listArtifacts(ctx, actor, { entityId: e.id, projectId: p?.id });
     const tags = await tagsFor(ctx, rows.map((r) => ({ type: 'artifact' as const, id: r.id })));
     return rows
-      .map((r) => ({ artifact_id: r.id, slug: r.slug, title: r.title, kind: r.kind, tags: tags.get(`artifact:${r.id}`) ?? [], updated_at: r.updated_at, url: artifactUrl(r.id) }))
+      .map((r) => ({ artifact_id: r.id, slug: r.slug, title: r.title, kind: r.kind, tags: tags.get(`artifact:${r.id}`) ?? [], updated_at: r.updated_at, url: artifactUrl(e.slug, r.slug) }))
       .filter((r) => matchesTags(r.tags, a.tags, a.match));
   }));
 
@@ -92,7 +95,7 @@ export function buildMcpServer(ctx: Ctx, actor: Actor): McpServer {
     const p = a.project ? await resolveProject(ctx, actor, { entityId: e.id, projectSlug: a.project, createIfMissing: true }) : undefined;
     const { artifact, version } = await publishArtifact(ctx, actor, { entityId: e.id, projectId: p?.id, title: a.title, kind: a.kind, files, message: a.message });
     const tags = a.tags?.length ? await setTags(ctx, actor, { target: { type: 'artifact', id: artifact.id }, names: a.tags }) : [];
-    return { artifact_id: artifact.id, version: version.number, entity: e.slug, project: p?.slug ?? null, tags, url: artifactUrl(artifact.id) };
+    return { artifact_id: artifact.id, version: version.number, entity: e.slug, project: p?.slug ?? null, tags, url: artifactUrl(e.slug, artifact.slug) };
   }));
 
   server.registerTool('update_artifact', {
@@ -101,7 +104,7 @@ export function buildMcpServer(ctx: Ctx, actor: Actor): McpServer {
   }, run(async (a) => {
     const { artifact } = await getArtifact(ctx, actor, { artifactId: a.artifact_id });
     const version = await updateArtifact(ctx, actor, { artifactId: a.artifact_id, files: toFiles(artifact.kind, a), message: a.message });
-    return { artifact_id: a.artifact_id, version: version.number, url: artifactUrl(a.artifact_id) };
+    return { artifact_id: a.artifact_id, version: version.number, url: await artifactUrlById(a.artifact_id) };
   }));
 
   server.registerTool('get_artifact', {
@@ -113,7 +116,7 @@ export function buildMcpServer(ctx: Ctx, actor: Actor): McpServer {
     const { bytes } = await readArtifactFile(ctx, actor, { artifactId: a.artifact_id, version: version.number, path: entry });
     return {
       artifact_id: artifact.id, title: artifact.title, kind: artifact.kind, slug: artifact.slug, version: version.number,
-      message: version.message, created_at: version.created_at, url: artifactUrl(artifact.id),
+      message: version.message, created_at: version.created_at, url: await artifactUrlById(artifact.id),
       files: files.map((f) => ({ path: f.path, content_type: f.contentType, size: f.size })),
       entry_text: new TextDecoder().decode(bytes),
     };

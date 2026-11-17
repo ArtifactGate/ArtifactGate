@@ -44,10 +44,11 @@ describe('mcp tools', () => {
     expect(pub.isError).toBeFalsy();
     const out = json(pub);
     expect(out).toMatchObject({ version: 1, entity: 'acme', project: 'roadmap' });
-    expect(out.url).toBe(`http://localhost:3000/a/${out.artifact_id}`);
+    expect(out.url).toBe('http://localhost:3000/e/acme/a/q4-plan');
 
     const got = json(await call(c, 'get_artifact', { artifact_id: out.artifact_id }));
     expect(got.title).toBe('Q4 Plan');
+    expect(got.url).toBe('http://localhost:3000/e/acme/a/q4-plan');
     expect(got.entry_text).toBe('<h1>Q4</h1>');
     expect(json(await call(c, 'list_projects', { entity: 'acme' })).map((p: { slug: string }) => p.slug)).toEqual(['roadmap']);
     expect(json(await call(c, 'list_entities', {})).map((e: { slug: string }) => e.slug)).toEqual(['acme']);
