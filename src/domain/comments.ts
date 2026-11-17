@@ -1,0 +1,185 @@
+import crypto from 'node:crypto';
+import type { CommentsTable } from '@/db/types';
+import { renderCommentMarkdown } from '@/content/comment-markdown';
+import { effectiveRole, requireRole } from './access';
+import { getArtifact } from './artifacts';
+import { recordAudit } from './audit';
+import type { Actor, Ctx } from './ctx';
+import { Forbidden, InvalidInput, NotFound } from './errors';
+
+export type Anchor = { file: string; quote: string; prefix?: string; suffix?: string };
+export type CommentRow = CommentsTable;
+export type CommentView = {
+  id: string;
+  author: { id: string; name: string };
+  bodyHtml: string;
+  bodyText: string;
+  anchor: Anchor | null;
+  createdAt: string;
+  editedAt: string | null;
+  resolvedAt: string | null;
+  deleted: boolean;
+  canEdit: boolean;
+  canDelete: boolean;
+};
+export type Thread = { root: CommentView; replies: CommentView[]; onVersion: number; anchorFound: boolean | null };
+
+const MAX_BODY = 10_000;
+const MAX_QUOTE = 500;
+const MAX_CONTEXT = 64;
+
+function validBody(body: string): string {
+  const b = body.trim();
+  if (!b) throw new InvalidInput('comment is empty', 'body');
+  if (b.length > MAX_BODY) throw new InvalidInput(`comment is longer than ${MAX_BODY} characters`, 'body');
+  return b;
+}
+
+function validAnchor(a: Anchor, files: { path: string }[]): Anchor {
+  if (typeof a.file !== 'string' || !files.some((f) => f.path === a.file)) throw new InvalidInput('anchor file is not in this version', 'anchor');
+  if (typeof a.quote !== 'string' || !a.quote.trim() || a.quote.length > MAX_QUOTE) throw new InvalidInput(`anchor quote must be 1-${MAX_QUOTE} characters`, 'anchor');
+  for (const k of ['prefix', 'suffix'] as const) {
+    if (a[k] !== undefined && (typeof a[k] !== 'string' || a[k]!.length > MAX_CONTEXT)) throw new InvalidInput(`anchor ${k} must be at most ${MAX_CONTEXT} characters`, 'anchor');
+  }
+  return { file: a.file, quote: a.quote, ...(a.prefix && { prefix: a.prefix }), ...(a.suffix && { suffix: a.suffix }) };
+}
+
+/** Loads a comment and checks the actor's role on its artifact (NotFound when no access). */
+async function loadComment(ctx: Ctx, actor: Actor, commentId: string, min: 'viewer' | 'commenter') {
+  const c = await ctx.db.selectFrom('comments').selectAll().where('id', '=', commentId).executeTakeFirst();
+  if (!c) throw new NotFound('comment');
+  const role = await requireRole(ctx, actor, { type: 'artifact', id: c.artifact_id }, min);
+  const { entity_id } = await ctx.db.selectFrom('artifacts').select('entity_id').where('id', '=', c.artifact_id).executeTakeFirstOrThrow();
+  return { c, role, entityId: entity_id };
+}
+
+export async function addComment(
+  ctx: Ctx, actor: Actor,
+  input: { artifactId: string; version?: number; body: string; anchor?: Anchor | null },
+): Promise<CommentRow> {
+  await requireRole(ctx, actor, { type: 'artifact', id: input.artifactId }, 'commenter');
+  const { artifact, version, files } = await getArtifact(ctx, actor, { artifactId: input.artifactId, version: input.version });
+  const body = validBody(input.body);
+  const anchor = input.anchor ? validAnchor(input.anchor, files) : null;
+  const row: CommentRow = {
+    id: crypto.randomUUID(), artifact_id: artifact.id, version_id: version.id, parent_id: null, author_id: actor.userId,
+    body, anchor: anchor ? JSON.stringify(anchor) : null, resolved_at: null, resolved_by: null, edited_at: null, deleted_at: null,
+    created_at: new Date().toISOString(),
+  };
+  await ctx.db.transaction().execute(async (trx) => {
+    await trx.insertInto('comments').values(row).execute();
+    await recordAudit(ctx, { actor, action: 'comment.created', targetType: 'comment', targetId: row.id, entityId: artifact.entity_id, metadata: { artifactId: artifact.id } }, trx);
+  });
+  return row;
+}
+
+/** Replies always attach to the thread's root (threads are one level deep). */
+export async function replyComment(ctx: Ctx, actor: Actor, input: { commentId: string; body: string }): Promise<CommentRow> {
+  const { c, entityId } = await loadComment(ctx, actor, input.commentId, 'commenter');
+  const root = c.parent_id ? await ctx.db.selectFrom('comments').selectAll().where('id', '=', c.parent_id).executeTakeFirstOrThrow() : c;
+  const row: CommentRow = {
+    id: crypto.randomUUID(), artifact_id: root.artifact_id, version_id: root.version_id, parent_id: root.id, author_id: actor.userId,
+    body: validBody(input.body), anchor: null, resolved_at: null, resolved_by: null, edited_at: null, deleted_at: null,
+    created_at: new Date().toISOString(),
+  };
+  await ctx.db.transaction().execute(async (trx) => {
+    await trx.insertInto('comments').values(row).execute();
+    await recordAudit(ctx, { actor, action: 'comment.created', targetType: 'comment', targetId: row.id, entityId, metadata: { artifactId: root.artifact_id, replyTo: root.id } }, trx);
+  });
+  return row;
+}
+
+export async function editComment(ctx: Ctx, actor: Actor, input: { commentId: string; body: string }): Promise<void> {
+  const { c, entityId } = await loadComment(ctx, actor, input.commentId, 'commenter');
+  if (c.author_id !== actor.userId || c.deleted_at) throw new Forbidden('only the author can edit a comment');
+  await ctx.db.transaction().execute(async (trx) => {
+    await trx.updateTable('comments').set({ body: validBody(input.body), edited_at: new Date().toISOString() }).where('id', '=', c.id).execute();
+    await recordAudit(ctx, { actor, action: 'comment.edited', targetType: 'comment', targetId: c.id, entityId }, trx);
+  });
+}
+
+/** Author, project/artifact owner, or entity admin. A root with replies is blanked (replies stay); anything else is removed. */
+export async function deleteComment(ctx: Ctx, actor: Actor, commentId: string): Promise<void> {
+  const c = await ctx.db.selectFrom('comments').selectAll().where('id', '=', commentId).executeTakeFirst();
+  if (!c) throw new NotFound('comment');
+  const role = await requireRole(ctx, actor, { type: 'artifact', id: c.artifact_id }, 'viewer');
+  if (c.author_id !== actor.userId && role !== 'owner') throw new Forbidden('only the author or an owner can delete this comment');
+  if (actor.tokenScope === 'read') throw new Forbidden('read-only token');
+  const { entity_id } = await ctx.db.selectFrom('artifacts').select('entity_id').where('id', '=', c.artifact_id).executeTakeFirstOrThrow();
+  const hasReplies = !c.parent_id && !!(await ctx.db.selectFrom('comments').select('id').where('parent_id', '=', c.id).executeTakeFirst());
+  await ctx.db.transaction().execute(async (trx) => {
+    if (hasReplies) await trx.updateTable('comments').set({ body: '', anchor: null, deleted_at: new Date().toISOString() }).where('id', '=', c.id).execute();
+    else await trx.deleteFrom('comments').where('id', '=', c.id).execute();
+    if (c.parent_id) {
+      // Last reply under an already-deleted root: drop the now-empty thread too.
+      const root = await trx.selectFrom('comments').select('deleted_at').where('id', '=', c.parent_id).executeTakeFirst();
+      const left = await trx.selectFrom('comments').select('id').where('parent_id', '=', c.parent_id).executeTakeFirst();
+      if (root?.deleted_at && !left) await trx.deleteFrom('comments').where('id', '=', c.parent_id).execute();
+    }
+    await recordAudit(ctx, { actor, action: 'comment.deleted', targetType: 'comment', targetId: c.id, entityId: entity_id }, trx);
+  });
+}
+
+export async function setResolved(ctx: Ctx, actor: Actor, input: { commentId: string; resolved: boolean }): Promise<void> {
+  const { c, entityId } = await loadComment(ctx, actor, input.commentId, 'commenter');
+  if (c.parent_id) throw new InvalidInput('only a thread (its first comment) can be resolved', 'commentId');
+  const now = new Date().toISOString();
+  await ctx.db.transaction().execute(async (trx) => {
+    await trx.updateTable('comments')
+      .set(input.resolved ? { resolved_at: now, resolved_by: actor.userId } : { resolved_at: null, resolved_by: null })
+      .where('id', '=', c.id).execute();
+    await recordAudit(ctx, { actor, action: input.resolved ? 'comment.resolved' : 'comment.reopened', targetType: 'comment', targetId: c.id, entityId }, trx);
+  });
+}
+
+/**
+ * Threads visible on a version: every thread started on that version or an earlier one ("carry forward").
+ * `anchorFound` says whether an anchored quote still appears in that file of the viewed version.
+ */
+export async function listThreads(ctx: Ctx, actor: Actor, input: { artifactId: string; version?: number; unresolvedOnly?: boolean }): Promise<Thread[]> {
+  const { version, files } = await getArtifact(ctx, actor, { artifactId: input.artifactId, version: input.version });
+  const role = await effectiveRole(ctx, actor, { type: 'artifact', id: input.artifactId });
+  const rows = await ctx.db.selectFrom('comments as c')
+    .innerJoin('versions as v', 'v.id', 'c.version_id')
+    .innerJoin('users as u', 'u.id', 'c.author_id')
+    .select(['c.id', 'c.parent_id', 'c.author_id', 'c.body', 'c.anchor', 'c.created_at', 'c.edited_at', 'c.resolved_at', 'c.deleted_at', 'v.number', 'u.name'])
+    .where('c.artifact_id', '=', input.artifactId).where('v.number', '<=', version.number)
+    .orderBy('c.created_at').execute();
+
+  const view = (r: (typeof rows)[number]): CommentView => {
+    const deleted = !!r.deleted_at;
+    return {
+      id: r.id,
+      author: { id: r.author_id, name: r.name },
+      bodyHtml: deleted ? '' : renderCommentMarkdown(r.body),
+      bodyText: deleted ? '' : r.body,
+      anchor: r.anchor ? (JSON.parse(r.anchor) as Anchor) : null,
+      createdAt: r.created_at,
+      editedAt: r.edited_at,
+      resolvedAt: r.resolved_at,
+      deleted,
+      canEdit: !deleted && r.author_id === actor.userId && actor.tokenScope !== 'read',
+      canDelete: !deleted && (r.author_id === actor.userId || role === 'owner') && actor.tokenScope !== 'read',
+    };
+  };
+
+  const fileText = new Map<string, string | null>();
+  const textOf = async (path: string) => {
+    if (!fileText.has(path)) {
+      const f = files.find((x) => x.path === path);
+      const bytes = f ? await ctx.blobs.get(f.sha256) : null;
+      fileText.set(path, bytes ? new TextDecoder().decode(bytes) : null);
+    }
+    return fileText.get(path)!;
+  };
+
+  const threads: Thread[] = [];
+  for (const r of rows.filter((x) => !x.parent_id)) {
+    if (input.unresolvedOnly && r.resolved_at) continue;
+    const root = view(r);
+    const replies = rows.filter((x) => x.parent_id === r.id).map(view);
+    const text = root.anchor ? await textOf(root.anchor.file) : null;
+    threads.push({ root, replies, onVersion: Number(r.number), anchorFound: root.anchor ? !!text?.includes(root.anchor.quote) : null });
+  }
+  return threads.sort((x, y) => Number(!!x.root.resolvedAt) - Number(!!y.root.resolvedAt));
+}

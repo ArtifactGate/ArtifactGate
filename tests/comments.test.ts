@@ -1,0 +1,131 @@
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import type { Ctx } from '@/domain/ctx';
+import { deleteArtifact, publishArtifact, updateArtifact, type FileInput } from '@/domain/artifacts';
+import { addComment, deleteComment, editComment, listThreads, replyComment, setResolved } from '@/domain/comments';
+import { Forbidden, InvalidInput, NotFound } from '@/domain/errors';
+import { seed, testCtx } from './helpers/seed';
+
+let ctx: Ctx;
+let cleanup: () => Promise<void>;
+let artifactId: string;
+const html = (b: string): FileInput[] => [{ path: 'index.html', content: b, encoding: 'utf8' }];
+const A = (u: string) => ({ userId: u });
+
+beforeEach(async () => {
+  ({ ctx, cleanup } = await testCtx());
+  const s = seed(ctx.db);
+  for (const u of ['own', 'com', 'view', 'com2', 'ea', 'stranger']) await s.user(u);
+  await s.entity('e1', 'own');
+  for (const u of ['own', 'com', 'view', 'com2']) await s.member('e1', u);
+  await s.member('e1', 'ea', 'admin');
+  await s.project('p1', 'e1', 'own');
+  await s.share('project', 'p1', 'own', 'owner');
+  await s.share('project', 'p1', 'com', 'commenter');
+  await s.share('project', 'p1', 'com2', 'commenter');
+  await s.share('project', 'p1', 'view', 'viewer');
+  ({ artifact: { id: artifactId } } = await publishArtifact(ctx, A('own'), { entityId: 'e1', projectId: 'p1', title: 'Plan', kind: 'html', files: html('<p>The quick brown fox jumps</p>') }));
+});
+afterEach(async () => cleanup());
+
+describe('comment access', () => {
+  it('commenter posts; viewer reads but cannot post; stranger gets NotFound', async () => {
+    await addComment(ctx, A('com'), { artifactId, body: 'Looks good' });
+    await expect(addComment(ctx, A('view'), { artifactId, body: 'x' })).rejects.toBeInstanceOf(Forbidden);
+    await expect(addComment(ctx, A('stranger'), { artifactId, body: 'x' })).rejects.toBeInstanceOf(NotFound);
+    const threads = await listThreads(ctx, A('view'), { artifactId });
+    expect(threads).toHaveLength(1);
+    expect(threads[0].root).toMatchObject({ bodyText: 'Looks good', author: { id: 'com', name: 'com' }, canEdit: false, canDelete: false });
+    await expect(listThreads(ctx, A('stranger'), { artifactId })).rejects.toBeInstanceOf(NotFound);
+  });
+
+  it('read-scoped token cannot post', async () => {
+    await expect(addComment(ctx, { userId: 'com', tokenId: 't', tokenScope: 'read' }, { artifactId, body: 'x' })).rejects.toBeInstanceOf(Forbidden);
+  });
+
+  it('deleted artifact → NotFound for reading and posting', async () => {
+    await addComment(ctx, A('com'), { artifactId, body: 'x' });
+    await deleteArtifact(ctx, A('own'), artifactId);
+    await expect(listThreads(ctx, A('own'), { artifactId })).rejects.toBeInstanceOf(NotFound);
+    await expect(addComment(ctx, A('own'), { artifactId, body: 'x' })).rejects.toBeInstanceOf(NotFound);
+  });
+});
+
+describe('threads', () => {
+  it('reply to a reply attaches to the root', async () => {
+    const root = await addComment(ctx, A('com'), { artifactId, body: 'root' });
+    const r1 = await replyComment(ctx, A('own'), { commentId: root.id, body: 'r1' });
+    const r2 = await replyComment(ctx, A('com2'), { commentId: r1.id, body: 'r2' });
+    expect(r2.parent_id).toBe(root.id);
+    const [t] = await listThreads(ctx, A('own'), { artifactId });
+    expect(t.replies.map((r) => r.bodyText)).toEqual(['r1', 'r2']);
+  });
+
+  it('only the author edits; edited_at set', async () => {
+    const c = await addComment(ctx, A('com'), { artifactId, body: 'v1' });
+    await expect(editComment(ctx, A('own'), { commentId: c.id, body: 'hack' })).rejects.toBeInstanceOf(Forbidden);
+    await editComment(ctx, A('com'), { commentId: c.id, body: '**v2**' });
+    const [t] = await listThreads(ctx, A('com'), { artifactId });
+    expect(t.root).toMatchObject({ bodyText: '**v2**', canEdit: true });
+    expect(t.root.bodyHtml).toContain('<strong>v2</strong>');
+    expect(t.root.editedAt).not.toBeNull();
+  });
+
+  it('delete rules: author or owner/entity admin; root with replies is soft-deleted', async () => {
+    const root = await addComment(ctx, A('com'), { artifactId, body: 'root' });
+    const reply = await replyComment(ctx, A('com2'), { commentId: root.id, body: 'reply' });
+    await expect(deleteComment(ctx, A('com2'), root.id)).rejects.toBeInstanceOf(Forbidden);
+    await deleteComment(ctx, A('own'), root.id); // project owner
+    const [t] = await listThreads(ctx, A('com'), { artifactId });
+    expect(t.root).toMatchObject({ deleted: true, bodyText: '', bodyHtml: '' });
+    expect(t.replies).toHaveLength(1);
+    await deleteComment(ctx, A('com2'), reply.id); // author hard-deletes reply
+    expect((await listThreads(ctx, A('com'), { artifactId })).some((x) => x.root.id === root.id)).toBe(false); // empty deleted thread goes away
+    const lone = await addComment(ctx, A('com'), { artifactId, body: 'lone' });
+    await deleteComment(ctx, A('ea'), lone.id); // entity admin, no replies → gone
+    expect((await listThreads(ctx, A('com'), { artifactId })).some((x) => x.root.id === lone.id)).toBe(false);
+  });
+
+  it('resolve/reopen root only; unresolvedOnly filter; unresolved sort first', async () => {
+    const a = await addComment(ctx, A('com'), { artifactId, body: 'a' });
+    const b = await addComment(ctx, A('com'), { artifactId, body: 'b' });
+    const reply = await replyComment(ctx, A('com'), { commentId: a.id, body: 'r' });
+    await expect(setResolved(ctx, A('com'), { commentId: reply.id, resolved: true })).rejects.toBeInstanceOf(InvalidInput);
+    await expect(setResolved(ctx, A('view'), { commentId: a.id, resolved: true })).rejects.toBeInstanceOf(Forbidden);
+    await setResolved(ctx, A('com2'), { commentId: a.id, resolved: true });
+    expect((await listThreads(ctx, A('com'), { artifactId })).map((t) => t.root.id)).toEqual([b.id, a.id]);
+    expect((await listThreads(ctx, A('com'), { artifactId, unresolvedOnly: true })).map((t) => t.root.id)).toEqual([b.id]);
+    await setResolved(ctx, A('com'), { commentId: a.id, resolved: false });
+    expect(await listThreads(ctx, A('com'), { artifactId, unresolvedOnly: true })).toHaveLength(2);
+  });
+
+  it('carries forward to later versions; anchorFound tracks the quote', async () => {
+    await addComment(ctx, A('com'), { artifactId, body: 'fox?', anchor: { file: 'index.html', quote: 'brown fox' } });
+    await updateArtifact(ctx, A('own'), { artifactId, files: html('<p>The quick brown fox leaps</p>') });
+    await updateArtifact(ctx, A('own'), { artifactId, files: html('<p>A slow red dog</p>') });
+    const v2 = await listThreads(ctx, A('com'), { artifactId, version: 2 });
+    expect(v2[0]).toMatchObject({ onVersion: 1, anchorFound: true });
+    const v3 = await listThreads(ctx, A('com'), { artifactId });
+    expect(v3[0]).toMatchObject({ onVersion: 1, anchorFound: false });
+    await addComment(ctx, A('com'), { artifactId, version: 3, body: 'later' });
+    expect((await listThreads(ctx, A('com'), { artifactId, version: 1 })).map((t) => t.root.bodyText)).toEqual(['fox?']);
+  });
+
+  it('validates body and anchor', async () => {
+    await expect(addComment(ctx, A('com'), { artifactId, body: '   ' })).rejects.toBeInstanceOf(InvalidInput);
+    await expect(addComment(ctx, A('com'), { artifactId, body: 'x'.repeat(10_001) })).rejects.toBeInstanceOf(InvalidInput);
+    await expect(addComment(ctx, A('com'), { artifactId, body: 'x', anchor: { file: 'nope.html', quote: 'q' } })).rejects.toBeInstanceOf(InvalidInput);
+    await expect(addComment(ctx, A('com'), { artifactId, body: 'x', anchor: { file: 'index.html', quote: '' } })).rejects.toBeInstanceOf(InvalidInput);
+    await expect(addComment(ctx, A('com'), { artifactId, body: 'x', anchor: { file: 'index.html', quote: 'q'.repeat(501) } })).rejects.toBeInstanceOf(InvalidInput);
+    await expect(addComment(ctx, A('com'), { artifactId, body: 'x', version: 9 })).rejects.toBeInstanceOf(NotFound);
+  });
+
+  it('writes audit rows', async () => {
+    const c = await addComment(ctx, A('com'), { artifactId, body: 'x' });
+    await editComment(ctx, A('com'), { commentId: c.id, body: 'y' });
+    await setResolved(ctx, A('com'), { commentId: c.id, resolved: true });
+    await setResolved(ctx, A('com'), { commentId: c.id, resolved: false });
+    await deleteComment(ctx, A('com'), c.id);
+    const actions = (await ctx.db.selectFrom('audit_events').select('action').where('target_id', '=', c.id).execute()).map((r) => r.action).sort();
+    expect(actions).toEqual(['comment.created', 'comment.deleted', 'comment.edited', 'comment.reopened', 'comment.resolved']);
+  });
+});
