@@ -1,3 +1,4 @@
+import { projectTitle } from '@/web/titles';
 import Link from 'next/link';
 import { UsersIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -13,6 +14,11 @@ import { TagEditor, TagList } from '@/web/tags';
 import { getCtx } from '@/runtime';
 import { Empty, Page, PageHeader, Section, roleBadge } from '@/web/page';
 import { currentActor, fmtDate, orNotFound, requireUser } from '@/web/session';
+
+export async function generateMetadata({ params }: PageProps<'/e/[entity]/p/[project]'>) {
+  const { entity, project } = await params;
+  return projectTitle(entity, project);
+}
 
 export default async function ProjectPage({ params }: PageProps<'/e/[entity]/p/[project]'>) {
   const { entity, project } = await params;

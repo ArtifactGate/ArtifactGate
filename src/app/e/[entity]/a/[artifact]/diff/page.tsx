@@ -1,3 +1,4 @@
+import { artifactTitle } from '@/web/titles';
 import Link from 'next/link';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -15,6 +16,11 @@ const num = (v: unknown) => (typeof v === 'string' && /^\d+$/.test(v) ? Number(v
 const STATUS_VARIANT: Record<FileDiff['status'], 'default' | 'secondary' | 'destructive' | 'outline'> = {
   added: 'default', removed: 'destructive', changed: 'secondary', same: 'outline',
 };
+
+export async function generateMetadata({ params }: PageProps<'/e/[entity]/a/[artifact]/diff'>) {
+  const { entity, artifact } = await params;
+  return artifactTitle(entity, artifact, 'Diff · ');
+}
 
 export default async function DiffPage({ params, searchParams }: PageProps<'/e/[entity]/a/[artifact]/diff'>) {
   const { entity, artifact } = await params;

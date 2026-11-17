@@ -1,3 +1,4 @@
+import { entityTitle } from '@/web/titles';
 import Link from 'next/link';
 import { PlusIcon, SearchIcon, SettingsIcon, XIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -46,6 +47,10 @@ function Chip({ href: to, active, children }: { href: string; active: boolean; c
       {children}
     </Link>
   );
+}
+
+export async function generateMetadata({ params }: PageProps<'/e/[entity]'>) {
+  return entityTitle((await params).entity);
 }
 
 export default async function EntityPage({ params, searchParams }: PageProps<'/e/[entity]'>) {

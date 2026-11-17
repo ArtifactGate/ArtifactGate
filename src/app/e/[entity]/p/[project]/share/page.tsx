@@ -1,10 +1,13 @@
-import type { Metadata } from 'next';
+import { projectTitle } from '@/web/titles';
 import { projectIdBySlug, projectPath } from '@/domain/locate';
 import { getCtx } from '@/runtime';
 import { orNotFound, requireUser } from '@/web/session';
 import { SharePage } from '@/web/share-page';
 
-export const metadata: Metadata = { title: 'Sharing' };
+export async function generateMetadata({ params }: PageProps<'/e/[entity]/p/[project]/share'>) {
+  const { entity, project } = await params;
+  return projectTitle(entity, project, 'Share · ');
+}
 
 export default async function ProjectSharePage({ params }: PageProps<'/e/[entity]/p/[project]/share'>) {
   const { entity, project } = await params;

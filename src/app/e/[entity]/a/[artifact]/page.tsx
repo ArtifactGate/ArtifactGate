@@ -1,3 +1,4 @@
+import { artifactTitle } from '@/web/titles';
 import Link from 'next/link';
 import { ExternalLinkIcon, GitCompareIcon, SettingsIcon, UsersIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -19,6 +20,11 @@ import { CommentsProvider, CommentsToggle, ViewerBody } from '@/web/comments';
 import { Breadcrumbs, Field } from '@/web/page';
 import { currentActor, fmtDate, orNotFound, requireUser } from '@/web/session';
 import { ActionForm, CopyButton, FormSelect, VersionSelect } from '@/web/ui';
+
+export async function generateMetadata({ params }: PageProps<'/e/[entity]/a/[artifact]'>) {
+  const { entity, artifact } = await params;
+  return artifactTitle(entity, artifact);
+}
 
 export default async function ArtifactPage({ params, searchParams }: PageProps<'/e/[entity]/a/[artifact]'>) {
   const { entity, artifact: slug } = await params;
