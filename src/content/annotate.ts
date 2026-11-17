@@ -1,6 +1,6 @@
 /**
- * Selection bridge injected into artifact HTML on the content host. It reports text selections to the
- * viewer (parent) and highlights a quote on request. It runs inside the sandboxed, opaque-origin frame,
+ * Selection bridge injected into artifact HTML on the content host. It reports text selections and the scroll
+ * position to the viewer (parent), highlights a quote on request, and prints on request. It runs inside the sandboxed, opaque-origin frame,
  * so it can only talk to the parent through postMessage; everything it sends is treated as untrusted.
  */
 
@@ -35,7 +35,13 @@ function findRange(q){
   var a=map[at],b=map[at+q.replace(/\\s+/g,' ').trim().length-1],r=document.createRange();
   r.setStart(a[0],a[1]);r.setEnd(b[0],b[1]+1);return r;
 }
+var ticking=false;
+window.addEventListener('scroll',function(){ // scroll position only, so the viewer can tuck its toolbar away
+  if(ticking)return;ticking=true;
+  requestAnimationFrame(function(){ticking=false;try{parent.postMessage({type:'ag:scroll',y:Math.round(window.scrollY)},O)}catch(e){}});
+},{passive:true});
 window.addEventListener('message',function(e){
+  if(e.source===parent&&e.data&&e.data.type==='ag:print'){window.print();return}
   if(e.source!==parent||!e.data||e.data.type!=='ag:highlight'||typeof e.data.quote!=='string')return;
   if(typeof e.data.file==='string'&&e.data.file!==F)return; // quote belongs to another file of this artifact
   var q=e.data.quote.slice(0,MAX),r=findRange(q);

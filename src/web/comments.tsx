@@ -10,8 +10,8 @@ import { cn } from '@/lib/utils';
 import type { ActionState } from './actions';
 import { parseSelectionMessage } from './selection';
 import { ActionForm } from './ui';
+import { FRAME_ID, frameWindow, ShowToolbarButton } from './viewer-chrome';
 
-const FRAME_ID = 'artifact-frame';
 
 type ServerAction = (prev: ActionState, fd: FormData) => Promise<ActionState>;
 /** Server actions are passed in from the (server) page; client modules can't import inline server functions. */
@@ -53,24 +53,23 @@ export function ViewerBody({ frameSrc, title, ...panel }: { frameSrc: string; ti
   const { open } = useContext(CommentsCtx);
   return (
     <div className="relative flex min-h-0 flex-1">
-      <iframe
-        id={FRAME_ID}
-        className="min-w-0 flex-1 border-0 bg-white"
-        title={title}
-        src={frameSrc}
-        sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"
-        referrerPolicy="no-referrer"
-      />
+      <div className="relative min-w-0 flex-1">
+        <iframe
+          id={FRAME_ID}
+          className="size-full border-0 bg-white"
+          title={title}
+          src={frameSrc}
+          sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox allow-modals"
+          referrerPolicy="no-referrer"
+        />
+        <ShowToolbarButton />
+      </div>
       {open && <ActionsCtx.Provider value={panel.actions}><CommentsPanel {...panel} /></ActionsCtx.Provider>}
     </div>
   );
 }
 
 type PanelProps = { artifactId: string; version: number; threads: Thread[]; canComment: boolean; actions: CommentActions };
-
-function frameWindow(): Window | null {
-  return (document.getElementById(FRAME_ID) as HTMLIFrameElement | null)?.contentWindow ?? null;
-}
 
 function CommentsPanel({ artifactId, version, threads, canComment }: PanelProps) {
   const actions = useActions();

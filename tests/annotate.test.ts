@@ -48,3 +48,23 @@ describe('parseSelectionMessage', () => {
     expect(parseSelectionMessage({ type: 'ag:selection', file: 'a.html', quote: '   \n ' })).toBeNull();
   });
 });
+
+describe('parseScrollMessage', () => {
+  it('accepts a finite, non-negative y only', async () => {
+    const { parseScrollMessage } = await import('@/web/selection');
+    expect(parseScrollMessage({ type: 'ag:scroll', y: 120 })).toBe(120);
+    expect(parseScrollMessage({ type: 'ag:scroll', y: 0 })).toBe(0);
+    for (const bad of [null, 'x', { type: 'ag:scroll' }, { type: 'ag:scroll', y: '5' }, { type: 'ag:scroll', y: -1 }, { type: 'ag:scroll', y: Infinity }, { type: 'ag:selection', y: 5 }]) {
+      expect(parseScrollMessage(bad)).toBeNull();
+    }
+  });
+});
+
+describe('bridge print/scroll', () => {
+  it('prints only on a request from the parent window, and reports scroll to the app origin', async () => {
+    const { annotatorScript } = await import('@/content/annotate');
+    const js = annotatorScript({ appOrigin: 'https://app.example', file: 'index.html' });
+    expect(js).toContain("if(e.source===parent&&e.data&&e.data.type==='ag:print'){window.print();return}");
+    expect(js).toContain("parent.postMessage({type:'ag:scroll',y:Math.round(window.scrollY)},O)");
+  });
+});

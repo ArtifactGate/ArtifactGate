@@ -41,7 +41,7 @@ describe('serveContentFile', () => {
     expect(res.headers.get('x-content-type-options')).toBe('nosniff');
     expect(res.headers.get('referrer-policy')).toBe('no-referrer');
     expect(res.headers.get('cache-control')).toBe('private, max-age=300');
-    expect(res.headers.get('content-security-policy')).toBe("sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox; frame-ancestors http://localhost:3000; base-uri 'none'; form-action 'none'");
+    expect(res.headers.get('content-security-policy')).toBe("sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox allow-modals; frame-ancestors http://localhost:3000; base-uri 'none'; form-action 'none'");
     expect(res.headers.get('set-cookie')).toBeNull();
   });
 

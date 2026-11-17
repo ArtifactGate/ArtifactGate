@@ -17,6 +17,7 @@ import {
   addCommentForm, deleteArtifactForm, deleteCommentForm, editCommentForm, moveArtifactForm, NONE, replyCommentForm, resolveCommentForm, setTagsForm,
 } from '@/web/actions';
 import { CommentsProvider, CommentsToggle, ViewerBody } from '@/web/comments';
+import { ChromeProvider, CollapseToolbarButton, PresentButton, PrintButton, ViewerToolbar } from '@/web/viewer-chrome';
 import { Breadcrumbs, Field } from '@/web/page';
 import { currentActor, fmtDate, orNotFound, requireUser } from '@/web/session';
 import { ActionForm, CopyButton, FormSelect, VersionSelect } from '@/web/ui';
@@ -48,8 +49,9 @@ export default async function ArtifactPage({ params, searchParams }: PageProps<'
   return (
     // Full-height viewer under the 3.5rem top bar.
     <CommentsProvider>
+    <ChromeProvider>
     <main className="flex h-[calc(100dvh-3.5rem)] flex-col">
-      <div className="border-b bg-background">
+      <ViewerToolbar>
         <div className="mx-auto flex max-w-5xl flex-wrap items-end justify-between gap-3 px-4 py-3">
           <div className="grid min-w-0 gap-0.5">
             <Breadcrumbs items={[
@@ -80,6 +82,8 @@ export default async function ArtifactPage({ params, searchParams }: PageProps<'
             <CommentsToggle openCount={openThreads} />
             {tagEditor && <TagEditor type="artifact" id={artifact.id} current={tags} {...tagEditor} action={setTagsForm} />}
             <CopyButton text={link} label="Copy link" />
+            <PrintButton />
+            <PresentButton />
             <Button variant="outline" size="sm" asChild>
               <a href={v.frameSrc} target="_blank" rel="noopener noreferrer"><ExternalLinkIcon />Open</a>
             </Button>
@@ -116,9 +120,10 @@ export default async function ArtifactPage({ params, searchParams }: PageProps<'
                 </PopoverContent>
               </Popover>
             )}
+            <CollapseToolbarButton />
           </div>
         </div>
-      </div>
+      </ViewerToolbar>
       <ViewerBody
         frameSrc={v.frameSrc}
         title={artifact.title}
@@ -129,6 +134,7 @@ export default async function ArtifactPage({ params, searchParams }: PageProps<'
         actions={{ add: addCommentForm, reply: replyCommentForm, edit: editCommentForm, remove: deleteCommentForm, resolve: resolveCommentForm }}
       />
     </main>
+    </ChromeProvider>
     </CommentsProvider>
   );
 }

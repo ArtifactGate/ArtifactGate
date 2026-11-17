@@ -38,7 +38,8 @@ Next.js (App Router) + TypeScript, Tailwind v4 + shadcn/ui (Radix base, zinc neu
 
 ## Viewer / content host
 - `src/proxy.ts` routes by Host: `v-<versionId>.<CONTENT_DOMAIN>` serves only `/t/<token>/<path>` (rewritten to `src/app/content/…`); the app host 404s `/content`. `skipTrailingSlashRedirect` is on — content entry URLs need their trailing slash; the proxy redirects app paths itself.
-- Content responses never set/read cookies; access is re-checked per request (`src/content/serve.ts`). Viewer iframe sandbox never gets `allow-same-origin`.
+- Content responses never set/read cookies; access is re-checked per request (`src/content/serve.ts`). Viewer iframe sandbox never gets `allow-same-origin`. Sandbox (iframe + CSP) = `allow-scripts allow-popups allow-popups-to-escape-sandbox allow-modals`; `allow-modals` exists only so print() works.
+- Viewer chrome (`src/web/viewer-chrome.tsx`): toolbar collapses into a floating button when the bridge reports scrolling down (`ag:scroll`, validated by `parseScrollMessage`), returns at the top. Print = `ag:print` message to the bridge (the frame is cross-origin); Present = fullscreen of the iframe element.
 - Diffs render as React text only — never `dangerouslySetInnerHTML`.
 - Diffs are formatted first by default (`src/content/format.ts`, js-beautify for HTML/CSS/JS, stdlib for JSON; Markdown untouched; ≤256 KB): both sides or neither. js-beautify over Prettier on purpose — Prettier rejects HTML that browsers accept. Side by side is the default view; `?view=unified`, `?raw=1` switch.
 - Soft delete → 30-day restore → `runGc` (`src/jobs/gc.ts`, daily via `src/instrumentation.ts` or `pnpm admin gc`). Blob GC skips files younger than 1 h; `put` of existing content refreshes mtime.

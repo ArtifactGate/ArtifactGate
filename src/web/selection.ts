@@ -18,3 +18,10 @@ export function parseSelectionMessage(data: unknown): Anchor | null {
   const suffix = ctx(m.suffix);
   return { file: m.file.slice(0, 255), quote, ...(prefix && { prefix }), ...(suffix && { suffix }) };
 }
+
+/** Scroll position from the artifact frame: a finite, non-negative number or null (untrusted, like selections). */
+export function parseScrollMessage(data: unknown): number | null {
+  if (!data || typeof data !== 'object') return null;
+  const m = data as Record<string, unknown>;
+  return m.type === 'ag:scroll' && typeof m.y === 'number' && Number.isFinite(m.y) && m.y >= 0 ? m.y : null;
+}

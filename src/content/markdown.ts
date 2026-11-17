@@ -17,6 +17,8 @@ code{font:.875em ui-monospace,SFMono-Regular,Menlo,monospace;background:var(--co
 pre{background:var(--code);padding:16px;border-radius:8px;overflow:auto}pre code{background:none;padding:0}
 table{border-collapse:collapse;display:block;overflow:auto}th,td{border:1px solid var(--line);padding:6px 12px}
 blockquote{margin:0;padding:0 1em;color:var(--muted);border-left:4px solid var(--line)}img{max-width:100%}hr{border:0;border-top:1px solid var(--line)}
+@media print{:root{color-scheme:light;--fg:#1f2328;--muted:#59636e;--bg:#fff;--line:#d1d9e0;--code:#f6f8fa;--link:#1f2328}
+main{max-width:none;padding:0}pre{white-space:pre-wrap;overflow:visible}table{display:table}h1,h2,h3,h4{break-after:avoid}pre,blockquote,table,img{break-inside:avoid}}
 `;
 
 /** Markdown → HTML fragment (same settings as artifact pages). */
