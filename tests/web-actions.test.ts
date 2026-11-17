@@ -5,7 +5,7 @@ import { Forbidden, InvalidInput, NotFound } from '@/domain/errors';
 import { countVersions } from '@/domain/artifacts';
 import { resolveEntity } from '@/domain/entities';
 import { getProject } from '@/domain/projects';
-import { addIdpAction, createEntityAction, createProjectAction, createTokenAction, deleteArtifactAction, inviteMemberAction, moveArtifactAction, restoreArtifactAction, shareAction } from '@/web/actions';
+import { addCommentAction, addIdpAction, createEntityAction, replyCommentAction, resolveCommentAction, createProjectAction, createTokenAction, deleteArtifactAction, inviteMemberAction, moveArtifactAction, restoreArtifactAction, shareAction } from '@/web/actions';
 import { seed, testCtx } from './helpers/seed';
 
 let ctx: Ctx;
@@ -185,5 +185,50 @@ describe("'none' select sentinel (Radix Select can't carry an empty value)", () 
     await createTokenAction(ctx, as('alice'), form({ name: 'cli', scope: 'write', entityId: 'none' }));
     const row = await ctx.db.selectFrom('api_tokens').select('entity_id').where('name', '=', 'cli').executeTakeFirstOrThrow();
     expect(row.entity_id).toBeNull();
+  });
+});
+
+describe('comment actions', () => {
+  const setup = async () => {
+    const s = seed(ctx.db);
+    await s.user('carol');
+    await s.member('acme', 'bob');
+    await s.member('acme', 'carol');
+    await s.project('pc', 'acme', 'alice');
+    await s.share('project', 'pc', 'alice', 'owner');
+    await s.share('project', 'pc', 'bob', 'commenter');
+    await s.share('project', 'pc', 'carol', 'viewer');
+    const { publishArtifact } = await import('@/domain/artifacts');
+    return (await publishArtifact(ctx, { userId: 'alice' }, { entityId: 'acme', projectId: 'pc', title: 'Doc', kind: 'html', files: [{ path: 'index.html', content: '<p>hello world</p>', encoding: 'utf8' }] })).artifact.id;
+  };
+  const threads = async (id: string) => (await import('@/domain/comments')).listThreads(ctx, { userId: 'alice' }, { artifactId: id });
+
+  it('addCommentAction stores body and anchor JSON from the form', async () => {
+    const id = await setup();
+    await addCommentAction(ctx, as('bob'), form({ artifactId: id, version: '1', body: 'Typo?', anchor: JSON.stringify({ file: 'index.html', quote: 'hello' }) }));
+    const [t] = await threads(id);
+    expect(t.root).toMatchObject({ bodyText: 'Typo?', anchor: { file: 'index.html', quote: 'hello' } });
+  });
+
+  it('addCommentAction: malformed anchor JSON → InvalidInput; empty anchor → none', async () => {
+    const id = await setup();
+    await expect(addCommentAction(ctx, as('bob'), form({ artifactId: id, body: 'x', anchor: '{nope' }))).rejects.toBeInstanceOf(InvalidInput);
+    await addCommentAction(ctx, as('bob'), form({ artifactId: id, body: 'plain', anchor: '' }));
+    expect((await threads(id))[0].root.anchor).toBeNull();
+  });
+
+  it('reply, resolve toggle, viewer Forbidden', async () => {
+    const id = await setup();
+    await addCommentAction(ctx, as('bob'), form({ artifactId: id, body: 'root' }));
+    const rootId = (await threads(id))[0].root.id;
+    await replyCommentAction(ctx, as('alice'), form({ commentId: rootId, body: 'ack' }));
+    await resolveCommentAction(ctx, as('bob'), form({ commentId: rootId, resolved: '1' }));
+    let [t] = await threads(id);
+    expect(t.replies).toHaveLength(1);
+    expect(t.root.resolvedAt).not.toBeNull();
+    await resolveCommentAction(ctx, as('bob'), form({ commentId: rootId, resolved: '0' }));
+    [t] = await threads(id);
+    expect(t.root.resolvedAt).toBeNull();
+    await expect(addCommentAction(ctx, as('carol'), form({ artifactId: id, body: 'x' }))).rejects.toBeInstanceOf(Forbidden);
   });
 });

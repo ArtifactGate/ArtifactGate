@@ -8,7 +8,11 @@ import { roleAtLeast } from '@/domain/access';
 import { loadViewer } from '@/content/viewer';
 import { listProjects } from '@/domain/projects';
 import { getCtx } from '@/runtime';
-import { deleteArtifactForm, moveArtifactForm, NONE } from '@/web/actions';
+import { listThreads } from '@/domain/comments';
+import {
+  addCommentForm, deleteArtifactForm, deleteCommentForm, editCommentForm, moveArtifactForm, NONE, replyCommentForm, resolveCommentForm,
+} from '@/web/actions';
+import { CommentsProvider, CommentsToggle, ViewerBody } from '@/web/comments';
 import { Breadcrumbs, Field } from '@/web/page';
 import { currentActor, fmtDate, orNotFound, requireUser } from '@/web/session';
 import { ActionForm, CopyButton, FormSelect, VersionSelect } from '@/web/ui';
@@ -26,9 +30,12 @@ export default async function ArtifactPage({ params, searchParams }: PageProps<'
   const isOwner = roleAtLeast(v.role, 'owner');
   const projects = isOwner ? await listProjects(ctx, currentActor(user), artifact.entity_id) : [];
   const back = breadcrumb.project ? `/p/${breadcrumb.project.id}` : `/e/${breadcrumb.entity.slug}`;
+  const threads = await listThreads(ctx, currentActor(user), { artifactId: artifact.id, version: version.number });
+  const openThreads = threads.filter((t) => !t.root.resolvedAt).length;
 
   return (
     // Full-height viewer under the 3.5rem top bar.
+    <CommentsProvider>
     <main className="flex h-[calc(100dvh-3.5rem)] flex-col">
       <div className="border-b bg-background">
         <div className="mx-auto flex max-w-5xl flex-wrap items-end justify-between gap-3 px-4 py-3">
@@ -57,6 +64,7 @@ export default async function ArtifactPage({ params, searchParams }: PageProps<'
                 <Link href={`/a/${artifact.id}/diff?from=${prev.number}&to=${version.number}`}><GitCompareIcon />Diff</Link>
               </Button>
             )}
+            <CommentsToggle openCount={openThreads} />
             <CopyButton text={link} label="Copy link" />
             <Button variant="outline" size="sm" asChild>
               <a href={v.frameSrc} target="_blank" rel="noopener noreferrer"><ExternalLinkIcon />Open</a>
@@ -97,13 +105,16 @@ export default async function ArtifactPage({ params, searchParams }: PageProps<'
           </div>
         </div>
       </div>
-      <iframe
-        className="w-full flex-1 border-0 bg-white"
+      <ViewerBody
+        frameSrc={v.frameSrc}
         title={artifact.title}
-        src={v.frameSrc}
-        sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"
-        referrerPolicy="no-referrer"
+        artifactId={artifact.id}
+        version={version.number}
+        threads={threads}
+        canComment={roleAtLeast(v.role, 'commenter')}
+        actions={{ add: addCommentForm, reply: replyCommentForm, edit: editCommentForm, remove: deleteCommentForm, resolve: resolveCommentForm }}
       />
     </main>
+    </CommentsProvider>
   );
 }

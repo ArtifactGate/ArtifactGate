@@ -10,6 +10,7 @@ import { addEntityMember, createEntity, removeEntityMember, requireEntityAdmin, 
 import { DomainError, InvalidInput } from '@/domain/errors';
 import { createInvite, revokeInvite } from '@/domain/invites';
 import { deleteArtifact, moveArtifact, restoreArtifact } from '@/domain/artifacts';
+import { addComment, deleteComment, editComment, replyComment, setResolved, type Anchor } from '@/domain/comments';
 import { createProject } from '@/domain/projects';
 import { safeReturnTo } from '@/auth/oidc';
 import { removeShareMember, setShareMember } from '@/domain/sharing';
@@ -104,6 +105,60 @@ export const moveArtifactAction: Core<void> = (ctx, user, fd) =>
 export async function moveArtifactForm(_: ActionState, fd: FormData) {
   'use server';
   return run(moveArtifactAction, fd, () => ({ ok: 'Moved.' }));
+}
+
+// ── Comments ────────────────────────────────────────────────────────────────
+
+/** `anchor` arrives as JSON from a hidden field (filled from the iframe selection); the domain validates it. */
+const anchorField = (fd: FormData): Anchor | null => {
+  const raw = str(fd, 'anchor');
+  if (!raw) return null;
+  try {
+    const v = JSON.parse(raw) as Anchor;
+    if (!v || typeof v !== 'object') throw new Error();
+    return v;
+  } catch {
+    throw new InvalidInput('anchor is malformed', 'anchor');
+  }
+};
+const versionField = (fd: FormData) => {
+  const v = str(fd, 'version');
+  return /^\d+$/.test(v) ? Number(v) : undefined;
+};
+
+export const addCommentAction: Core<void> = async (ctx, user, fd) => {
+  await addComment(ctx, currentActor(user), { artifactId: req(fd, 'artifactId'), version: versionField(fd), body: req(fd, 'body'), anchor: anchorField(fd) });
+};
+export async function addCommentForm(_: ActionState, fd: FormData) {
+  'use server';
+  return run(addCommentAction, fd, () => ({ ok: 'Comment added.' }));
+}
+
+export const replyCommentAction: Core<void> = async (ctx, user, fd) => {
+  await replyComment(ctx, currentActor(user), { commentId: req(fd, 'commentId'), body: req(fd, 'body') });
+};
+export async function replyCommentForm(_: ActionState, fd: FormData) {
+  'use server';
+  return run(replyCommentAction, fd, () => ({ ok: 'Reply added.' }));
+}
+
+export const editCommentAction: Core<void> = (ctx, user, fd) => editComment(ctx, currentActor(user), { commentId: req(fd, 'commentId'), body: req(fd, 'body') });
+export async function editCommentForm(_: ActionState, fd: FormData) {
+  'use server';
+  return run(editCommentAction, fd, () => ({ ok: 'Comment updated.' }));
+}
+
+export const deleteCommentAction: Core<void> = (ctx, user, fd) => deleteComment(ctx, currentActor(user), req(fd, 'commentId'));
+export async function deleteCommentForm(_: ActionState, fd: FormData) {
+  'use server';
+  return run(deleteCommentAction, fd, () => ({ ok: 'Comment deleted.' }));
+}
+
+export const resolveCommentAction: Core<void> = (ctx, user, fd) =>
+  setResolved(ctx, currentActor(user), { commentId: req(fd, 'commentId'), resolved: str(fd, 'resolved') === '1' });
+export async function resolveCommentForm(_: ActionState, fd: FormData) {
+  'use server';
+  return run(resolveCommentAction, fd, () => null);
 }
 
 // ── Sharing ─────────────────────────────────────────────────────────────────

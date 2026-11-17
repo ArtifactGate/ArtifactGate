@@ -1,0 +1,260 @@
+'use client';
+
+import { createContext, useCallback, useContext, useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { CheckIcon, MessageSquareIcon, QuoteIcon, RotateCcwIcon, XIcon } from 'lucide-react';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Textarea } from '@/components/ui/textarea';
+import type { Anchor, CommentView, Thread } from '@/domain/comments';
+import { cn } from '@/lib/utils';
+import type { ActionState } from './actions';
+import { parseSelectionMessage } from './selection';
+import { ActionForm } from './ui';
+
+const FRAME_ID = 'artifact-frame';
+
+type ServerAction = (prev: ActionState, fd: FormData) => Promise<ActionState>;
+/** Server actions are passed in from the (server) page; client modules can't import inline server functions. */
+export type CommentActions = { add: ServerAction; reply: ServerAction; edit: ServerAction; remove: ServerAction; resolve: ServerAction };
+const ActionsCtx = createContext<CommentActions | null>(null);
+const useActions = () => useContext(ActionsCtx)!;
+
+type Ctx = { open: boolean; setOpen: (v: boolean) => void };
+const CommentsCtx = createContext<Ctx>({ open: false, setOpen: () => {} });
+
+/** Holds the panel's open/closed state for the toolbar toggle and the panel. Open by default on wide screens. */
+const WIDE = '(min-width: 1024px)';
+const subscribeWide = (cb: () => void) => {
+  const m = window.matchMedia(WIDE);
+  m.addEventListener('change', cb);
+  return () => m.removeEventListener('change', cb);
+};
+
+export function CommentsProvider({ children }: { children: ReactNode }) {
+  // Until the user toggles, follow the screen width (server render: closed, then opens on wide screens).
+  const wide = useSyncExternalStore(subscribeWide, () => window.matchMedia(WIDE).matches, () => false);
+  const [choice, setOpen] = useState<boolean | null>(null);
+  const open = choice ?? wide;
+  return <CommentsCtx.Provider value={{ open, setOpen }}>{children}</CommentsCtx.Provider>;
+}
+
+export function CommentsToggle({ openCount }: { openCount: number }) {
+  const { open, setOpen } = useContext(CommentsCtx);
+  return (
+    <Button variant={open ? 'secondary' : 'outline'} size="sm" onClick={() => setOpen(!open)} aria-pressed={open}>
+      <MessageSquareIcon />Comments
+      {openCount > 0 && <Badge className="h-4 min-w-4 px-1 text-[10px] tabular-nums">{openCount}</Badge>}
+    </Button>
+  );
+}
+
+/** The sandboxed artifact frame plus the comments panel beside it (overlay on narrow screens). */
+export function ViewerBody({ frameSrc, title, ...panel }: { frameSrc: string; title: string } & PanelProps) {
+  const { open } = useContext(CommentsCtx);
+  return (
+    <div className="relative flex min-h-0 flex-1">
+      <iframe
+        id={FRAME_ID}
+        className="min-w-0 flex-1 border-0 bg-white"
+        title={title}
+        src={frameSrc}
+        sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"
+        referrerPolicy="no-referrer"
+      />
+      {open && <ActionsCtx.Provider value={panel.actions}><CommentsPanel {...panel} /></ActionsCtx.Provider>}
+    </div>
+  );
+}
+
+type PanelProps = { artifactId: string; version: number; threads: Thread[]; canComment: boolean; actions: CommentActions };
+
+function frameWindow(): Window | null {
+  return (document.getElementById(FRAME_ID) as HTMLIFrameElement | null)?.contentWindow ?? null;
+}
+
+function CommentsPanel({ artifactId, version, threads, canComment }: PanelProps) {
+  const actions = useActions();
+  const { setOpen } = useContext(CommentsCtx);
+  const [filter, setFilter] = useState<'open' | 'resolved'>('open');
+  const [anchor, setAnchor] = useState<Anchor | null>(null);
+  const [formKey, setFormKey] = useState(0);
+
+  // Selections reported by the bridge script inside the artifact frame. The frame has an opaque origin
+  // (CSP sandbox), so the message is accepted only when it comes from our own frame, then validated.
+  useEffect(() => {
+    const onMessage = (e: MessageEvent) => {
+      if (e.source !== frameWindow()) return;
+      if ((e.data as { type?: unknown })?.type !== 'ag:selection') return;
+      setAnchor(parseSelectionMessage(e.data));
+    };
+    window.addEventListener('message', onMessage);
+    return () => window.removeEventListener('message', onMessage);
+  }, []);
+
+  const highlight = useCallback((a: Anchor | null) => {
+    if (a) frameWindow()?.postMessage({ type: 'ag:highlight', quote: a.quote }, '*'); // opaque-origin frame: '*' is the only target
+  }, []);
+
+  const shown = threads.filter((t) => (filter === 'open' ? !t.root.resolvedAt : !!t.root.resolvedAt));
+  const counts = { open: threads.filter((t) => !t.root.resolvedAt).length, resolved: threads.filter((t) => t.root.resolvedAt).length };
+
+  return (
+    <aside
+      aria-label="Comments"
+      className="absolute inset-0 z-20 flex flex-col border-l bg-background md:static md:w-96 md:shrink-0"
+    >
+      <div className="flex items-center justify-between gap-2 border-b px-4 py-2">
+        <div className="flex gap-1" role="tablist" aria-label="Thread filter">
+          {(['open', 'resolved'] as const).map((f) => (
+            <Button key={f} role="tab" aria-selected={filter === f} variant={filter === f ? 'secondary' : 'ghost'} size="sm" onClick={() => setFilter(f)}>
+              {f === 'open' ? 'Open' : 'Resolved'} <span className="tabular-nums text-muted-foreground">{counts[f]}</span>
+            </Button>
+          ))}
+        </div>
+        <Button variant="ghost" size="icon-sm" aria-label="Close comments" onClick={() => setOpen(false)}><XIcon /></Button>
+      </div>
+
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        {canComment ? (
+          <div className="border-b p-4">
+            <ActionForm key={formKey} action={actions.add} className="grid gap-2" onSuccess={() => { setAnchor(null); setFormKey((k) => k + 1); }}>
+              <input type="hidden" name="artifactId" value={artifactId} />
+              <input type="hidden" name="version" value={version} />
+              <input type="hidden" name="anchor" value={anchor ? JSON.stringify(anchor) : ''} />
+              {anchor ? (
+                <div className="flex items-start gap-2 rounded-md border bg-muted/50 p-2 text-sm">
+                  <QuoteIcon className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
+                  <span className="line-clamp-3 flex-1 italic">{anchor.quote}</span>
+                  <Button type="button" variant="ghost" size="icon-xs" aria-label="Don't pin to this text" onClick={() => setAnchor(null)}><XIcon /></Button>
+                </div>
+              ) : (
+                <p className="text-xs text-muted-foreground">Tip: select text in the artifact to pin your comment to it.</p>
+              )}
+              <Textarea name="body" required maxLength={10000} placeholder="Add a comment (markdown)" aria-label="New comment" className="min-h-20" />
+              <div className="flex justify-end"><Button size="sm" type="submit">Comment</Button></div>
+            </ActionForm>
+          </div>
+        ) : (
+          <p className="border-b px-4 py-3 text-sm text-muted-foreground">You have view-only access to this artifact.</p>
+        )}
+
+        {shown.length ? (
+          <ol className="divide-y">
+            {shown.map((t) => (
+              <ThreadItem key={t.root.id} thread={t} version={version} canComment={canComment} onHighlight={highlight} />
+            ))}
+          </ol>
+        ) : (
+          <p className="px-4 py-8 text-center text-sm text-muted-foreground">
+            {filter === 'open' ? 'No open comments.' : 'No resolved comments.'}
+          </p>
+        )}
+      </div>
+    </aside>
+  );
+}
+
+function ThreadItem({ thread: t, version, canComment, onHighlight }: {
+  thread: Thread; version: number; canComment: boolean; onHighlight: (a: Anchor | null) => void;
+}) {
+  const [replying, setReplying] = useState(false);
+  const actions = useActions();
+  return (
+    <li className={cn('grid gap-3 px-4 py-3', t.root.resolvedAt && 'opacity-80')}>
+      {t.root.anchor && (
+        <button
+          type="button"
+          onClick={() => onHighlight(t.root.anchor)}
+          className="flex items-start gap-2 rounded-md border-l-2 border-amber-400 bg-muted/50 px-2 py-1 text-left text-sm italic hover:bg-muted"
+          title="Show in the artifact"
+        >
+          <span className="line-clamp-2">{t.root.anchor.quote}</span>
+        </button>
+      )}
+      <div className="flex flex-wrap gap-1.5">
+        {t.onVersion !== version && <Badge variant="outline">on v{t.onVersion}</Badge>}
+        {t.anchorFound === false && <Badge variant="outline" className="text-muted-foreground">quote not in this version</Badge>}
+        {t.root.resolvedAt && <Badge variant="secondary">resolved</Badge>}
+      </div>
+      <CommentBody c={t.root} canComment={canComment} />
+      {t.replies.length > 0 && (
+        <ol className="grid gap-3 border-l pl-3">
+          {t.replies.map((r) => <li key={r.id}><CommentBody c={r} canComment={canComment} /></li>)}
+        </ol>
+      )}
+      {canComment && (
+        <div className="flex flex-wrap items-center gap-1">
+          {!replying && <Button variant="ghost" size="xs" onClick={() => setReplying(true)}>Reply</Button>}
+          <ActionForm action={actions.resolve}>
+            <input type="hidden" name="commentId" value={t.root.id} />
+            <input type="hidden" name="resolved" value={t.root.resolvedAt ? '0' : '1'} />
+            <Button variant="ghost" size="xs" type="submit">
+              {t.root.resolvedAt ? <><RotateCcwIcon />Reopen</> : <><CheckIcon />Resolve</>}
+            </Button>
+          </ActionForm>
+        </div>
+      )}
+      {replying && (
+        <ActionForm action={actions.reply} className="grid gap-2" onSuccess={() => setReplying(false)}>
+          <input type="hidden" name="commentId" value={t.root.id} />
+          <Textarea name="body" required maxLength={10000} placeholder="Reply" aria-label="Reply" className="min-h-16" autoFocus />
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="ghost" size="sm" onClick={() => setReplying(false)}>Cancel</Button>
+            <Button size="sm" type="submit">Reply</Button>
+          </div>
+        </ActionForm>
+      )}
+    </li>
+  );
+}
+
+function CommentBody({ c, canComment }: { c: CommentView; canComment: boolean }) {
+  const [editing, setEditing] = useState(false);
+  const actions = useActions();
+  if (c.deleted) return <p className="text-sm italic text-muted-foreground">Comment deleted.</p>;
+  return (
+    <div className="grid gap-1">
+      <div className="flex items-baseline justify-between gap-2">
+        <span className="truncate text-sm font-medium">{c.author.name}</span>
+        <time className="shrink-0 text-xs text-muted-foreground" dateTime={c.createdAt} title={new Date(c.createdAt).toLocaleString()}>
+          {relativeTime(c.createdAt)}{c.editedAt && ' · edited'}
+        </time>
+      </div>
+      {editing ? (
+        <ActionForm action={actions.edit} className="grid gap-2" onSuccess={() => setEditing(false)}>
+          <input type="hidden" name="commentId" value={c.id} />
+          <Textarea name="body" required maxLength={10000} defaultValue={c.bodyText} aria-label="Edit comment" className="min-h-16" autoFocus />
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="ghost" size="sm" onClick={() => setEditing(false)}>Cancel</Button>
+            <Button size="sm" type="submit">Save</Button>
+          </div>
+        </ActionForm>
+      ) : (
+        // bodyHtml comes from renderCommentMarkdown (no raw HTML, no images, unsafe links dropped).
+        <div className="comment-body text-sm [&_a]:underline [&_code]:rounded [&_code]:bg-muted [&_code]:px-1 [&_code]:font-mono [&_code]:text-xs [&_p]:my-1 [&_pre]:overflow-x-auto [&_pre]:rounded-md [&_pre]:bg-muted [&_pre]:p-2 [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5" dangerouslySetInnerHTML={{ __html: c.bodyHtml }} />
+      )}
+      {!editing && canComment && (c.canEdit || c.canDelete) && (
+        <div className="flex gap-1">
+          {c.canEdit && <Button variant="ghost" size="xs" onClick={() => setEditing(true)}>Edit</Button>}
+          {c.canDelete && (
+            <ActionForm action={actions.remove} confirm={{ title: 'Delete this comment?', description: 'This cannot be undone.', action: 'Delete' }}>
+              <input type="hidden" name="commentId" value={c.id} />
+              <Button variant="ghost" size="xs" className="text-destructive" type="submit">Delete</Button>
+            </ActionForm>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function relativeTime(iso: string): string {
+  const s = (Date.now() - Date.parse(iso)) / 1000;
+  if (s < 60) return 'just now';
+  const units: [number, Intl.RelativeTimeFormatUnit][] = [[60, 'minute'], [3600, 'hour'], [86400, 'day'], [604800, 'week']];
+  const rtf = new Intl.RelativeTimeFormat('en', { numeric: 'auto' });
+  for (let i = units.length - 1; i >= 0; i--) {
+    if (s >= units[i][0]) return rtf.format(-Math.floor(s / units[i][0]), units[i][1]);
+  }
+  return 'just now';
+}

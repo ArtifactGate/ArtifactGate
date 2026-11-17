@@ -20,21 +20,34 @@ type ServerAction = (prev: ActionState, fd: FormData) => Promise<ActionState>;
  * (tokens, invite links) and config snippets render inline below the fields so they can be copied.
  * With `confirm`, submitting first opens a confirmation dialog.
  */
-export function ActionForm({ action, children, className, confirm }: {
+export function ActionForm({ action, children, className, confirm, onSuccess }: {
   action: ServerAction;
   children: ReactNode;
   className?: string;
   confirm?: { title: string; description?: string; action: string };
+  /** Called after a submission that returned no error. */
+  onSuccess?: () => void;
 }) {
   const [state, formAction, pending] = useActionState(action, null);
   const [asking, setAsking] = useState(false);
   const formRef = useRef<HTMLFormElement>(null);
   const confirmed = useRef(false);
 
+  const done = useRef(onSuccess);
+  useEffect(() => { done.current = onSuccess; }, [onSuccess]);
+  const submitted = useRef(false);
   useEffect(() => {
     if (state?.error) toast.error(state.error);
     else if (state?.ok) toast.success(state.ok);
   }, [state]);
+  useEffect(() => {
+    // Fires once per completed submission (pending true -> false) without an error.
+    if (pending) { submitted.current = true; return; }
+    if (submitted.current) {
+      submitted.current = false;
+      if (!state?.error) done.current?.();
+    }
+  }, [pending, state]);
 
   return (
     <>
