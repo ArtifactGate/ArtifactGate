@@ -43,3 +43,8 @@ Next.js (App Router) + TypeScript, Tailwind v4 + shadcn/ui (Radix base, neutral 
 - Forms post to server actions. Use `FormSelect` (Radix Select with `name`) for selects; Radix can't carry an empty value, so "none/all" options use the `NONE` sentinel from `src/web/actions.ts`.
 - Row padding uses `px-(--card-spacing)` so content lines up with card titles.
 
+## Comments
+- Domain: `src/domain/comments.ts` (threads one level deep; commenter+ writes; author edits; author/owner deletes; root with replies is blanked, not removed). Bodies render via `src/content/comment-markdown.ts` (no raw HTML, no images, unsafe links dropped) and are the only `dangerouslySetInnerHTML` in the app.
+- Selection bridge: `src/content/annotate.ts` is appended to every HTML response on the content host; the viewer accepts its messages only from its own iframe (`event.source`), validated by `src/web/selection.ts`. Never trust message contents beyond prefilling an anchor.
+- The client panel (`src/web/comments.tsx`) gets server actions as props from the page: client modules can't import the inline `'use server'` functions in `src/web/actions.ts`.
+

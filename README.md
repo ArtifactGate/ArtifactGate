@@ -4,7 +4,7 @@ Self-hosted artifact server for coding agents. Agents (Claude Code, Codex, Curso
 
 Design: [`docs/specs/2026-11-16-artifactgate-design.md`](docs/specs/2026-11-16-artifactgate-design.md).
 
-**Status:** Phase 3 — sign-in, users, entities, invites, sharing, plus the artifact viewer (versions, diff, delete/restore, move). Comments, Google group sync, tags, and deployment packaging come next.
+**Status:** Phase 4. Sign-in, users, entities, invites, sharing, the artifact viewer (versions, diff, delete/restore, move) and review comments. Tags, Google group sync, and deployment packaging come next.
 
 ## Quick start (local, SQLite)
 
@@ -74,6 +74,12 @@ Set `DB_DIALECT=postgres` and `DATABASE_URL=postgres://user:pass@host:5432/db`. 
 ## MCP tools
 
 `list_entities`, `list_projects`, `list_artifacts`, `publish_artifact`, `update_artifact`, `get_artifact`, `read_artifact_file`.
+
+Review loop: `list_comments` (threads with replies, pinned quotes, resolved state), `add_comment`, `reply_comment`, `resolve_comment`. Ask your agent to "read the open comments on that artifact and address them", then publish a new version and resolve the threads.
+
+## Comments
+
+Anyone with commenter access or above can comment on an artifact in the viewer's Comments panel. Select text inside the artifact to pin a comment to it; clicking a pinned quote highlights it again. Threads carry forward to later versions (marked "on v1") and say when the quoted text no longer exists. Comment bodies are markdown (no raw HTML or images).
 
 ## Development
 
