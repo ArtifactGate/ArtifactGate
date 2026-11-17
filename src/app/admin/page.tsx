@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { KeyRoundIcon, SearchIcon } from 'lucide-react';
+import { KeyRoundIcon, ScrollTextIcon, SearchIcon } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -29,8 +29,13 @@ export default async function AdminPage({ searchParams }: PageProps<'/admin'>) {
     <Page>
       <PageHeader
         title="Instance admin"
-        description="Users, entities and sign-in providers for this ArtifactGate."
-        actions={<Button variant="outline" asChild><Link href="/admin/idps"><KeyRoundIcon />Sign-in providers</Link></Button>}
+        description="Users, entities, sign-in providers and the audit log for this ArtifactGate."
+        actions={(
+          <>
+            <Button variant="outline" asChild><Link href="/admin/audit"><ScrollTextIcon />Audit log</Link></Button>
+            <Button variant="outline" asChild><Link href="/admin/idps"><KeyRoundIcon />Sign-in providers</Link></Button>
+          </>
+        )}
       />
 
       <div className="grid items-start gap-6 md:grid-cols-2">

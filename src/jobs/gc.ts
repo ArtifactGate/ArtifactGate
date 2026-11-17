@@ -1,4 +1,5 @@
 import { recordAudit } from '@/domain/audit';
+import { pruneAudit } from '@/domain/audit-log';
 import { SYSTEM, type Ctx } from '@/domain/ctx';
 
 const RESTORE_WINDOW_MS = 30 * 24 * 3600_000;
@@ -6,9 +7,9 @@ const BLOB_GRACE_MS = 3600_000; // blobs are written before their version commit
 
 /**
  * Purges artifacts soft-deleted more than 30 days ago (versions/files/shares cascade), then deletes blobs
- * that no version references and that are older than 1 h.
+ * that no version references and that are older than 1 h, then prunes audit events past AUDIT_RETENTION_DAYS.
  */
-export async function runGc(ctx: Ctx, now = Date.now()): Promise<{ purgedArtifacts: number; deletedBlobs: number }> {
+export async function runGc(ctx: Ctx, now = Date.now()): Promise<{ purgedArtifacts: number; deletedBlobs: number; prunedAuditEvents: number }> {
   const cutoff = new Date(now - RESTORE_WINDOW_MS).toISOString();
   const expired = await ctx.db.selectFrom('artifacts').select(['id', 'entity_id']).where('deleted_at', '<', cutoff).execute();
   for (const a of expired) {
@@ -27,6 +28,8 @@ export async function runGc(ctx: Ctx, now = Date.now()): Promise<{ purgedArtifac
     deletedBlobs++;
   }
   // ponytail: loads every referenced sha into memory; switch to batched existence checks past ~millions of files.
-  await recordAudit(ctx, { actor: SYSTEM, action: 'gc.run', metadata: { purgedArtifacts: expired.length, deletedBlobs } });
-  return { purgedArtifacts: expired.length, deletedBlobs };
+  const prunedAuditEvents = await pruneAudit(ctx, now);
+  if (prunedAuditEvents) await recordAudit(ctx, { actor: SYSTEM, action: 'audit.pruned', metadata: { deleted: prunedAuditEvents, retentionDays: ctx.config.auditRetentionDays } });
+  await recordAudit(ctx, { actor: SYSTEM, action: 'gc.run', metadata: { purgedArtifacts: expired.length, deletedBlobs, prunedAuditEvents } });
+  return { purgedArtifacts: expired.length, deletedBlobs, prunedAuditEvents };
 }

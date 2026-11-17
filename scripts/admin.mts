@@ -39,7 +39,7 @@ export async function run(argv: string[], ctx: Ctx, io: IO = { log: console.log 
         return 0;
       case 'gc': {
         const r = await runGc(ctx);
-        io.log(`gc: purged ${r.purgedArtifacts} artifact(s), deleted ${r.deletedBlobs} file(s)`);
+        io.log(`gc: purged ${r.purgedArtifacts} artifact(s), deleted ${r.deletedBlobs} file(s), pruned ${r.prunedAuditEvents} audit event(s)`);
         return 0;
       }
       case 'create-admin': {

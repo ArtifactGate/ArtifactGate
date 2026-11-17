@@ -145,7 +145,7 @@ describe('gc', () => {
 
     // Blobs are only collected when older than 1 h: run "2 hours later".
     const res = await runGc(ctx, Date.now() + 2 * 3600_000);
-    expect(res).toEqual({ purgedArtifacts: 1, deletedBlobs: 2 }); // only.css + orphan
+    expect(res).toEqual({ purgedArtifacts: 1, deletedBlobs: 2, prunedAuditEvents: 0 }); // only.css + orphan
     expect(await ctx.db.selectFrom('artifacts').select('id').where('id', '=', gone).executeTakeFirst()).toBeUndefined();
     expect(await ctx.blobs.has(orphanSha)).toBe(false);
     expect((await getArtifact(ctx, { userId: 'v' }, { artifactId: keep })).files).toHaveLength(1);

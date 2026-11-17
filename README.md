@@ -87,6 +87,12 @@ Projects and artifacts can carry tags. Tags belong to an entity, and matching ig
 
 Anyone with commenter access or above can comment on an artifact in the viewer's Comments panel. Select text inside the artifact to pin a comment to it; clicking a pinned quote highlights it again. Threads carry forward to later versions (marked "on v1") and say when the quoted text no longer exists. Comment bodies are markdown (no raw HTML or images).
 
+## Audit log
+
+Every change (sign-ins, tokens, sharing, invites, publishing, comments, tags, admin actions) is recorded. Instance admins read it under **Admin → Audit log**; entity admins see their entity's events under **Entity settings → Activity**. Filter by date, person (including their API tokens), action group and entity, and export the filtered view as CSV (max 50 000 rows; the export is itself logged).
+
+Events older than `AUDIT_RETENTION_DAYS` (default 365) are deleted by the daily cleanup (`pnpm admin gc` runs it by hand).
+
 ## Development
 
 In `pnpm dev`, CSS file names aren't content-hashed and Chrome can keep serving an old stylesheet after changes (pages look unstyled). Hard-reload the affected page (Cmd+Shift+R), or preview with `pnpm build && pnpm start`.

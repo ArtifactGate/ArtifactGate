@@ -50,6 +50,11 @@ Next.js (App Router) + TypeScript, Tailwind v4 + shadcn/ui (Radix base, zinc neu
 - `cacheComponents` keeps visited pages alive in a hidden `<Activity>` and reveals them unchanged on Back: client state survives navigation. One-time secrets must be retired on hide (see `ActionForm`'s `retired`), and effects re-run on reveal, so make them idempotent.
 - Row padding uses `px-(--card-spacing)` so content lines up with card titles.
 
+## Audit log
+- Write with `recordAudit` (`src/domain/audit.ts`) in the same transaction as the change. Read via `src/domain/audit-log.ts` only (`listAudit`, `exportAuditCsv`): instance admins see all (`/admin/audit`), entity admins only `entity_id` = theirs (`/e/<slug>/settings/activity`, no IPs). Never through API tokens.
+- New actions: add a label in `LABELS` and make sure the prefix is in an `AUDIT_GROUPS` group. New target types: resolve the name in `enrich` (batched via `inChunks`, never per row).
+- CSV cells go through `csvCell` (formula-injection safe). Exports are themselves audited. `runGc` prunes events older than `AUDIT_RETENTION_DAYS` and records `audit.pruned`.
+
 ## Comments
 - Domain: `src/domain/comments.ts` (threads one level deep; commenter+ writes; author edits; author/owner deletes; root with replies is blanked, not removed). Bodies render via `src/content/comment-markdown.ts` (no raw HTML, no images, unsafe links dropped) and are the only `dangerouslySetInnerHTML` in the app.
 - Selection bridge: `src/content/annotate.ts` is appended to every HTML response on the content host; the viewer accepts its messages only from its own iframe (`event.source`), validated by `src/web/selection.ts`. Never trust message contents beyond prefilling an anchor.

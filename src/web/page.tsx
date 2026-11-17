@@ -150,3 +150,14 @@ export function AuthCard({ title, description, children }: { title: string; desc
     </main>
   );
 }
+
+/** Tabs on the entity settings pages. */
+export function EntitySettingsTabs({ slug, active }: { slug: string; active: 'settings' | 'activity' }) {
+  return (
+    <LinkTabs
+      label="Entity settings"
+      active={active}
+      items={[{ key: 'settings', href: `/e/${slug}/settings`, label: 'Members & settings' }, { key: 'activity', href: `/e/${slug}/settings/activity`, label: 'Activity' }]}
+    />
+  );
+}

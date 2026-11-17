@@ -10,7 +10,7 @@ import { listInvites } from '@/domain/invites';
 import { listTags } from '@/domain/tags';
 import { getCtx } from '@/runtime';
 import { deleteTagForm, inviteMemberForm, mergeTagsForm, removeMemberForm, renameTagForm, revokeInviteForm, setMemberRoleForm, updateEntityForm } from '@/web/actions';
-import { Empty, Field, Page, PageHeader, Row, RowList, Section } from '@/web/page';
+import { Empty, Field, Page, PageHeader, Row, RowList, Section, EntitySettingsTabs } from '@/web/page';
 import { currentActor, fmtDate, orNotFound, requireUser } from '@/web/session';
 import { ActionForm, FormSelect } from '@/web/ui';
 
@@ -32,6 +32,7 @@ export default async function EntitySettingsPage({ params }: PageProps<'/e/[enti
   return (
     <Page>
       <PageHeader crumbs={[{ href: '/', label: 'Home' }, { href: `/e/${e.slug}`, label: e.slug }, { label: 'Settings' }]} title={`${e.name} settings`} />
+      <EntitySettingsTabs slug={e.slug} active="settings" />
 
       <Section title="Members" description="Admins manage members and see every project." flush>
         <Table>

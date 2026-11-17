@@ -116,7 +116,7 @@ describe('versions', () => {
     expect(results.map((v) => v.number).sort((a, b) => a - b)).toEqual(Array.from({ length: 20 }, (_, i) => i + 2));
     const cur = await getArtifact(ctx, { userId: 'm' }, { artifactId: artifact.id });
     expect(cur.version.number).toBe(21);
-  });
+  }, 15_000); // 20 concurrent transactions; slow when the pg suite runs in parallel
 
   it('viewer cannot update (Forbidden)', async () => {
     const { artifact } = await publishArtifact(ctx, { userId: 'm' }, { entityId: 'e1', projectId: 'p1', title: 'P', kind: 'html', files: html('0') });
