@@ -30,6 +30,11 @@ export interface InvitesTable {
   expires_at: string; accepted_at: string | null; accepted_by: string | null; created_at: string;
 }
 
+export interface CommentsTable {
+  id: string; artifact_id: string; version_id: string; parent_id: string | null; author_id: string; body: string;
+  anchor: string | null; resolved_at: string | null; resolved_by: string | null; edited_at: string | null; deleted_at: string | null; created_at: string;
+}
+
 export interface DB {
   users: UsersTable;
   entities: EntitiesTable;
@@ -46,4 +51,5 @@ export interface DB {
   sessions: SessionsTable;
   login_attempts: LoginAttemptsTable;
   invites: InvitesTable;
+  comments: CommentsTable;
 }

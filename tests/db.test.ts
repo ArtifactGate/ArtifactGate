@@ -64,3 +64,20 @@ describe('db', () => {
     await expect(db.insertInto('sessions').values(row('s2')).execute()).rejects.toThrow();
   });
 });
+
+describe('comments schema', () => {
+  it('comments cascade with artifact delete', async () => {
+    await seedArtifact('c1');
+    await db.insertInto('versions').values({ id: 'v-c1', artifact_id: 'art-c1', number: 1, created_by_user: 'u1', created_by_token: null, message: null, created_at: now() }).execute();
+    await db.insertInto('comments').values({
+      id: 'cm1', artifact_id: 'art-c1', version_id: 'v-c1', parent_id: null, author_id: 'u1', body: 'hi', anchor: null,
+      resolved_at: null, resolved_by: null, edited_at: null, deleted_at: null, created_at: now(),
+    }).execute();
+    await db.insertInto('comments').values({
+      id: 'cm2', artifact_id: 'art-c1', version_id: 'v-c1', parent_id: 'cm1', author_id: 'u1', body: 'reply', anchor: null,
+      resolved_at: null, resolved_by: null, edited_at: null, deleted_at: null, created_at: now(),
+    }).execute();
+    await db.deleteFrom('artifacts').where('id', '=', 'art-c1').execute();
+    expect(await db.selectFrom('comments').selectAll().execute()).toEqual([]);
+  });
+});

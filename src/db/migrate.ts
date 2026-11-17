@@ -3,9 +3,10 @@ import type { DB } from './types';
 import { Migrator, type Migration } from 'kysely/migration';
 import * as m0001 from './migrations/0001_core';
 import * as m0002 from './migrations/0002_auth';
+import * as m0003 from './migrations/0003_comments';
 
 // Static list so migrations survive bundling (no filesystem scan).
-const migrations: Record<string, Migration> = { '0001_core': m0001, '0002_auth': m0002 };
+const migrations: Record<string, Migration> = { '0001_core': m0001, '0002_auth': m0002, '0003_comments': m0003 };
 
 /**
  * `schema` (Postgres only): where Kysely's bookkeeping tables live. Needed when the connection uses a non-default
