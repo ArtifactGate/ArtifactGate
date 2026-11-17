@@ -1,3 +1,4 @@
+import Image from 'next/image';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { Geist, Geist_Mono } from 'next/font/google';
@@ -30,7 +31,7 @@ export default async function RootLayout({ children }: LayoutProps<'/'>) {
           <header className="sticky top-0 z-40 border-b bg-background/80 backdrop-blur">
             <div className="mx-auto flex h-14 max-w-5xl items-center gap-4 px-4">
               <Link href="/" className="flex items-center gap-2 font-semibold tracking-tight">
-                <span aria-hidden className="size-5 rounded-md bg-primary" />
+                <Image src="/logo.svg" alt="" width={24} height={24} className="size-6" priority />
                 ArtifactGate
               </Link>
               {user && (

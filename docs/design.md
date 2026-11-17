@@ -17,20 +17,21 @@
 
 ## 2. Color System & Theming
 
-The Gate Shell uses a neutral **Slate** palette so it never clashes with colorful HTML payloads. Both Light and Dark modes are supported.
+The Gate Shell uses a neutral **Zinc** palette with a single **Indigo** accent (the colours of `public/logo.svg`), so it never clashes with colorful HTML payloads. Both Light and Dark modes are supported. The live values are the shadcn tokens in `src/app/globals.css`.
 
 ### 2.1. Gate Shell Tokens
 
 | Token | Light Mode | Dark Mode | Usage |
 | :--- | :--- | :--- | :--- |
-| `--bg-canvas` | `#F1F5F9` (Slate 100) | `#090D16` (Slate 950) | Backdrop behind responsive viewport frames |
-| `--bg-surface` | `#FFFFFF` (White) | `#0F172A` (Slate 900) | Top utility bar, drawers, modals, MD paper |
-| `--bg-subtle` | `#F8FAFC` (Slate 50) | `#1E293B` (Slate 800) | Segmented controls, hover states, code blocks |
-| `--border-hairline`| `#E2E8F0` (Slate 200) | `#334155` (Slate 700) | `1px` dividers between shell and viewport |
-| `--text-primary` | `#0F172A` (Slate 900) | `#F8FAFC` (Slate 50) | Artifact titles, primary headings, active icons |
-| `--text-secondary` | `#475569` (Slate 600) | `#94A3B8` (Slate 400) | Metadata labels, inactive tabs, secondary text |
-| `--text-muted` | `#94A3B8` (Slate 400) | `#64748B` (Slate 500) | Timestamps, byte size, disabled states |
-| `--accent-primary` | `#2563EB` (Blue 600) | `#3B82F6` (Blue 500) | Focus rings, active state indicators, links |
+| `--bg-canvas` | `#FAFAFA` (Zinc 50) | `#09090B` (Zinc 950) | Page background, backdrop behind responsive viewport frames |
+| `--bg-surface` | `#FFFFFF` (White) | `#18181B` (Zinc 900) | Top utility bar, cards, drawers, modals, MD paper |
+| `--bg-subtle` | `#F4F4F5` (Zinc 100) | `#27272A` (Zinc 800) | Segmented controls, hover states, code blocks |
+| `--border-hairline`| `#E4E4E7` (Zinc 200) | `rgba(255,255,255,0.10)` | `1px` dividers between shell and viewport |
+| `--text-primary` | `#09090B` (Zinc 950) | `#FAFAFA` (Zinc 50) | Artifact titles, primary headings, active icons |
+| `--text-secondary` | `#71717A` (Zinc 500) | `#A1A1AA` (Zinc 400) | Metadata labels, inactive tabs, secondary text |
+| `--accent-primary` | `#4F46E5` (Indigo 600) | `#818CF8` (Indigo 400) | Primary buttons, focus rings, active state indicators, links |
+
+Indigo is one shade darker in light mode and one lighter in dark mode so text on it (white in light, near-black in dark) keeps a `4.5:1` contrast. The logo's own indigo is `#6366F1` (Indigo 500).
 
 ### 2.2. Semantic Format Badges
 

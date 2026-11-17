@@ -5,7 +5,7 @@ Self-hosted artifact server shared by coding agents over MCP. Free/open stack on
 Spec: `docs/specs/2026-11-16-artifactgate-design.md`. Roadmap + plans: `~/Project/tasks/ArtifactGate/` (outside repo).
 
 ## Stack
-Next.js (App Router) + TypeScript, Tailwind v4 + shadcn/ui (Radix base, neutral theme, lucide icons), Kysely (Postgres **and** SQLite, chosen by `DB_DIALECT`), local-disk content-addressed blob store, `@modelcontextprotocol/sdk` at `/mcp`, pino, Vitest.
+Next.js (App Router) + TypeScript, Tailwind v4 + shadcn/ui (Radix base, zinc neutrals + indigo accent per docs/design.md, lucide icons), Kysely (Postgres **and** SQLite, chosen by `DB_DIALECT`), local-disk content-addressed blob store, `@modelcontextprotocol/sdk` at `/mcp`, pino, Vitest.
 
 ## Commands
 - `pnpm dev` — app on :3000
