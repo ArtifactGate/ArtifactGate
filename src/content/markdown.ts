@@ -19,6 +19,9 @@ table{border-collapse:collapse;display:block;overflow:auto}th,td{border:1px soli
 blockquote{margin:0;padding:0 1em;color:var(--muted);border-left:4px solid var(--line)}img{max-width:100%}hr{border:0;border-top:1px solid var(--line)}
 `;
 
+/** Markdown → HTML fragment (same settings as artifact pages). */
+export const renderMarkdownBody = (source: string): string => md.render(source);
+
 /** Full HTML document for a Markdown artifact file. Served only from the isolated content host. */
 export function renderMarkdownPage(source: string, title: string): string {
   return `<!doctype html>

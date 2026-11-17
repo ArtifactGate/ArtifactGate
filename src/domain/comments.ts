@@ -1,6 +1,8 @@
 import crypto from 'node:crypto';
 import type { CommentsTable } from '@/db/types';
 import { renderCommentMarkdown } from '@/content/comment-markdown';
+import { renderMarkdownBody } from '@/content/markdown';
+import { collapseWs, visibleText } from '@/content/visible-text';
 import { effectiveRole, requireRole } from './access';
 import { getArtifact } from './artifacts';
 import { recordAudit } from './audit';
@@ -168,7 +170,9 @@ export async function listThreads(ctx: Ctx, actor: Actor, input: { artifactId: s
     if (!fileText.has(path)) {
       const f = files.find((x) => x.path === path);
       const bytes = f ? await ctx.blobs.get(f.sha256) : null;
-      fileText.set(path, bytes ? new TextDecoder().decode(bytes) : null);
+      // Compare against what the reader saw (rendered text), not the raw source: quotes come from the page.
+      const raw = bytes ? new TextDecoder().decode(bytes) : null;
+      fileText.set(path, raw === null ? null : visibleText(path.toLowerCase().endsWith('.md') ? renderMarkdownBody(raw) : raw));
     }
     return fileText.get(path)!;
   };
@@ -179,7 +183,7 @@ export async function listThreads(ctx: Ctx, actor: Actor, input: { artifactId: s
     const root = view(r);
     const replies = rows.filter((x) => x.parent_id === r.id).map(view);
     const text = root.anchor ? await textOf(root.anchor.file) : null;
-    threads.push({ root, replies, onVersion: Number(r.number), anchorFound: root.anchor ? !!text?.includes(root.anchor.quote) : null });
+    threads.push({ root, replies, onVersion: Number(r.number), anchorFound: root.anchor ? !!text?.includes(collapseWs(root.anchor.quote)) : null });
   }
   return threads.sort((x, y) => Number(!!x.root.resolvedAt) - Number(!!y.root.resolvedAt));
 }

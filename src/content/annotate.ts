@@ -13,9 +13,9 @@ var O=${embed(opts.appOrigin)},F=${embed(opts.file)},MAX=500,CTX=64;
 function send(q,p,s){try{parent.postMessage({type:'ag:selection',file:F,quote:q||'',prefix:p||'',suffix:s||''},O)}catch(e){}}
 function report(){
   var sel=window.getSelection();
-  if(!sel||sel.isCollapsed||!sel.rangeCount){send('');return}
+  if(!sel||sel.isCollapsed||!sel.rangeCount)return; // a plain click keeps the pending pin; the viewer's x clears it
   var q=sel.toString().replace(/\\s+/g,' ').trim();
-  if(!q){send('');return}
+  if(!q)return;
   var r=sel.getRangeAt(0),a=r.startContainer,b=r.endContainer;
   var p=a.nodeType===3?a.textContent.slice(Math.max(0,r.startOffset-CTX),r.startOffset):'';
   var s=b.nodeType===3?b.textContent.slice(r.endOffset,r.endOffset+CTX):'';
@@ -27,24 +27,35 @@ var style=document.createElement('style');
 style.textContent='::highlight(ag-comment){background:rgba(250,204,21,.45)}';
 (document.head||document.documentElement).appendChild(style);
 function findRange(q){
-  var w=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT),n;
-  while((n=w.nextNode())){var i=n.textContent.indexOf(q);if(i>=0){var r=document.createRange();r.setStart(n,i);r.setEnd(n,i+q.length);return r}}
-  return null;
+  // Visible text across text nodes with whitespace collapsed (same normalization as the quote), mapped back to nodes.
+  var w=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT,{acceptNode:function(n){var p=n.parentNode&&n.parentNode.nodeName;return p==='SCRIPT'||p==='STYLE'?2:1}}),n,text='',map=[],space=true;
+  while((n=w.nextNode())){var t=n.textContent;for(var i=0;i<t.length;i++){var ws=/\\s/.test(t[i]);if(ws&&space)continue;text+=ws?' ':t[i];map.push([n,i]);space=ws}}
+  var at=text.indexOf(q.replace(/\\s+/g,' ').trim());
+  if(at<0)return null;
+  var a=map[at],b=map[at+q.replace(/\\s+/g,' ').trim().length-1],r=document.createRange();
+  r.setStart(a[0],a[1]);r.setEnd(b[0],b[1]+1);return r;
 }
 window.addEventListener('message',function(e){
   if(e.source!==parent||!e.data||e.data.type!=='ag:highlight'||typeof e.data.quote!=='string')return;
+  if(typeof e.data.file==='string'&&e.data.file!==F)return; // quote belongs to another file of this artifact
   var q=e.data.quote.slice(0,MAX),r=findRange(q);
   if(r){
     if(window.CSS&&CSS.highlights&&window.Highlight){CSS.highlights.set('ag-comment',new Highlight(r))}
     var el=r.startContainer.parentElement;if(el)el.scrollIntoView({block:'center',behavior:'smooth'});
-  }else if(window.find){window.getSelection().removeAllRanges();window.find(q)}
+  }
 });
 })();`;
 }
 
-/** Adds the annotator before the last </body> (or at the end). Only call for text/html responses. */
-export function injectAnnotator(html: string, opts: { appOrigin: string; file: string }): string {
-  const tag = `<script>${annotatorScript(opts)}</script>`;
-  const i = html.toLowerCase().lastIndexOf('</body>');
-  return i === -1 ? html + tag : html.slice(0, i) + tag + html.slice(i);
+/**
+ * Appends the annotator to the very end of an HTML document's bytes. Never searches for </body>: that text can
+ * appear inside an artifact's own scripts. Browsers parse trailing content into the body. Bytes are not
+ * re-encoded, so the artifact's own charset is preserved.
+ */
+export function injectAnnotator(html: Uint8Array, opts: { appOrigin: string; file: string }): Uint8Array {
+  const tag = new TextEncoder().encode(`<script>${annotatorScript(opts)}</script>`);
+  const out = new Uint8Array(html.length + tag.length);
+  out.set(html, 0);
+  out.set(tag, html.length);
+  return out;
 }

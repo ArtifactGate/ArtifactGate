@@ -40,11 +40,8 @@ export async function serveContentFile(ctx: Ctx, input: { versionId: string; tok
   const isMarkdown = path.toLowerCase().endsWith('.md');
   const isHtml = isMarkdown || file.content_type.startsWith('text/html');
   // HTML pages get the comment selection bridge (see src/content/annotate.ts); everything else is served as stored.
-  const body = isHtml
-    ? injectAnnotator(isMarkdown ? renderMarkdownPage(new TextDecoder().decode(bytes), v.title) : new TextDecoder().decode(bytes), {
-      appOrigin: new URL(ctx.config.appUrl).origin, file: path,
-    })
-    : bytes;
+  const html = isMarkdown ? new TextEncoder().encode(renderMarkdownPage(new TextDecoder().decode(bytes), v.title)) : bytes;
+  const body = isHtml ? injectAnnotator(html, { appOrigin: new URL(ctx.config.appUrl).origin, file: path }) : bytes;
   return new Response(body as BodyInit, {
     status: 200,
     headers: {

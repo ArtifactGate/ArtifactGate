@@ -128,4 +128,22 @@ describe('threads', () => {
     const actions = (await ctx.db.selectFrom('audit_events').select('action').where('target_id', '=', c.id).execute()).map((r) => r.action).sort();
     expect(actions).toEqual(['comment.created', 'comment.deleted', 'comment.edited', 'comment.reopened', 'comment.resolved']);
   });
+
+  it('anchorFound matches rendered text, not raw source (inline markup, entities, wrapping, markdown)', async () => {
+    const html = (b: string): FileInput[] => [{ path: 'index.html', content: b, encoding: 'utf8' }];
+    const { artifact } = await publishArtifact(ctx, A('own'), { entityId: 'e1', projectId: 'p1', title: 'Markup', kind: 'html', files: html(
+      '<p>The <strong>key</strong> point</p>\n<p>Fish &amp; chips</p>\n<p>a long\n   wrapped line</p><script>var hidden = "secret phrase"</script>',
+    ) });
+    for (const quote of ['The key point', 'Fish & chips', 'a long wrapped line']) {
+      await addComment(ctx, A('com'), { artifactId: artifact.id, body: quote, anchor: { file: 'index.html', quote } });
+    }
+    await addComment(ctx, A('com'), { artifactId: artifact.id, body: 'script text', anchor: { file: 'index.html', quote: 'secret phrase' } });
+    const found = Object.fromEntries((await listThreads(ctx, A('com'), { artifactId: artifact.id })).map((t) => [t.root.bodyText, t.anchorFound]));
+    expect(found).toEqual({ 'The key point': true, 'Fish & chips': true, 'a long wrapped line': true, 'script text': false });
+
+    const { artifact: md } = await publishArtifact(ctx, A('own'), { entityId: 'e1', projectId: 'p1', title: 'Md', kind: 'markdown', files: [{ path: 'index.md', content: 'Ship **diff** first\n', encoding: 'utf8' }] });
+    await addComment(ctx, A('com'), { artifactId: md.id, body: 'md', anchor: { file: 'index.md', quote: 'Ship diff first' } });
+    expect((await listThreads(ctx, A('com'), { artifactId: md.id }))[0].anchorFound).toBe(true);
+  });
 });
+

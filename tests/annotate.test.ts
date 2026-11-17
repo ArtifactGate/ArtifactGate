@@ -5,16 +5,16 @@ import { parseSelectionMessage } from '@/web/selection';
 const opts = { appOrigin: 'http://localhost:3000', file: 'docs/index.html' };
 
 describe('injectAnnotator', () => {
-  it('inserts the script before </body>', () => {
-    const out = injectAnnotator('<html><body><p>x</p></body></html>', opts);
-    expect(out).toMatch(/<p>x<\/p><script>[\s\S]+<\/script><\/body><\/html>$/);
+  it('always appends at the very end (never inside the document, e.g. a "</body>" in a script string)', () => {
+    const doc = '<html><body><script>f.srcdoc = "<html><body></body></html>"; done()</script>';
+    const out = new TextDecoder().decode(injectAnnotator(new TextEncoder().encode(doc), opts));
+    expect(out.startsWith(doc)).toBe(true);
+    expect(out.slice(doc.length)).toMatch(/^<script>[\s\S]+<\/script>$/);
   });
-  it('appends when there is no </body>', () => {
-    expect(injectAnnotator('<p>x</p>', opts)).toMatch(/^<p>x<\/p><script>[\s\S]+<\/script>$/);
-  });
-  it('uses the last </body> (case-insensitive)', () => {
-    const out = injectAnnotator('<BODY><pre>&lt;/body&gt;</pre></BODY>', opts);
-    expect(out.indexOf('<script>')).toBeGreaterThan(out.indexOf('</pre>'));
+  it('keeps the original bytes untouched (no decode/re-encode)', () => {
+    const latin1 = new Uint8Array([0x3c, 0x70, 0x3e, 0xe9, 0x3c, 0x2f, 0x70, 0x3e]); // <p>é</p> in Latin-1
+    const out = injectAnnotator(latin1, opts);
+    expect(Array.from(out.slice(0, latin1.length))).toEqual(Array.from(latin1));
   });
   it('embeds app origin and file as JSON, safely escaped', () => {
     const s = annotatorScript({ appOrigin: 'http://localhost:3000', file: 'a</script><b>.html' });

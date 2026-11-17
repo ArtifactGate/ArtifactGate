@@ -92,7 +92,7 @@ function CommentsPanel({ artifactId, version, threads, canComment }: PanelProps)
   }, []);
 
   const highlight = useCallback((a: Anchor | null) => {
-    if (a) frameWindow()?.postMessage({ type: 'ag:highlight', quote: a.quote }, '*'); // opaque-origin frame: '*' is the only target
+    if (a) frameWindow()?.postMessage({ type: 'ag:highlight', quote: a.quote, file: a.file }, '*'); // opaque-origin frame: '*' is the only target
   }, []);
 
   const shown = threads.filter((t) => (filter === 'open' ? !t.root.resolvedAt : !!t.root.resolvedAt));
