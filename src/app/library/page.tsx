@@ -1,9 +1,9 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { Badge } from '@/components/ui/badge';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { listLibrary, type LibraryArtifact, type LibraryProject } from '@/domain/library';
 import { tagsFor } from '@/domain/tags';
+import { KindIcon } from '@/web/kind-icon';
 import { TagList } from '@/web/tags';
 import { getCtx } from '@/runtime';
 import { Empty, LinkTabs, Page, PageHeader, Section, roleBadge } from '@/web/page';
@@ -68,7 +68,7 @@ function ProjectTable({ rows, tags }: { rows: LibraryProject[]; tags: Map<string
         {rows.map((p) => (
           <TableRow key={p.id}>
             <TableCell className="pl-(--card-spacing)">
-              <div className="grid gap-1"><Link className="font-medium hover:underline" href={`/p/${p.id}`}>{p.name}</Link><TagList tags={tags.get(`project:${p.id}`) ?? []} /></div>
+              <div className="grid gap-1"><span className="flex items-center gap-2"><KindIcon kind="project" /><Link className="font-medium hover:underline" href={`/p/${p.id}`}>{p.name}</Link></span><TagList tags={tags.get(`project:${p.id}`) ?? []} /></div>
             </TableCell>
             <TableCell><Link className="text-muted-foreground hover:text-foreground" href={`/e/${p.entitySlug}`}>{p.entityName}</Link></TableCell>
             <TableCell>{roleBadge(p.role)}</TableCell>
@@ -86,7 +86,6 @@ function ArtifactTable({ rows, tags, showProject }: { rows: LibraryArtifact[]; t
       <TableHeader>
         <TableRow>
           <TableHead className="pl-(--card-spacing)">Title</TableHead>
-          <TableHead>Kind</TableHead>
           <TableHead>Entity</TableHead>
           {showProject && <TableHead>Project</TableHead>}
           <TableHead>Your role</TableHead>
@@ -97,9 +96,8 @@ function ArtifactTable({ rows, tags, showProject }: { rows: LibraryArtifact[]; t
         {rows.map((a) => (
           <TableRow key={a.id}>
             <TableCell className="pl-(--card-spacing)">
-              <div className="grid gap-1"><Link className="font-medium hover:underline" href={`/a/${a.id}`}>{a.title}</Link><TagList tags={tags.get(`artifact:${a.id}`) ?? []} /></div>
+              <div className="grid gap-1"><span className="flex items-center gap-2"><KindIcon kind={a.kind} /><Link className="font-medium hover:underline" href={`/a/${a.id}`}>{a.title}</Link></span><TagList tags={tags.get(`artifact:${a.id}`) ?? []} /></div>
             </TableCell>
-            <TableCell><Badge variant="outline">{a.kind}</Badge></TableCell>
             <TableCell><Link className="text-muted-foreground hover:text-foreground" href={`/e/${a.entitySlug}`}>{a.entityName}</Link></TableCell>
             {showProject && (
               <TableCell>

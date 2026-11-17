@@ -1,6 +1,5 @@
 import Link from 'next/link';
-import { FileTextIcon, FolderIcon, PlusIcon, SearchIcon, SettingsIcon, XIcon } from 'lucide-react';
-import { Badge } from '@/components/ui/badge';
+import { PlusIcon, SearchIcon, SettingsIcon, XIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { listDeletedArtifacts } from '@/domain/artifacts';
@@ -12,6 +11,7 @@ import { cn } from '@/lib/utils';
 import { createProjectForm, restoreArtifactForm } from '@/web/actions';
 import { Empty, Page, PageHeader, Row, RowList, Section } from '@/web/page';
 import { currentActor, fmtDate, orNotFound, requireUser } from '@/web/session';
+import { KindIcon } from '@/web/kind-icon';
 import { TagList } from '@/web/tags';
 import { ActionForm } from '@/web/ui';
 
@@ -144,13 +144,10 @@ export default async function EntityPage({ params, searchParams }: PageProps<'/e
             {items.map((i) => (
               <Row key={`${i.type}:${i.id}`}>
                 <div className="flex min-w-0 items-start gap-3">
-                  {i.type === 'project'
-                    ? <FolderIcon className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-label="Project" />
-                    : <FileTextIcon className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-label="Artifact" />}
+                  <KindIcon kind={i.type === 'project' ? 'project' : i.kind ?? 'html'} className="mt-0.5" />
                   <div className="grid min-w-0 gap-1">
                     <Link className="truncate font-medium hover:underline" href={i.type === 'project' ? `/p/${i.id}` : `/a/${i.id}`}>{i.title}</Link>
                     <span className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
-                      {i.kind && <Badge variant="outline">{i.kind}</Badge>}
                       {i.projectName && <span>in {i.projectName}</span>}
                       <span>updated {fmtDate(i.updatedAt)}</span>
                       <TagList tags={i.tags} />
@@ -173,9 +170,12 @@ export default async function EntityPage({ params, searchParams }: PageProps<'/e
           <RowList>
             {trash.map((a) => (
               <Row key={a.id}>
-                <div className="grid min-w-0">
-                  <span className="truncate font-medium">{a.title}</span>
-                  <span className="text-sm text-muted-foreground">{a.kind} · deleted {fmtDate(a.deleted_at)}</span>
+                <div className="flex min-w-0 items-start gap-3">
+                  <KindIcon kind={a.kind} className="mt-0.5" />
+                  <div className="grid min-w-0">
+                    <span className="truncate font-medium">{a.title}</span>
+                    <span className="text-sm text-muted-foreground">deleted {fmtDate(a.deleted_at)}</span>
+                  </div>
                 </div>
                 <ActionForm action={restoreArtifactForm}>
                   <input type="hidden" name="artifactId" value={a.id} />

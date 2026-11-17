@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { Badge } from '@/components/ui/badge';
+import { KindIcon } from '@/web/kind-icon';
 import { listArtifacts } from '@/domain/artifacts';
 import { listEntities } from '@/domain/entities';
 import { listProjects } from '@/domain/projects';
@@ -19,7 +19,7 @@ export default async function Home() {
     artifacts: (await listArtifacts(ctx, actor, { entityId: e.id })).filter((a) => !a.project_id),
   })));
   const sharedRows = shared.flatMap(({ entity, projects, artifacts }) => [
-    ...projects.map((p) => ({ key: p.id, href: `/p/${p.id}`, title: p.name, meta: `Project in ${entity.name}`, badge: 'project' })),
+    ...projects.map((p) => ({ key: p.id, href: `/p/${p.id}`, title: p.name, meta: `Project in ${entity.name}`, badge: 'project' as const })),
     ...artifacts.map((a) => ({ key: a.id, href: `/a/${a.id}`, title: a.title, meta: `${entity.name} · updated ${fmtDate(a.updated_at)}`, badge: a.kind })),
   ]);
 
@@ -53,11 +53,13 @@ export default async function Home() {
           <RowList>
             {sharedRows.map((r) => (
               <Row key={r.key}>
-                <div className="grid min-w-0">
-                  <Link className="truncate font-medium hover:underline" href={r.href}>{r.title}</Link>
-                  <span className="text-sm text-muted-foreground">{r.meta}</span>
+                <div className="flex min-w-0 items-start gap-3">
+                  <KindIcon kind={r.badge} className="mt-0.5" />
+                  <div className="grid min-w-0">
+                    <Link className="truncate font-medium hover:underline" href={r.href}>{r.title}</Link>
+                    <span className="text-sm text-muted-foreground">{r.meta}</span>
+                  </div>
                 </div>
-                <Badge variant="outline">{r.badge}</Badge>
               </Row>
             ))}
           </RowList>

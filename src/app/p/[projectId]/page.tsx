@@ -1,6 +1,5 @@
 import Link from 'next/link';
 import { UsersIcon } from 'lucide-react';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { roleAtLeast } from '@/domain/access';
@@ -8,6 +7,7 @@ import { countVersions, listArtifacts } from '@/domain/artifacts';
 import { getProject } from '@/domain/projects';
 import { tagEditorData, tagsFor } from '@/domain/tags';
 import { setTagsForm } from '@/web/actions';
+import { KindIcon } from '@/web/kind-icon';
 import { TagEditor, TagList } from '@/web/tags';
 import { getCtx } from '@/runtime';
 import { Empty, Page, PageHeader, Section, roleBadge } from '@/web/page';
@@ -46,7 +46,6 @@ export default async function ProjectPage({ params }: PageProps<'/p/[projectId]'
             <TableHeader>
               <TableRow>
                 <TableHead className="pl-(--card-spacing)">Title</TableHead>
-                <TableHead>Kind</TableHead>
                 <TableHead>Updated</TableHead>
                 <TableHead className="pr-(--card-spacing) text-right">Versions</TableHead>
               </TableRow>
@@ -56,11 +55,10 @@ export default async function ProjectPage({ params }: PageProps<'/p/[projectId]'
                 <TableRow key={a.id}>
                   <TableCell className="pl-(--card-spacing)">
                     <div className="grid gap-1">
-                      <Link className="font-medium hover:underline" href={`/a/${a.id}`}>{a.title}</Link>
+                      <span className="flex items-center gap-2"><KindIcon kind={a.kind} /><Link className="font-medium hover:underline" href={`/a/${a.id}`}>{a.title}</Link></span>
                       <TagList tags={tags.get(`artifact:${a.id}`) ?? []} />
                     </div>
                   </TableCell>
-                  <TableCell><Badge variant="outline">{a.kind}</Badge></TableCell>
                   <TableCell className="text-muted-foreground">{fmtDate(a.updated_at)}</TableCell>
                   <TableCell className="pr-(--card-spacing) text-right tabular-nums text-muted-foreground">{versions.get(a.id) ?? 0}</TableCell>
                 </TableRow>
