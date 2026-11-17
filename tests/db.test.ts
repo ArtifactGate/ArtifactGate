@@ -81,3 +81,15 @@ describe('comments schema', () => {
     expect(await db.selectFrom('comments').selectAll().execute()).toEqual([]);
   });
 });
+
+describe('tags schema', () => {
+  it('unique name_key per entity; links cascade', async () => {
+    await seedArtifact('t1');
+    const tag = (id: string, entity: string, key: string) => db.insertInto('tags').values({ id, entity_id: entity, name: key, name_key: key, created_by: 'u1', created_at: now() }).execute();
+    await tag('tg1', 'e1', 'design');
+    await expect(tag('tg2', 'e1', 'design')).rejects.toThrow();
+    await db.insertInto('artifact_tags').values({ artifact_id: 'art-t1', tag_id: 'tg1' }).execute();
+    await db.deleteFrom('tags').where('id', '=', 'tg1').execute();
+    expect(await db.selectFrom('artifact_tags').selectAll().execute()).toEqual([]);
+  });
+});

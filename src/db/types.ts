@@ -35,6 +35,10 @@ export interface CommentsTable {
   anchor: string | null; resolved_at: string | null; resolved_by: string | null; edited_at: string | null; deleted_at: string | null; created_at: string;
 }
 
+export interface TagsTable { id: string; entity_id: string; name: string; name_key: string; created_by: string | null; created_at: string }
+export interface ProjectTagsTable { project_id: string; tag_id: string }
+export interface ArtifactTagsTable { artifact_id: string; tag_id: string }
+
 export interface DB {
   users: UsersTable;
   entities: EntitiesTable;
@@ -52,4 +56,7 @@ export interface DB {
   login_attempts: LoginAttemptsTable;
   invites: InvitesTable;
   comments: CommentsTable;
+  tags: TagsTable;
+  project_tags: ProjectTagsTable;
+  artifact_tags: ArtifactTagsTable;
 }
