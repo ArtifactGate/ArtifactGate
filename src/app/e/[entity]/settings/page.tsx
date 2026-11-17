@@ -7,9 +7,10 @@ import { Label } from '@/components/ui/label';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { listEntityMembers, resolveEntity } from '@/domain/entities';
 import { listInvites } from '@/domain/invites';
+import { listTags } from '@/domain/tags';
 import { getCtx } from '@/runtime';
-import { inviteMemberForm, removeMemberForm, revokeInviteForm, setMemberRoleForm, updateEntityForm } from '@/web/actions';
-import { Field, Page, PageHeader, Row, RowList, Section } from '@/web/page';
+import { deleteTagForm, inviteMemberForm, mergeTagsForm, removeMemberForm, renameTagForm, revokeInviteForm, setMemberRoleForm, updateEntityForm } from '@/web/actions';
+import { Empty, Field, Page, PageHeader, Row, RowList, Section } from '@/web/page';
 import { currentActor, fmtDate, orNotFound, requireUser } from '@/web/session';
 import { ActionForm, FormSelect } from '@/web/ui';
 
@@ -26,6 +27,7 @@ export default async function EntitySettingsPage({ params }: PageProps<'/e/[enti
   if (e.role !== 'admin') notFound();
   const members = await listEntityMembers(ctx, actor, e.id);
   const invites = (await listInvites(ctx, actor, { scope: 'entity', id: e.id })).filter((i) => !i.accepted_at);
+  const tags = await listTags(ctx, actor, e.id, { includeUnused: true });
 
   return (
     <Page>
@@ -111,6 +113,36 @@ export default async function EntitySettingsPage({ params }: PageProps<'/e/[enti
           </ActionForm>
         </Section>
       </div>
+
+      <Section title="Tags" description="Rename, merge or delete this entity's tags. Members create tags by typing them on a project or artifact." flush>
+        {tags.length ? (
+          <RowList>
+            {tags.map((t) => (
+              <Row key={t.id}>
+                <ActionForm action={renameTagForm} className="flex min-w-0 items-center gap-2">
+                  <input type="hidden" name="tagId" value={t.id} />
+                  <Input name="name" defaultValue={t.name} required maxLength={40} aria-label={`Rename ${t.name}`} className="h-8 w-44" />
+                  <Button variant="outline" size="sm" type="submit">Rename</Button>
+                  <span className="whitespace-nowrap text-sm text-muted-foreground">{t.projectCount} project{t.projectCount === 1 ? '' : 's'} · {t.artifactCount} artifact{t.artifactCount === 1 ? '' : 's'}</span>
+                </ActionForm>
+                <div className="flex items-center gap-2">
+                  {tags.length > 1 && (
+                    <ActionForm action={mergeTagsForm} className="flex items-center gap-2">
+                      <input type="hidden" name="fromId" value={t.id} />
+                      <FormSelect name="intoId" defaultValue={tags.find((x) => x.id !== t.id)!.id} options={tags.filter((x) => x.id !== t.id).map((x) => ({ value: x.id, label: x.name }))} className="h-8 w-36" ariaLabel={`Merge ${t.name} into`} />
+                      <Button variant="outline" size="sm" type="submit">Merge into</Button>
+                    </ActionForm>
+                  )}
+                  <ActionForm action={deleteTagForm} confirm={{ title: `Delete the tag “${t.name}”?`, description: 'It is removed from every project and artifact. Nothing else is deleted.', action: 'Delete tag' }}>
+                    <input type="hidden" name="tagId" value={t.id} />
+                    <Button variant="ghost" size="sm" className="text-destructive" type="submit">Delete</Button>
+                  </ActionForm>
+                </div>
+              </Row>
+            ))}
+          </RowList>
+        ) : <Empty>No tags yet.</Empty>}
+      </Section>
     </Page>
   );
 }

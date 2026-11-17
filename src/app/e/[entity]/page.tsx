@@ -1,26 +1,73 @@
 import Link from 'next/link';
-import { PlusIcon, SettingsIcon } from 'lucide-react';
+import { FileTextIcon, FolderIcon, PlusIcon, SearchIcon, SettingsIcon, XIcon } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { listArtifacts, listDeletedArtifacts } from '@/domain/artifacts';
+import { listDeletedArtifacts } from '@/domain/artifacts';
+import { browseEntity } from '@/domain/browse';
 import { resolveEntity } from '@/domain/entities';
-import { listProjects } from '@/domain/projects';
+import { listTags } from '@/domain/tags';
 import { getCtx } from '@/runtime';
+import { cn } from '@/lib/utils';
 import { createProjectForm, restoreArtifactForm } from '@/web/actions';
 import { Empty, Page, PageHeader, Row, RowList, Section } from '@/web/page';
 import { currentActor, fmtDate, orNotFound, requireUser } from '@/web/session';
+import { TagList } from '@/web/tags';
 import { ActionForm } from '@/web/ui';
 
-export default async function EntityPage({ params }: PageProps<'/e/[entity]'>) {
+type View = { q: string; tags: string[]; match: 'all' | 'any'; deep: boolean; sort: 'updated' | 'name' };
+
+const list = (v: unknown) => (Array.isArray(v) ? v : typeof v === 'string' ? [v] : []).filter((x): x is string => typeof x === 'string' && !!x.trim());
+
+/** Builds the URL for this page with some filter fields changed (filters live in the URL so views are shareable). */
+function href(slug: string, v: View, patch: Partial<View>): string {
+  const n = { ...v, ...patch };
+  const p = new URLSearchParams();
+  if (n.q) p.set('q', n.q);
+  for (const t of n.tags) p.append('tag', t);
+  if (n.tags.length && n.match === 'any') p.set('match', 'any');
+  if (n.tags.length && n.deep) p.set('deep', '1');
+  if (n.sort === 'name') p.set('sort', 'name');
+  const qs = p.toString();
+  return `/e/${slug}${qs ? `?${qs}` : ''}`;
+}
+
+function Chip({ href: to, active, children }: { href: string; active: boolean; children: React.ReactNode }) {
+  return (
+    <Link
+      href={to}
+      aria-pressed={active}
+      className={cn(
+        'inline-flex h-7 items-center gap-1 rounded-full border px-2.5 text-xs transition-colors',
+        active ? 'border-foreground bg-foreground text-background' : 'text-muted-foreground hover:bg-muted hover:text-foreground',
+      )}
+    >
+      {children}
+    </Link>
+  );
+}
+
+export default async function EntityPage({ params, searchParams }: PageProps<'/e/[entity]'>) {
   const { entity: slug } = await params;
+  const sp = await searchParams;
   const user = await requireUser(`/e/${slug}`);
   const ctx = await getCtx();
   const actor = currentActor(user);
   const e = await orNotFound(resolveEntity(ctx, actor, slug));
-  const projects = await listProjects(ctx, actor, e.id);
-  const loose = (await listArtifacts(ctx, actor, { entityId: e.id })).filter((a) => !a.project_id);
-  const trash = await listDeletedArtifacts(ctx, actor, { entityId: e.id });
+  const view: View = {
+    q: typeof sp.q === 'string' ? sp.q.slice(0, 200) : '',
+    tags: list(sp.tag),
+    match: sp.match === 'any' ? 'any' : 'all',
+    deep: sp.deep === '1',
+    sort: sp.sort === 'name' ? 'name' : 'updated',
+  };
+  const filtered = !!(view.q || view.tags.length);
+  const [items, tags, trash] = await Promise.all([
+    browseEntity(ctx, actor, { entityId: e.id, ...view }),
+    listTags(ctx, actor, e.id),
+    listDeletedArtifacts(ctx, actor, { entityId: e.id }),
+  ]);
+  const isOn = (t: string) => view.tags.some((x) => x.toLowerCase() === t.toLowerCase());
 
   return (
     <Page>
@@ -32,50 +79,88 @@ export default async function EntityPage({ params }: PageProps<'/e/[entity]'>) {
         )}
       />
 
-      <div className="grid items-start gap-6 md:grid-cols-2">
-        <Section title="Projects" flush>
-          {projects.length ? (
-            <RowList>
-              {projects.map((p) => (
-                <Row key={p.id}>
-                  <div className="grid min-w-0">
-                    <Link className="truncate font-medium hover:underline" href={`/p/${p.id}`}>{p.name}</Link>
-                    <span className="text-sm text-muted-foreground">{p.slug} · created {fmtDate(p.created_at)}</span>
-                  </div>
-                  <Button variant="outline" size="sm" asChild><Link href={`/share/project/${p.id}`}>Share</Link></Button>
-                </Row>
+      <Section
+        title="Projects and artifacts"
+        description="Artifacts inside projects are reached through their project."
+        flush
+        action={e.role !== 'guest' && (
+          <ActionForm action={createProjectForm} className="flex gap-2">
+            <input type="hidden" name="entityId" value={e.id} />
+            <Input name="name" required placeholder="New project name" aria-label="New project name" className="h-8 w-44 sm:w-56" />
+            <Button size="sm" type="submit"><PlusIcon />Create</Button>
+          </ActionForm>
+        )}
+      >
+        <div className="grid gap-3 border-b px-(--card-spacing) py-3">
+          <form method="get" action={`/e/${e.slug}`} role="search" className="flex gap-2">
+            {view.tags.map((t) => <input key={t} type="hidden" name="tag" value={t} />)}
+            {view.tags.length > 0 && view.match === 'any' && <input type="hidden" name="match" value="any" />}
+            {view.tags.length > 0 && view.deep && <input type="hidden" name="deep" value="1" />}
+            {view.sort === 'name' && <input type="hidden" name="sort" value="name" />}
+            <Input type="search" name="q" defaultValue={view.q} placeholder="Search by title" aria-label="Search by title" className="h-8" />
+            <Button variant="outline" size="icon-sm" type="submit" aria-label="Search"><SearchIcon /></Button>
+          </form>
+          {tags.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5" aria-label="Filter by tag">
+              {tags.map((t) => (
+                <Chip key={t.id} active={isOn(t.name)} href={href(e.slug, view, { tags: isOn(t.name) ? view.tags.filter((x) => x.toLowerCase() !== t.name.toLowerCase()) : [...view.tags, t.name] })}>
+                  {t.name}<span className="tabular-nums opacity-70">{t.projectCount + t.artifactCount}</span>
+                </Chip>
               ))}
-            </RowList>
-          ) : <Empty>No projects you can see yet.</Empty>}
-          {e.role !== 'guest' && (
-            <div className="border-t px-(--card-spacing) py-4">
-              <ActionForm action={createProjectForm} className="flex gap-2">
-                <input type="hidden" name="entityId" value={e.id} />
-                <Input name="name" required placeholder="New project name" aria-label="New project name" />
-                <Button type="submit"><PlusIcon />Create</Button>
-              </ActionForm>
             </div>
           )}
-        </Section>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-muted-foreground">
+            {view.tags.length > 1 && (
+              <span className="flex items-center gap-1">
+                Match
+                <Chip active={view.match === 'all'} href={href(e.slug, view, { match: 'all' })}>all tags</Chip>
+                <Chip active={view.match === 'any'} href={href(e.slug, view, { match: 'any' })}>any tag</Chip>
+              </span>
+            )}
+            {view.tags.length > 0 && (
+              <Chip active={view.deep} href={href(e.slug, view, { deep: !view.deep })}>Include artifacts in matching projects</Chip>
+            )}
+            <span className="flex items-center gap-1">
+              Sort
+              <Chip active={view.sort === 'updated'} href={href(e.slug, view, { sort: 'updated' })}>recent</Chip>
+              <Chip active={view.sort === 'name'} href={href(e.slug, view, { sort: 'name' })}>name</Chip>
+            </span>
+            {filtered && (
+              <Link href={href(e.slug, view, { q: '', tags: [], match: 'all', deep: false })} className="inline-flex items-center gap-1 hover:text-foreground">
+                <XIcon className="size-3.5" />Clear filters
+              </Link>
+            )}
+          </div>
+        </div>
 
-        <Section title="Artifacts" description="Entity-level artifacts, not in a project." flush>
-          {loose.length ? (
-            <RowList>
-              {loose.map((a) => (
-                <Row key={a.id}>
-                  <div className="grid min-w-0">
-                    <Link className="truncate font-medium hover:underline" href={`/a/${a.id}`}>{a.title}</Link>
-                    <span className="flex items-center gap-2 text-sm text-muted-foreground">
-                      <Badge variant="outline">{a.kind}</Badge> updated {fmtDate(a.updated_at)}
+        {items.length ? (
+          <RowList>
+            {items.map((i) => (
+              <Row key={`${i.type}:${i.id}`}>
+                <div className="flex min-w-0 items-start gap-3">
+                  {i.type === 'project'
+                    ? <FolderIcon className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-label="Project" />
+                    : <FileTextIcon className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-label="Artifact" />}
+                  <div className="grid min-w-0 gap-1">
+                    <Link className="truncate font-medium hover:underline" href={i.type === 'project' ? `/p/${i.id}` : `/a/${i.id}`}>{i.title}</Link>
+                    <span className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+                      {i.kind && <Badge variant="outline">{i.kind}</Badge>}
+                      {i.projectName && <span>in {i.projectName}</span>}
+                      <span>updated {fmtDate(i.updatedAt)}</span>
+                      <TagList tags={i.tags} />
                     </span>
                   </div>
-                  <Button variant="outline" size="sm" asChild><Link href={`/share/artifact/${a.id}`}>Share</Link></Button>
-                </Row>
-              ))}
-            </RowList>
-          ) : <Empty>No entity-level artifacts. Agents publish here over MCP.</Empty>}
-        </Section>
-      </div>
+                </div>
+                {!i.projectId && (
+                  <Button variant="outline" size="sm" asChild><Link href={`/share/${i.type}/${i.id}`}>Share</Link></Button>
+                )}
+              </Row>
+            ))}
+          </RowList>
+        ) : (
+          <Empty>{filtered ? 'Nothing matches these filters.' : 'No projects or entity-level artifacts you can see yet. Agents publish here over MCP.'}</Empty>
+        )}
+      </Section>
 
       {trash.length > 0 && (
         <Section title="Recently deleted" description="Restorable for 30 days, then removed for good." flush>

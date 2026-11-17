@@ -108,8 +108,8 @@ export async function tagsFor(ctx: Ctx, targets: Target[]): Promise<Map<string, 
   return out;
 }
 
-/** Entity tags with usage counts over what the actor can see; tags with nothing visible are left out. */
-export async function listTags(ctx: Ctx, actor: Actor, entityId: string): Promise<{ id: string; name: string; projectCount: number; artifactCount: number }[]> {
+/** Entity tags with usage counts over what the actor can see; tags with nothing visible are left out unless `includeUnused` (admin screens). */
+export async function listTags(ctx: Ctx, actor: Actor, entityId: string, opts: { includeUnused?: boolean } = {}): Promise<{ id: string; name: string; projectCount: number; artifactCount: number }[]> {
   const slug = (await ctx.db.selectFrom('entities').select('slug').where('id', '=', entityId).executeTakeFirst())?.slug;
   if (!slug) throw new NotFound('entity');
   await resolveEntity(ctx, actor, slug); // NotFound when the actor has no relation to the entity
@@ -127,7 +127,7 @@ export async function listTags(ctx: Ctx, actor: Actor, entityId: string): Promis
   const ac = await count('artifact_tags', 'artifact_id', artifactIds);
   return tags
     .map((t) => ({ id: t.id, name: t.name, projectCount: pc.get(t.id) ?? 0, artifactCount: ac.get(t.id) ?? 0 }))
-    .filter((t) => t.projectCount + t.artifactCount > 0)
+    .filter((t) => opts.includeUnused || t.projectCount + t.artifactCount > 0)
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 
@@ -174,3 +174,11 @@ export async function deleteTag(ctx: Ctx, actor: Actor, tagId: string): Promise<
     await recordAudit(ctx, { actor, action: 'tag.deleted', targetType: 'tag', targetId: tag.id, entityId: tag.entity_id, metadata: { name: tag.name } }, trx);
   });
 }
+
+/** What a tag editor needs: names to suggest (only tags in use on things the actor can see) and whether new names are allowed. */
+export async function tagEditorData(ctx: Ctx, actor: Actor, entityId: string): Promise<{ suggestions: string[]; canCreate: boolean }> {
+  const suggestions = (await listTags(ctx, actor, entityId)).map((t) => t.name);
+  const canCreate = (await isInstanceAdmin(ctx, actor.userId)) || !!(await isEntityMember(ctx, actor.userId, entityId));
+  return { suggestions, canCreate };
+}
+

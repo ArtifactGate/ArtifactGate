@@ -9,8 +9,10 @@ import { loadViewer } from '@/content/viewer';
 import { listProjects } from '@/domain/projects';
 import { getCtx } from '@/runtime';
 import { listThreads } from '@/domain/comments';
+import { tagEditorData, tagsFor } from '@/domain/tags';
+import { TagEditor, TagList } from '@/web/tags';
 import {
-  addCommentForm, deleteArtifactForm, deleteCommentForm, editCommentForm, moveArtifactForm, NONE, replyCommentForm, resolveCommentForm,
+  addCommentForm, deleteArtifactForm, deleteCommentForm, editCommentForm, moveArtifactForm, NONE, replyCommentForm, resolveCommentForm, setTagsForm,
 } from '@/web/actions';
 import { CommentsProvider, CommentsToggle, ViewerBody } from '@/web/comments';
 import { Breadcrumbs, Field } from '@/web/page';
@@ -32,6 +34,8 @@ export default async function ArtifactPage({ params, searchParams }: PageProps<'
   const back = breadcrumb.project ? `/p/${breadcrumb.project.id}` : `/e/${breadcrumb.entity.slug}`;
   const threads = await listThreads(ctx, currentActor(user), { artifactId: artifact.id, version: version.number });
   const openThreads = threads.filter((t) => !t.root.resolvedAt).length;
+  const tags = (await tagsFor(ctx, [{ type: 'artifact', id: artifact.id }])).get(`artifact:${artifact.id}`) ?? [];
+  const tagEditor = roleAtLeast(v.role, 'editor') ? await tagEditorData(ctx, currentActor(user), artifact.entity_id) : null;
 
   return (
     // Full-height viewer under the 3.5rem top bar.
@@ -49,8 +53,9 @@ export default async function ArtifactPage({ params, searchParams }: PageProps<'
               <span className="truncate">{artifact.title}</span>
               <Badge variant="outline">{artifact.kind}</Badge>
             </h1>
-            <p className="truncate text-sm text-muted-foreground">
-              v{version.number} · {fmtDate(version.created_at)}{version.message ? ` · ${version.message}` : ''}
+            <p className="flex min-w-0 flex-wrap items-center gap-2 text-sm text-muted-foreground">
+              <span className="truncate">v{version.number} · {fmtDate(version.created_at)}{version.message ? ` · ${version.message}` : ''}</span>
+              <TagList tags={tags} />
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -65,6 +70,7 @@ export default async function ArtifactPage({ params, searchParams }: PageProps<'
               </Button>
             )}
             <CommentsToggle openCount={openThreads} />
+            {tagEditor && <TagEditor type="artifact" id={artifact.id} current={tags} {...tagEditor} action={setTagsForm} />}
             <CopyButton text={link} label="Copy link" />
             <Button variant="outline" size="sm" asChild>
               <a href={v.frameSrc} target="_blank" rel="noopener noreferrer"><ExternalLinkIcon />Open</a>

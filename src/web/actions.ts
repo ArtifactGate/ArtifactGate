@@ -12,6 +12,7 @@ import { createInvite, revokeInvite } from '@/domain/invites';
 import { deleteArtifact, moveArtifact, restoreArtifact } from '@/domain/artifacts';
 import { addComment, deleteComment, editComment, replyComment, setResolved, type Anchor } from '@/domain/comments';
 import { createProject } from '@/domain/projects';
+import { deleteTag, mergeTags, renameTag, setTags } from '@/domain/tags';
 import { safeReturnTo } from '@/auth/oidc';
 import { removeShareMember, setShareMember } from '@/domain/sharing';
 import { deactivateUser, findUserIdByEmail, normalizeEmail, reactivateUser } from '@/domain/users';
@@ -105,6 +106,34 @@ export const moveArtifactAction: Core<void> = (ctx, user, fd) =>
 export async function moveArtifactForm(_: ActionState, fd: FormData) {
   'use server';
   return run(moveArtifactAction, fd, () => ({ ok: 'Moved.' }));
+}
+
+// ── Tags ────────────────────────────────────────────────────────────────────
+
+/** Tags arrive as repeated `tag` fields (checkboxes + typed new names). */
+export const setTagsAction: Core<string[]> = (ctx, user, fd) =>
+  setTags(ctx, currentActor(user), { target: target(fd), names: fd.getAll('tag').map(String).filter((t) => t.trim()) });
+export async function setTagsForm(_: ActionState, fd: FormData) {
+  'use server';
+  return run(setTagsAction, fd, () => ({ ok: 'Tags saved.' }));
+}
+
+export const renameTagAction: Core<void> = (ctx, user, fd) => renameTag(ctx, currentActor(user), { tagId: req(fd, 'tagId'), name: req(fd, 'name') });
+export async function renameTagForm(_: ActionState, fd: FormData) {
+  'use server';
+  return run(renameTagAction, fd, () => ({ ok: 'Tag renamed.' }));
+}
+
+export const mergeTagsAction: Core<void> = (ctx, user, fd) => mergeTags(ctx, currentActor(user), { fromId: req(fd, 'fromId'), intoId: req(fd, 'intoId') });
+export async function mergeTagsForm(_: ActionState, fd: FormData) {
+  'use server';
+  return run(mergeTagsAction, fd, () => ({ ok: 'Tags merged.' }));
+}
+
+export const deleteTagAction: Core<void> = (ctx, user, fd) => deleteTag(ctx, currentActor(user), req(fd, 'tagId'));
+export async function deleteTagForm(_: ActionState, fd: FormData) {
+  'use server';
+  return run(deleteTagAction, fd, () => ({ ok: 'Tag deleted.' }));
 }
 
 // ── Comments ────────────────────────────────────────────────────────────────

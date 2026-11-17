@@ -5,7 +5,7 @@ import { Forbidden, InvalidInput, NotFound } from '@/domain/errors';
 import { countVersions } from '@/domain/artifacts';
 import { resolveEntity } from '@/domain/entities';
 import { getProject } from '@/domain/projects';
-import { addCommentAction, addIdpAction, createEntityAction, replyCommentAction, resolveCommentAction, createProjectAction, createTokenAction, deleteArtifactAction, inviteMemberAction, moveArtifactAction, restoreArtifactAction, shareAction } from '@/web/actions';
+import { addCommentAction, addIdpAction, deleteTagAction, mergeTagsAction, renameTagAction, setTagsAction, createEntityAction, replyCommentAction, resolveCommentAction, createProjectAction, createTokenAction, deleteArtifactAction, inviteMemberAction, moveArtifactAction, restoreArtifactAction, shareAction } from '@/web/actions';
 import { seed, testCtx } from './helpers/seed';
 
 let ctx: Ctx;
@@ -230,5 +230,38 @@ describe('comment actions', () => {
     [t] = await threads(id);
     expect(t.root.resolvedAt).toBeNull();
     await expect(addCommentAction(ctx, as('carol'), form({ artifactId: id, body: 'x' }))).rejects.toBeInstanceOf(Forbidden);
+  });
+});
+
+describe('tag actions', () => {
+  const setup = async () => {
+    const s = seed(ctx.db);
+    await s.member('acme', 'bob');
+    await s.project('pt', 'acme', 'alice');
+    await s.share('project', 'pt', 'alice', 'owner');
+    await s.share('project', 'pt', 'bob', 'editor');
+  };
+  const tagForm = (o: Record<string, string>, tags: string[]) => {
+    const f = form(o);
+    for (const t of tags) f.append('tag', t);
+    return f;
+  };
+
+  it('setTagsAction reads repeated tag fields', async () => {
+    await setup();
+    await setTagsAction(ctx, as('bob'), tagForm({ type: 'project', id: 'pt' }, ['Design', 'q4', 'design']));
+    const { tagsFor } = await import('@/domain/tags');
+    expect((await tagsFor(ctx, [{ type: 'project', id: 'pt' }])).get('project:pt')).toEqual(['Design', 'q4']);
+  });
+
+  it('rename / merge / delete actions are admin-only', async () => {
+    await setup();
+    await setTagsAction(ctx, as('alice'), tagForm({ type: 'project', id: 'pt' }, ['a', 'b']));
+    const id = async (n: string) => (await ctx.db.selectFrom('tags').select('id').where('name', '=', n).executeTakeFirstOrThrow()).id;
+    await expect(renameTagAction(ctx, as('bob'), form({ tagId: await id('a'), name: 'A' }))).rejects.toBeInstanceOf(Forbidden);
+    await renameTagAction(ctx, as('alice'), form({ tagId: await id('a'), name: 'Alpha' }));
+    await mergeTagsAction(ctx, as('alice'), form({ fromId: await id('b'), intoId: await id('Alpha') }));
+    await deleteTagAction(ctx, as('alice'), form({ tagId: await id('Alpha') }));
+    expect(await ctx.db.selectFrom('tags').selectAll().execute()).toEqual([]);
   });
 });

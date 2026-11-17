@@ -3,6 +3,8 @@ import Link from 'next/link';
 import { Badge } from '@/components/ui/badge';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { listLibrary, type LibraryArtifact, type LibraryProject } from '@/domain/library';
+import { tagsFor } from '@/domain/tags';
+import { TagList } from '@/web/tags';
 import { getCtx } from '@/runtime';
 import { Empty, LinkTabs, Page, PageHeader, Section, roleBadge } from '@/web/page';
 import { currentActor, fmtDate, requireUser } from '@/web/session';
@@ -14,6 +16,10 @@ export default async function LibraryPage({ searchParams }: PageProps<'/library'
   const user = await requireUser(`/library${tab === 'shared' ? '?tab=shared' : ''}`);
   const lib = await listLibrary(await getCtx(), currentActor(user));
   const view = lib[tab];
+  const tags = await tagsFor(await getCtx(), [
+    ...view.projects.map((p) => ({ type: 'project' as const, id: p.id })),
+    ...view.artifacts.map((a) => ({ type: 'artifact' as const, id: a.id })),
+  ]);
   const count = (k: 'created' | 'shared') => lib[k].projects.length + lib[k].artifacts.length;
 
   return (
@@ -33,13 +39,13 @@ export default async function LibraryPage({ searchParams }: PageProps<'/library'
       </PageHeader>
 
       <Section title="Projects" flush>
-        {view.projects.length ? <ProjectTable rows={view.projects} /> : (
+        {view.projects.length ? <ProjectTable rows={view.projects} tags={tags} /> : (
           <Empty>{tab === 'created' ? 'You haven’t created any projects yet.' : 'No projects have been shared with you.'}</Empty>
         )}
       </Section>
 
       <Section title="Artifacts" flush>
-        {view.artifacts.length ? <ArtifactTable rows={view.artifacts} showProject={tab === 'created'} /> : (
+        {view.artifacts.length ? <ArtifactTable rows={view.artifacts} tags={tags} showProject={tab === 'created'} /> : (
           <Empty>{tab === 'created' ? 'Nothing published yet. Agents publish over MCP; create a token under Account settings.' : 'No individual artifacts have been shared with you.'}</Empty>
         )}
       </Section>
@@ -47,7 +53,7 @@ export default async function LibraryPage({ searchParams }: PageProps<'/library'
   );
 }
 
-function ProjectTable({ rows }: { rows: LibraryProject[] }) {
+function ProjectTable({ rows, tags }: { rows: LibraryProject[]; tags: Map<string, string[]> }) {
   return (
     <Table>
       <TableHeader>
@@ -61,7 +67,9 @@ function ProjectTable({ rows }: { rows: LibraryProject[] }) {
       <TableBody>
         {rows.map((p) => (
           <TableRow key={p.id}>
-            <TableCell className="pl-(--card-spacing)"><Link className="font-medium hover:underline" href={`/p/${p.id}`}>{p.name}</Link></TableCell>
+            <TableCell className="pl-(--card-spacing)">
+              <div className="grid gap-1"><Link className="font-medium hover:underline" href={`/p/${p.id}`}>{p.name}</Link><TagList tags={tags.get(`project:${p.id}`) ?? []} /></div>
+            </TableCell>
             <TableCell><Link className="text-muted-foreground hover:text-foreground" href={`/e/${p.entitySlug}`}>{p.entityName}</Link></TableCell>
             <TableCell>{roleBadge(p.role)}</TableCell>
             <TableCell className="pr-(--card-spacing) text-muted-foreground">{fmtDate(p.createdAt)}</TableCell>
@@ -72,7 +80,7 @@ function ProjectTable({ rows }: { rows: LibraryProject[] }) {
   );
 }
 
-function ArtifactTable({ rows, showProject }: { rows: LibraryArtifact[]; showProject: boolean }) {
+function ArtifactTable({ rows, tags, showProject }: { rows: LibraryArtifact[]; tags: Map<string, string[]>; showProject: boolean }) {
   return (
     <Table>
       <TableHeader>
@@ -88,7 +96,9 @@ function ArtifactTable({ rows, showProject }: { rows: LibraryArtifact[]; showPro
       <TableBody>
         {rows.map((a) => (
           <TableRow key={a.id}>
-            <TableCell className="pl-(--card-spacing)"><Link className="font-medium hover:underline" href={`/a/${a.id}`}>{a.title}</Link></TableCell>
+            <TableCell className="pl-(--card-spacing)">
+              <div className="grid gap-1"><Link className="font-medium hover:underline" href={`/a/${a.id}`}>{a.title}</Link><TagList tags={tags.get(`artifact:${a.id}`) ?? []} /></div>
+            </TableCell>
             <TableCell><Badge variant="outline">{a.kind}</Badge></TableCell>
             <TableCell><Link className="text-muted-foreground hover:text-foreground" href={`/e/${a.entitySlug}`}>{a.entityName}</Link></TableCell>
             {showProject && (
