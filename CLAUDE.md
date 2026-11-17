@@ -48,3 +48,8 @@ Next.js (App Router) + TypeScript, Tailwind v4 + shadcn/ui (Radix base, neutral 
 - Selection bridge: `src/content/annotate.ts` is appended to every HTML response on the content host; the viewer accepts its messages only from its own iframe (`event.source`), validated by `src/web/selection.ts`. Never trust message contents beyond prefilling an anchor.
 - The client panel (`src/web/comments.tsx`) gets server actions as props from the page: client modules can't import the inline `'use server'` functions in `src/web/actions.ts`.
 
+## Tags
+- Domain: `src/domain/tags.ts` (entity-scoped, `name_key` = lowercase for uniqueness; editors set; members create; external collaborators reuse only; admins rename/merge/delete). `matchesTags` is the single all/any filter used by browse and MCP.
+- `src/domain/browse.ts` builds the entity list on top of `listProjects`/`listArtifacts` so visibility rules are never duplicated; filters are in-memory.
+- Tag counts and editor suggestions only include tags on items the viewer can see (no leaking tag names of hidden projects).
+

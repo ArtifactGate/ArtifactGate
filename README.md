@@ -4,7 +4,7 @@ Self-hosted artifact server for coding agents. Agents (Claude Code, Codex, Curso
 
 Design: [`docs/specs/2026-11-16-artifactgate-design.md`](docs/specs/2026-11-16-artifactgate-design.md).
 
-**Status:** Phase 4. Sign-in, users, entities, invites, sharing, the artifact viewer (versions, diff, delete/restore, move) and review comments. Tags, Google group sync, and deployment packaging come next.
+**Status:** Phase 6. Sign-in, users, entities, invites, sharing, the artifact viewer (versions, diff, delete/restore, move), review comments, and tags with filtering. Google group sync and deployment packaging come next.
 
 ## Quick start (local, SQLite)
 
@@ -75,7 +75,13 @@ Set `DB_DIALECT=postgres` and `DATABASE_URL=postgres://user:pass@host:5432/db`. 
 
 `list_entities`, `list_projects`, `list_artifacts`, `publish_artifact`, `update_artifact`, `get_artifact`, `read_artifact_file`.
 
+Tags: `list_projects` / `list_artifacts` accept `tags` + `match` (`all`/`any`) and return each item's tags; `set_tags` replaces tags on a project or artifact; `publish_artifact` takes `tags`.
+
 Review loop: `list_comments` (threads with replies, pinned quotes, resolved state), `add_comment`, `reply_comment`, `resolve_comment`. Ask your agent to "read the open comments on that artifact and address them", then publish a new version and resolve the threads.
+
+## Tags
+
+Projects and artifacts can carry tags. Tags belong to an entity, and matching ignores case. Editors set tags from the project page or the artifact viewer; entity members can create new tags by typing them, outside collaborators can only reuse existing ones. The entity page filters by tags (all or any), searches titles, sorts, and can include artifacts inside matching projects; filters live in the URL so a view can be shared. Entity admins rename, merge and delete tags in Entity settings.
 
 ## Comments
 
