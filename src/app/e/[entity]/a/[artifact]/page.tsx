@@ -1,6 +1,6 @@
 import { artifactTitle } from '@/web/titles';
 import Link from 'next/link';
-import { ExternalLinkIcon, GitCompareIcon, SettingsIcon, UsersIcon } from 'lucide-react';
+import { GitCompareIcon, SettingsIcon, UsersIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Separator } from '@/components/ui/separator';
@@ -84,9 +84,6 @@ export default async function ArtifactPage({ params, searchParams }: PageProps<'
             <CopyButton text={link} label="Copy link" />
             <PrintButton />
             <PresentButton />
-            <Button variant="outline" size="sm" asChild>
-              <a href={v.frameSrc} target="_blank" rel="noopener noreferrer"><ExternalLinkIcon />Open</a>
-            </Button>
             {isOwner && !artifact.project_id && (
               <Button variant="outline" size="sm" asChild><Link href={`${self}/share`}><UsersIcon />Share</Link></Button>
             )}

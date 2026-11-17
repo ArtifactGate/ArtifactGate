@@ -108,7 +108,8 @@ Divided into three balanced zones with `padding: 0 16px` and a `1px` bottom bord
    * **Copy Button:** Split button or dropdown—primary click copies the **Share URL**; secondary option copies **Raw Content**.
    * **Download Button:** Downloads raw `.html` or `.md` file.
    * **Share Button:** Opens the sharing page (people, roles, invite links). Rendered in the accent color as the bar's primary action.
-   * **Open Raw / Fullscreen (`↗`):** Opens the artifact without the Gate Shell.
+   * **Print:** Prints the artifact alone (no Gate Shell).
+   * **Present:** Shows the artifact fullscreen without the Gate Shell (`Esc` exits).
    * **Theme Toggle:** Switches shell and Markdown theme between Light, Dark, and System.
 
 ### 4.2. Minimal / Zen Mode (`?minimal=1`)
@@ -184,7 +185,7 @@ All icons come from **Lucide** (`lucide-react`, the shadcn/ui default already in
 | Copy (share link / raw content) | `Copy` (switches to `Check` for `1.5s` after copying) |
 | Download raw file | `Download` |
 | Share | `Share2` |
-| Open raw / fullscreen | `ExternalLink` / `Maximize2` |
+| Print / Present (fullscreen) | `Printer` / `Maximize` |
 | Responsive sizer | `Monitor` / `Tablet` / `Smartphone` |
 | TTL / expiring | `Clock` |
 | Theme toggle | `Sun` / `Moon` / `MonitorCog` (System) |

@@ -49,7 +49,7 @@ export async function serveContentFile(ctx: Ctx, input: { versionId: string; tok
       'x-content-type-options': 'nosniff',
       'referrer-policy': 'no-referrer',
       'cache-control': 'private, max-age=300',
-      // CSP sandbox: even when opened top-level (the viewer's "Open" button), content runs with an opaque origin —
+      // CSP sandbox: even when opened top-level (e.g. a content URL opened directly in a tab), content runs with an opaque origin —
       // no cookies, storage or service workers — so it can't toss cookies onto a parent domain shared with the app.
       'content-security-policy': `sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox allow-modals; frame-ancestors ${new URL(ctx.config.appUrl).origin}; base-uri 'none'; form-action 'none'`,
     },
