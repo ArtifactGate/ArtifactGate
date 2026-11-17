@@ -1,15 +1,31 @@
-import { FileCodeIcon, FileTextIcon, FolderIcon } from 'lucide-react';
+import { ArrowDownIcon, FolderIcon } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
-// Colors from docs/design.md §2.2 (format badges): HTML orange, Markdown teal. Icons per §7.
-const KINDS = {
-  html: { Icon: FileCodeIcon, label: 'HTML artifact', color: 'text-[#EA580C] dark:text-[#FB923C]' },
-  markdown: { Icon: FileTextIcon, label: 'Markdown artifact', color: 'text-[#0D9488] dark:text-[#2DD4BF]' },
-  project: { Icon: FolderIcon, label: 'Project', color: 'text-muted-foreground' },
-} as const;
+/**
+ * Format badge for an artifact: solid pill, dark bold text. HTML = orange, MD = sky with a down arrow
+ * (the Markdown mark). Colors per docs/design.md §2.2; the same in light and dark mode (solid fills).
+ */
+export function KindBadge({ kind, className }: { kind: 'html' | 'markdown'; className?: string }) {
+  const html = kind === 'html';
+  return (
+    <span
+      role="img"
+      aria-label={html ? 'HTML artifact' : 'Markdown artifact'}
+      className={cn(
+        'inline-flex h-[18px] shrink-0 items-center gap-0.5 rounded-full px-2 text-[10px] font-extrabold leading-none tracking-wide text-zinc-950',
+        html ? 'bg-[#FB923C]' : 'bg-[#38BDF8]',
+        className,
+      )}
+    >
+      {html ? 'HTML' : <>MD<ArrowDownIcon aria-hidden size={11} strokeWidth={3.5} /></>}
+    </span>
+  );
+}
 
-/** File-type icon shown before a title (replaces a separate "Kind" column/badge). Labelled for screen readers. */
-export function KindIcon({ kind, className }: { kind: keyof typeof KINDS; className?: string }) {
-  const { Icon, label, color } = KINDS[kind];
-  return <Icon role="img" aria-label={label} size={16} strokeWidth={1.5} className={cn('shrink-0', color, className)} />;
+/** Kind marker before a title in lists: format badge for artifacts, muted folder for projects. */
+export function KindIcon({ kind, className }: { kind: 'html' | 'markdown' | 'project'; className?: string }) {
+  if (kind === 'project') {
+    return <FolderIcon role="img" aria-label="Project" size={16} strokeWidth={1.5} className={cn('shrink-0 text-muted-foreground', className)} />;
+  }
+  return <KindBadge kind={kind} className={className} />;
 }

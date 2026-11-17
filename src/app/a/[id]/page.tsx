@@ -1,6 +1,5 @@
 import Link from 'next/link';
 import { ExternalLinkIcon, GitCompareIcon, SettingsIcon, UsersIcon } from 'lucide-react';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Separator } from '@/components/ui/separator';
@@ -10,6 +9,7 @@ import { listProjects } from '@/domain/projects';
 import { getCtx } from '@/runtime';
 import { listThreads } from '@/domain/comments';
 import { tagEditorData, tagsFor } from '@/domain/tags';
+import { KindBadge } from '@/web/kind-icon';
 import { TagEditor, TagList } from '@/web/tags';
 import {
   addCommentForm, deleteArtifactForm, deleteCommentForm, editCommentForm, moveArtifactForm, NONE, replyCommentForm, resolveCommentForm, setTagsForm,
@@ -51,7 +51,7 @@ export default async function ArtifactPage({ params, searchParams }: PageProps<'
             ]} />
             <h1 className="flex items-center gap-2 truncate text-lg font-semibold tracking-tight">
               <span className="truncate">{artifact.title}</span>
-              <Badge variant="outline">{artifact.kind}</Badge>
+              <KindBadge kind={artifact.kind} />
             </h1>
             <p className="flex min-w-0 flex-wrap items-center gap-2 text-sm text-muted-foreground">
               <span className="truncate">v{version.number} · {fmtDate(version.created_at)}{version.message ? ` · ${version.message}` : ''}</span>
