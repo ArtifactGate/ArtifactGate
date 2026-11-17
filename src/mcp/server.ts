@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { getArtifact, listArtifacts, publishArtifact, readArtifactFile, updateArtifact, validateArtifactInput, type FileInput } from '@/domain/artifacts';
 import type { Actor, Ctx } from '@/domain/ctx';
 import { listEntities, resolveEntity } from '@/domain/entities';
+import { addComment, listThreads, replyComment, setResolved } from '@/domain/comments';
 import { DomainError, InvalidInput } from '@/domain/errors';
 import { isTextPath } from '@/domain/paths';
 import { listProjects, resolveProject } from '@/domain/projects';
@@ -106,6 +107,49 @@ export function buildMcpServer(ctx: Ctx, actor: Actor): McpServer {
     return isTextPath(a.path)
       ? { path: a.path, content_type: contentType, encoding: 'utf8', content: new TextDecoder().decode(bytes) }
       : { path: a.path, content_type: contentType, encoding: 'base64', content: Buffer.from(bytes).toString('base64') };
+  }));
+
+  const anchorSchema = z.object({
+    file: z.string().describe('Artifact-relative file path, e.g. index.html'),
+    quote: z.string().describe('Exact text the comment refers to (1-500 chars)'),
+    prefix: z.string().optional(),
+    suffix: z.string().optional(),
+  });
+
+  server.registerTool('list_comments', {
+    description: 'Review comments on an artifact: threads (with replies) visible on a version, latest by default. Threads from older versions carry forward; anchor_found tells whether the quoted text still exists in this version.',
+    inputSchema: { artifact_id: z.string(), version: z.number().int().positive().optional(), unresolved_only: z.boolean().optional() },
+  }, run(async (a) => {
+    const threads = await listThreads(ctx, actor, { artifactId: a.artifact_id, version: a.version, unresolvedOnly: a.unresolved_only });
+    return threads.map((t) => ({
+      comment_id: t.root.id, body: t.root.deleted ? '(deleted)' : t.root.bodyText, author: t.root.author.name, created_at: t.root.createdAt,
+      resolved: !!t.root.resolvedAt, on_version: t.onVersion, anchor: t.root.anchor, anchor_found: t.anchorFound,
+      replies: t.replies.map((r) => ({ comment_id: r.id, body: r.bodyText, author: r.author.name, created_at: r.createdAt })),
+    }));
+  }));
+
+  server.registerTool('add_comment', {
+    description: 'Start a comment thread on an artifact (latest version by default). Optionally pin it to a quote from one of its files. Body is markdown.',
+    inputSchema: { artifact_id: z.string(), body: z.string(), version: z.number().int().positive().optional(), anchor: anchorSchema.optional() },
+  }, run(async (a) => {
+    const c = await addComment(ctx, actor, { artifactId: a.artifact_id, version: a.version, body: a.body, anchor: a.anchor });
+    return { comment_id: c.id };
+  }));
+
+  server.registerTool('reply_comment', {
+    description: 'Reply to a comment thread (replying to a reply adds to the same thread). Body is markdown.',
+    inputSchema: { comment_id: z.string(), body: z.string() },
+  }, run(async (a) => {
+    const c = await replyComment(ctx, actor, { commentId: a.comment_id, body: a.body });
+    return { comment_id: c.id, thread_id: c.parent_id };
+  }));
+
+  server.registerTool('resolve_comment', {
+    description: 'Mark a comment thread resolved (or reopen it with resolved: false). Use the thread\'s first comment id.',
+    inputSchema: { comment_id: z.string(), resolved: z.boolean().default(true) },
+  }, run(async (a) => {
+    await setResolved(ctx, actor, { commentId: a.comment_id, resolved: a.resolved });
+    return { comment_id: a.comment_id, resolved: a.resolved };
   }));
 
   return server;

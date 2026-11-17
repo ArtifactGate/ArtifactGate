@@ -35,7 +35,7 @@ describe('mcp tools', () => {
   it('lists the fixed tool set', async () => {
     const c = await connect({ userId: 'm' });
     const names = (await c.listTools()).tools.map((t) => t.name).sort();
-    expect(names).toEqual(['get_artifact', 'list_artifacts', 'list_entities', 'list_projects', 'publish_artifact', 'read_artifact_file', 'update_artifact']);
+    expect(names).toEqual(['add_comment', 'get_artifact', 'list_artifacts', 'list_comments', 'list_entities', 'list_projects', 'publish_artifact', 'read_artifact_file', 'reply_comment', 'resolve_comment', 'update_artifact']);
   });
 
   it('publish then get roundtrip (auto-creates project)', async () => {
@@ -82,6 +82,36 @@ describe('mcp tools', () => {
     const r = await call(c, 'list_projects', { entity: 'acme' });
     expect(r.isError).toBe(true);
     expect(r.content[0].text).toBe('not_found: entity not found');
+  });
+});
+
+describe('comment tools', () => {
+  it('add, list, reply, resolve round trip', async () => {
+    const c = await connect({ userId: 'm' });
+    const { artifact_id } = json(await call(c, 'publish_artifact', { entity: 'acme', title: 'Doc', kind: 'markdown', content: '# Plan\n\nShip it on Friday' }));
+    const added = json(await call(c, 'add_comment', { artifact_id, body: 'Friday is a holiday', anchor: { file: 'index.md', quote: 'Friday' } }));
+    expect(added.comment_id).toBeTruthy();
+    json(await call(c, 'reply_comment', { comment_id: added.comment_id, body: 'Moved to Thursday' }));
+    let threads = json(await call(c, 'list_comments', { artifact_id }));
+    expect(threads).toEqual([expect.objectContaining({
+      comment_id: added.comment_id, body: 'Friday is a holiday', author: 'm', resolved: false, on_version: 1, anchor_found: true,
+      anchor: { file: 'index.md', quote: 'Friday' },
+      replies: [expect.objectContaining({ body: 'Moved to Thursday', author: 'm' })],
+    })]);
+    json(await call(c, 'resolve_comment', { comment_id: added.comment_id }));
+    threads = json(await call(c, 'list_comments', { artifact_id, unresolved_only: true }));
+    expect(threads).toEqual([]);
+    json(await call(c, 'resolve_comment', { comment_id: added.comment_id, resolved: false }));
+    expect(json(await call(c, 'list_comments', { artifact_id, unresolved_only: true }))).toHaveLength(1);
+  });
+
+  it('read-scoped token can list but not comment', async () => {
+    const c = await connect({ userId: 'm' });
+    const { artifact_id } = json(await call(c, 'publish_artifact', { entity: 'acme', title: 'Doc', kind: 'markdown', content: 'x' }));
+    const ro = await connect({ userId: 'm', tokenId: 't', tokenScope: 'read' });
+    expect(json(await call(ro, 'list_comments', { artifact_id }))).toEqual([]);
+    const r = await call(ro, 'add_comment', { artifact_id, body: 'nope' });
+    expect(r.content[0].text).toMatch(/^forbidden:/);
   });
 });
 
