@@ -25,11 +25,10 @@ export default async function RootLayout({ children }: LayoutProps<'/'>) {
                 <nav className="nav" aria-label="Main">
                   <Link href="/">Home</Link>
                   <Link href="/library">Library</Link>
-                  <Link href="/settings/accounts">Account</Link>
                   {user.isInstanceAdmin && <Link href="/admin">Admin</Link>}
                 </nav>
                 <div className="who">
-                  <span className="email">{user.email}</span>
+                  <Link className="email" href="/settings/accounts" title="Account settings" aria-label={`Account settings (${user.email})`}>{user.email}</Link>
                   <form action="/auth/logout" method="post"><button className="btn btn-sm btn-ghost" type="submit">Sign out</button></form>
                 </div>
               </>
