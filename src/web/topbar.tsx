@@ -2,19 +2,18 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { ChevronDownIcon, LogOutIcon, SettingsIcon } from 'lucide-react';
+import { ChevronDownIcon, LogOutIcon, SettingsIcon, ShieldIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { cn } from '@/lib/utils';
 
-export function NavLinks({ isAdmin }: { isAdmin: boolean }) {
+export function NavLinks() {
   const path = usePathname();
   const links = [
-    { href: '/', label: 'Home', active: path === '/' || path.startsWith('/e/') || path.startsWith('/p/') },
+    { href: '/', label: 'Home', active: path === '/' || path.startsWith('/e/') },
     { href: '/library', label: 'Library', active: path.startsWith('/library') },
-    ...(isAdmin ? [{ href: '/admin', label: 'Admin', active: path.startsWith('/admin') }] : []),
   ];
   return (
     <nav aria-label="Main" className="flex items-center gap-1">
@@ -35,8 +34,8 @@ export function NavLinks({ isAdmin }: { isAdmin: boolean }) {
   );
 }
 
-/** Email in the top right opens the account menu (Account settings, Sign out). */
-export function UserMenu({ email, name }: { email: string; name: string }) {
+/** Email in the top right opens the account menu (Account settings, Admin for instance admins, Sign out). */
+export function UserMenu({ email, name, isAdmin }: { email: string; name: string; isAdmin: boolean }) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -54,6 +53,12 @@ export function UserMenu({ email, name }: { email: string; name: string }) {
         <DropdownMenuItem asChild>
           <Link href="/settings/accounts"><SettingsIcon />Account settings</Link>
         </DropdownMenuItem>
+        {isAdmin && (
+          <DropdownMenuItem asChild>
+            <Link href="/admin"><ShieldIcon />Admin</Link>
+          </DropdownMenuItem>
+        )}
+        <DropdownMenuSeparator />
         <form action="/auth/logout" method="post">
           <DropdownMenuItem asChild>
             <button type="submit" className="w-full"><LogOutIcon />Sign out</button>

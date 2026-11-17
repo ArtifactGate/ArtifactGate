@@ -35,9 +35,9 @@ export default async function RootLayout({ children }: LayoutProps<'/'>) {
               </Link>
               {user && (
                 <>
-                  <NavLinks isAdmin={user.isInstanceAdmin} />
+                  <NavLinks />
                   <div className="ml-auto">
-                    <UserMenu email={user.email} name={user.name} />
+                    <UserMenu email={user.email} name={user.name} isAdmin={user.isInstanceAdmin} />
                   </div>
                 </>
               )}
