@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { sendMail } from '@/auth/mailer';
 import type { Kysely, Transaction } from 'kysely';
 import type { DB, InvitesTable } from '@/db/types';
 import { isEntityMember, isInstanceAdmin, requireRole, type Role } from './access';
@@ -54,7 +55,7 @@ async function authorize(ctx: Ctx, actor: Actor, t: Target): Promise<string> {
 
 export async function createInvite(
   ctx: Ctx, actor: Actor, input: { email: string; scope: InviteScope; targetId: string; role: string },
-): Promise<{ id: string; url: string }> {
+): Promise<{ id: string; url: string; emailed: boolean }> {
   const email = input.email.trim().toLowerCase();
   if (!/^[^\s@]+@[^\s@]+$/.test(email)) throw new InvalidInput('valid email required', 'email');
   const roles: readonly string[] = input.scope === 'entity' ? ENTITY_ROLES : SHARE_ROLES;
@@ -80,7 +81,12 @@ export async function createInvite(
       metadata: { inviteId: id, email, role: input.role },
     }, trx);
   });
-  return { id, url: `${ctx.config.appUrl}/invite/${token}` };
+  const url = `${ctx.config.appUrl}/invite/${token}`;
+  const emailed = await sendMail(ctx, {
+    to: email, subject: 'You have been invited to ArtifactGate',
+    text: `You have been invited to ArtifactGate.\n\nAccept the invite (valid for 14 days):\n${url}\n`,
+  });
+  return { id, url, emailed };
 }
 
 export async function listInvites(ctx: Ctx, actor: Actor, target: Target) {

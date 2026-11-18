@@ -3,8 +3,10 @@ import type { Logger } from 'pino';
 import type { Config } from '@/config';
 import type { DB } from '@/db/types';
 import type { BlobStore } from '@/storage/blob-store';
+import type { MailTransport } from '@/auth/mailer';
 
-export type Ctx = { db: Kysely<DB>; blobs: BlobStore; config: Config; log: Logger };
+/** `mailer` overrides the SMTP transport built from config.mail (tests). */
+export type Ctx = { db: Kysely<DB>; blobs: BlobStore; config: Config; log: Logger; mailer?: MailTransport };
 
 /** A user acting directly (browser session) or through an API token. */
 export type Actor = {
