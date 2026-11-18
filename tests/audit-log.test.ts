@@ -144,3 +144,13 @@ describe('password audit actions', async () => {
     expect(AUDIT_GROUPS.signin.prefixes.some((p) => a.startsWith(p))).toBe(true);
   });
 });
+
+describe('group audit actions', async () => {
+  const { actionLabel, AUDIT_GROUPS } = await import('@/domain/audit-log');
+  it.each(['group_grant.created', 'group_grant.role_changed', 'group_grant.deleted', 'group_sync.applied', 'group_sync.failed',
+    'entity.domain_linked', 'entity.domain_unlinked', 'entity.domain_joined'])('%s has a label and a group', (a) => {
+    expect(actionLabel(a)).not.toBe(a);
+    expect(Object.values(AUDIT_GROUPS).some((g) => g.prefixes.some((p) => a.startsWith(p)))).toBe(true);
+  });
+  it('group_* actions are in "Groups & domains"', () => expect(AUDIT_GROUPS.groups.prefixes).toEqual(expect.arrayContaining(['group_grant.', 'group_sync.'])));
+});

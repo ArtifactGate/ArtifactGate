@@ -72,6 +72,19 @@ describe('createDirectory', () => {
   });
 });
 
+describe('createDirectory: what is retried', () => {
+  it('a network failure is retried; an unexpected local error is not', async () => {
+    let n = 0;
+    const net = (async () => { n++; throw new TypeError('fetch failed'); }) as typeof fetch;
+    await expect(createDirectory(cfg, net, { retryBaseMs: 1 }).groupExists('g@corp.com')).rejects.toThrow(/unreachable/);
+    expect(n).toBe(3);
+    let m = 0;
+    const odd = (async () => { m++; throw new RangeError('boom'); }) as typeof fetch;
+    await expect(createDirectory(cfg, odd, { retryBaseMs: 1 }).groupExists('g@corp.com')).rejects.toThrow(/boom/);
+    expect(m).toBe(1);
+  });
+});
+
 describe('expandGroup', () => {
   const U = (email: string, status = 'ACTIVE') => ({ email, type: 'USER' as const, status });
   const G = (email: string) => ({ email, type: 'GROUP' as const });

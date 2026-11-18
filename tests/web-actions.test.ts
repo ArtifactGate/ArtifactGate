@@ -265,3 +265,21 @@ describe('tag actions', () => {
     expect(await ctx.db.selectFrom('tags').selectAll().execute()).toEqual([]);
   });
 });
+
+describe('group + domain action cores', async () => {
+  const { fakeDirectory } = await import('./helpers/fake-directory');
+  const { createGroupGrantAction, setGroupGrantRoleAction, deleteGroupGrantAction, linkDomainAction, unlinkDomainAction } = await import('@/web/actions');
+  const { listEntityMembers } = await import('@/domain/entities');
+  it('grant → raise role → delete; linking a domain needs an instance admin; members carry their source', async () => {
+    const g: Ctx = { ...ctx, config: { ...ctx.config, google: { clientEmail: 'a', privateKey: 'k', adminSubject: 's' } }, directory: fakeDirectory({ 'eng@x.com': [] }) };
+    const id = await createGroupGrantAction(g, as('alice'), form({ scope: 'entity', targetId: 'acme', groupEmail: 'eng@x.com' }));
+    await setGroupGrantRoleAction(g, as('alice'), form({ grantId: id, role: 'admin' }));
+    expect((await g.db.selectFrom('group_grants').select('role').executeTakeFirstOrThrow()).role).toBe('admin');
+    await deleteGroupGrantAction(g, as('alice'), form({ grantId: id }));
+    await expect(linkDomainAction(g, as('alice'), form({ entityId: 'acme', domain: 'x.com' }))).rejects.toBeInstanceOf(Forbidden);
+    await seed(g.db).user('root', { admin: true });
+    await linkDomainAction(g, { ...as('root'), isInstanceAdmin: true }, form({ entityId: 'acme', domain: 'x.com' }));
+    await unlinkDomainAction(g, { ...as('root'), isInstanceAdmin: true }, form({ entityId: 'acme', domain: 'x.com' }));
+    expect((await listEntityMembers(g, { userId: 'alice' }, 'acme'))[0]).toMatchObject({ source: 'direct' });
+  });
+});

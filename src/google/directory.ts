@@ -45,7 +45,11 @@ async function readCapped(res: Response, max: number): Promise<string> {
   return Buffer.concat(parts).toString('utf8');
 }
 
-const transient = (e: unknown) => !(e instanceof DirectoryError) || e.status === undefined || e.status === 429 || e.status >= 500;
+/** Worth retrying: network failures / timeouts (fetch throws TypeError, AbortSignal.timeout a TimeoutError), 429 and 5xx. */
+const transient = (e: unknown) => e instanceof DirectoryError
+  ? e.status === 429 || (e.status !== undefined && e.status >= 500)
+  : e instanceof TypeError || (e instanceof Error && (e.name === 'TimeoutError' || e.name === 'AbortError'));
+const isNetwork = (e: unknown) => !(e instanceof DirectoryError) && transient(e);
 
 export function createDirectory(
   cfg: NonNullable<Config['google']>, fetchImpl: typeof fetch = fetch, opts: { retryBaseMs?: number; maxBodyBytes?: number } = {},
@@ -60,7 +64,7 @@ export function createDirectory(
       try {
         return await fn();
       } catch (e) {
-        if (attempt >= 2 || !transient(e)) throw e instanceof DirectoryError ? e : new DirectoryError(`Directory API unreachable: ${(e as Error).message}`);
+        if (attempt >= 2 || !transient(e)) throw isNetwork(e) ? new DirectoryError(`Directory API unreachable: ${(e as Error).message}`) : e;
         await new Promise((r) => setTimeout(r, base * 2 ** attempt));
       }
     }

@@ -25,7 +25,14 @@ export async function createGroupGrant(ctx: Ctx, actor: Actor, input: { scope: G
   const dup = await ctx.db.selectFrom('group_grants').select('id')
     .where('scope', '=', input.scope).where('target_id', '=', input.targetId).where('group_email', '=', group).executeTakeFirst();
   if (dup) throw new Conflict('That group already has access here');
-  if (!(await dir.groupExists(group))) throw new InvalidInput('No Google group with that address', 'groupEmail');
+  let exists: boolean;
+  try {
+    exists = await dir.groupExists(group);
+  } catch (e) {
+    ctx.log.error({ group: JSON.stringify(group), err: (e as Error).message }, 'group check failed');
+    throw new InvalidInput(`Couldn’t check the group with Google: ${(e as Error).message}`, 'groupEmail');
+  }
+  if (!exists) throw new InvalidInput('No Google group with that address', 'groupEmail');
 
   const id = crypto.randomUUID();
   const role = ROLES[input.scope][0];

@@ -14,6 +14,7 @@ import { Empty, Field, Page, PageHeader, Row, RowList, Section, roleBadge } from
 import type { SessionUser } from '@/auth/sessions';
 import { currentActor, fmtDate, orNotFound } from '@/web/session';
 import { ActionForm, FormSelect } from '@/web/ui';
+import { GroupGrantsSection, SourceBadge } from '@/web/group-grants';
 
 const ROLES = ['viewer', 'commenter', 'editor', 'owner'].map((r) => ({ value: r, label: r[0].toUpperCase() + r.slice(1) }));
 
@@ -57,7 +58,7 @@ export async function SharePage({ type, id, user }: { type: 'project' | 'artifac
               {members.map((m) => (
                 <TableRow key={m.userId}>
                   <TableCell className="pl-(--card-spacing)">
-                    <div className="flex items-center gap-2 font-medium">{m.name}{m.external && <Badge variant="outline">external</Badge>}</div>
+                    <div className="flex items-center gap-2 font-medium">{m.name}{m.external && <Badge variant="outline">external</Badge>}<SourceBadge source={m.source} /></div>
                     <div className="text-muted-foreground">{m.email}</div>
                   </TableCell>
                   <TableCell>
@@ -96,6 +97,8 @@ export async function SharePage({ type, id, user }: { type: 'project' | 'artifac
               <Button type="submit">Share</Button>
             </ActionForm>
           </Section>
+
+          {ctx.config.google && <GroupGrantsSection ctx={ctx} actor={actor} scope={type} targetId={id} />}
 
           <Section title="Pending invites" flush>
             {pending.length ? (

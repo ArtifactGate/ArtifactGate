@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -104,7 +105,8 @@ describe('loadConfig password + mail', () => {
 });
 
 describe('loadConfig google', () => {
-  const SA = JSON.stringify({ client_email: 'sync@proj.iam.gserviceaccount.com', private_key: '-----BEGIN PRIVATE KEY-----\nabc\n-----END PRIVATE KEY-----\n' });
+  const { privateKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const SA = JSON.stringify({ client_email: 'sync@proj.iam.gserviceaccount.com', private_key: privateKey.export({ type: 'pkcs8', format: 'pem' }) });
   it('absent by default; interval 15', () => {
     const c = loadConfig(base);
     expect(c.google).toBeUndefined();
@@ -123,5 +125,7 @@ describe('loadConfig google', () => {
     expect(() => loadConfig({ ...base, GOOGLE_SERVICE_ACCOUNT_JSON: '{nope', GOOGLE_ADMIN_SUBJECT: 'a@corp.com' })).toThrow(/GOOGLE_SERVICE_ACCOUNT_JSON: not valid JSON/);
     expect(() => loadConfig({ ...base, GOOGLE_SERVICE_ACCOUNT_JSON: '{}', GOOGLE_ADMIN_SUBJECT: 'a@corp.com' })).toThrow(/needs client_email and private_key/);
     expect(() => loadConfig({ ...base, GOOGLE_SERVICE_ACCOUNT_JSON: SA })).toThrow(/set both or neither/);
+    expect(() => loadConfig({ ...base, GOOGLE_SERVICE_ACCOUNT_JSON: JSON.stringify({ client_email: 'a@b', private_key: 'not-a-key' }), GOOGLE_ADMIN_SUBJECT: 'a@corp.com' }))
+      .toThrow(/GOOGLE_SERVICE_ACCOUNT_JSON: private_key is not a valid PEM private key/);
   });
 });

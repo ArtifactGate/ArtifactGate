@@ -8,11 +8,13 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { listEntityMembers, resolveEntity } from '@/domain/entities';
 import { listInvites } from '@/domain/invites';
 import { listTags } from '@/domain/tags';
+import { listDomains } from '@/domain/entity-domains';
 import { getCtx } from '@/runtime';
-import { deleteTagForm, inviteMemberForm, mergeTagsForm, removeMemberForm, renameTagForm, revokeInviteForm, setMemberRoleForm, updateEntityForm } from '@/web/actions';
+import { deleteTagForm, inviteMemberForm, linkDomainForm, unlinkDomainForm, mergeTagsForm, removeMemberForm, renameTagForm, revokeInviteForm, setMemberRoleForm, updateEntityForm } from '@/web/actions';
 import { Empty, Field, Page, PageHeader, Row, RowList, Section, EntitySettingsTabs } from '@/web/page';
 import { currentActor, fmtDate, orNotFound, requireUser } from '@/web/session';
 import { ActionForm, FormSelect } from '@/web/ui';
+import { GroupGrantsSection, SourceBadge } from '@/web/group-grants';
 
 export const metadata: Metadata = { title: 'Entity settings' };
 
@@ -28,6 +30,8 @@ export default async function EntitySettingsPage({ params }: PageProps<'/e/[enti
   const members = await listEntityMembers(ctx, actor, e.id);
   const invites = (await listInvites(ctx, actor, { scope: 'entity', id: e.id })).filter((i) => !i.accepted_at);
   const tags = await listTags(ctx, actor, e.id, { includeUnused: true });
+  const google = !!ctx.config.google;
+  const domains = google ? await listDomains(ctx, actor, e.id) : [];
 
   return (
     <Page>
@@ -47,7 +51,7 @@ export default async function EntitySettingsPage({ params }: PageProps<'/e/[enti
             {members.map((m) => (
               <TableRow key={m.userId}>
                 <TableCell className="pl-(--card-spacing)">
-                  <div className="font-medium">{m.name}</div>
+                  <div className="flex items-center gap-2 font-medium">{m.name}<SourceBadge source={m.source} /></div>
                   <div className="text-muted-foreground">{m.email}</div>
                 </TableCell>
                 <TableCell>
@@ -114,6 +118,45 @@ export default async function EntitySettingsPage({ params }: PageProps<'/e/[enti
           </ActionForm>
         </Section>
       </div>
+
+      {google && (
+        <div className="grid items-start gap-6 md:grid-cols-2">
+          <GroupGrantsSection ctx={ctx} actor={actor} scope="entity" targetId={e.id} />
+          <Section
+            title="Linked domains"
+            description={user.isInstanceAdmin
+              ? 'People whose Google Workspace account is on a linked domain join as members when they sign in.'
+              : 'People whose Google Workspace account is on these domains join as members when they sign in. Only instance admins can change this.'}
+            flush
+          >
+            {domains.length ? (
+              <RowList>
+                {domains.map((d) => (
+                  <Row key={d}>
+                    <span className="font-medium">{d}</span>
+                    {user.isInstanceAdmin && (
+                      <ActionForm action={unlinkDomainForm} confirm={{ title: `Unlink ${d}?`, description: 'Members who joined through this domain are removed. Members added directly stay.', action: 'Unlink' }}>
+                        <input type="hidden" name="entityId" value={e.id} />
+                        <input type="hidden" name="domain" value={d} />
+                        <Button variant="ghost" size="sm" className="text-destructive" type="submit">Unlink</Button>
+                      </ActionForm>
+                    )}
+                  </Row>
+                ))}
+              </RowList>
+            ) : <Empty>No linked domains.</Empty>}
+            {user.isInstanceAdmin && (
+              <div className="border-t px-(--card-spacing) py-4">
+                <ActionForm action={linkDomainForm} className="grid gap-4 sm:grid-cols-[1fr_auto] sm:items-end">
+                  <input type="hidden" name="entityId" value={e.id} />
+                  <Field label="Domain" htmlFor="link-domain"><Input id="link-domain" name="domain" required placeholder="yourco.com" /></Field>
+                  <Button type="submit">Link domain</Button>
+                </ActionForm>
+              </div>
+            )}
+          </Section>
+        </div>
+      )}
 
       <Section title="Tags" description="Rename, merge or delete this entity's tags. Members create tags by typing them on a project or artifact." flush>
         {tags.length ? (

@@ -111,8 +111,8 @@ export async function requireEntityAdmin(ctx: Ctx, actor: Actor, entityId: strin
 export async function listEntityMembers(ctx: Ctx, actor: Actor, entityId: string) {
   await requireEntityAdmin(ctx, actor, entityId);
   const rows = await ctx.db.selectFrom('entity_members as m').innerJoin('users as u', 'u.id', 'm.user_id')
-    .select(['m.user_id', 'u.email', 'u.name', 'm.role']).where('m.entity_id', '=', entityId).orderBy('u.email').execute();
-  return rows.map((r) => ({ userId: r.user_id, email: r.email, name: r.name, role: r.role }));
+    .select(['m.user_id', 'u.email', 'u.name', 'm.role', 'm.source']).where('m.entity_id', '=', entityId).orderBy('u.email').execute();
+  return rows.map((r) => ({ userId: r.user_id, email: r.email, name: r.name, role: r.role, source: r.source }));
 }
 
 export async function removeEntityMember(ctx: Ctx, actor: Actor, entityId: string, userId: string): Promise<void> {

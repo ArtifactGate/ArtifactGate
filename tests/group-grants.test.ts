@@ -83,6 +83,14 @@ describe('group grants', () => {
   });
 });
 
+describe('group grants: Google errors', () => {
+  it('a Directory failure while checking the group becomes a clear message', async () => {
+    const { ctx } = await setup();
+    const c: Ctx = { ...ctx, directory: fakeDirectory({}, { failOn: () => true }) };
+    await expect(createGroupGrant(c, { userId: 'boss' }, { scope: 'entity', targetId: 'acme', groupEmail: 'eng@corp.com' })).rejects.toThrow(/Couldn’t check the group with Google: fake directory failure/);
+  });
+});
+
 describe('linked domains', () => {
   it('instance admins only; normalizes; refuses consumer domains; audited', async () => {
     const { ctx } = await setup();

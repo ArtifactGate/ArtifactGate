@@ -14,6 +14,8 @@ import { createInvite, revokeInvite } from '@/domain/invites';
 import { deleteArtifact, moveArtifact, restoreArtifact } from '@/domain/artifacts';
 import { addComment, deleteComment, editComment, replyComment, setResolved, type Anchor } from '@/domain/comments';
 import { createProject } from '@/domain/projects';
+import { createGroupGrant, deleteGroupGrant, setGroupGrantRole } from '@/domain/group-grants';
+import { linkDomain, unlinkDomain } from '@/domain/entity-domains';
 import { deleteTag, mergeTags, renameTag, setTags } from '@/domain/tags';
 import { safeReturnTo } from '@/auth/oidc';
 import { removeShareMember, setShareMember } from '@/domain/sharing';
@@ -414,4 +416,43 @@ export const adminResetLinkAction: Core<string> = (ctx, user, fd) => adminResetL
 export async function adminResetLinkForm(_: ActionState, fd: FormData) {
   'use server';
   return run(adminResetLinkAction, fd, (url) => ({ ok: 'Send this link to the user. It works once, for 1 hour.', secret: { label: 'Password reset link', value: url } }));
+}
+
+// ── Google groups + linked domains ──────────────────────────────────────────
+
+const grantScope = (fd: FormData) => {
+  const s = str(fd, 'scope');
+  if (s !== 'entity' && s !== 'project' && s !== 'artifact') throw new InvalidInput('scope must be entity, project or artifact', 'scope');
+  return s;
+};
+
+export const createGroupGrantAction: Core<string> = async (ctx, user, fd) =>
+  (await createGroupGrant(ctx, currentActor(user), { scope: grantScope(fd), targetId: req(fd, 'targetId'), groupEmail: req(fd, 'groupEmail') })).id;
+export async function createGroupGrantForm(_: ActionState, fd: FormData) {
+  'use server';
+  return run(createGroupGrantAction, fd, () => ({ ok: 'Group added. Its members get access when they sign in with Google, and at every sync.' }));
+}
+
+export const setGroupGrantRoleAction: Core<void> = (ctx, user, fd) => setGroupGrantRole(ctx, currentActor(user), req(fd, 'grantId'), req(fd, 'role'));
+export async function setGroupGrantRoleForm(_: ActionState, fd: FormData) {
+  'use server';
+  return run(setGroupGrantRoleAction, fd, () => ({ ok: 'Group role saved.' }));
+}
+
+export const deleteGroupGrantAction: Core<void> = (ctx, user, fd) => deleteGroupGrant(ctx, currentActor(user), req(fd, 'grantId'));
+export async function deleteGroupGrantForm(_: ActionState, fd: FormData) {
+  'use server';
+  return run(deleteGroupGrantAction, fd, () => ({ ok: 'Group removed. Access it gave is gone; direct access is unchanged.' }));
+}
+
+export const linkDomainAction: Core<void> = (ctx, user, fd) => linkDomain(ctx, currentActor(user), req(fd, 'entityId'), req(fd, 'domain'));
+export async function linkDomainForm(_: ActionState, fd: FormData) {
+  'use server';
+  return run(linkDomainAction, fd, () => ({ ok: 'Domain linked. People from it join as members when they sign in with Google.' }));
+}
+
+export const unlinkDomainAction: Core<void> = (ctx, user, fd) => unlinkDomain(ctx, currentActor(user), req(fd, 'entityId'), req(fd, 'domain'));
+export async function unlinkDomainForm(_: ActionState, fd: FormData) {
+  'use server';
+  return run(unlinkDomainAction, fd, () => ({ ok: 'Domain unlinked. Members who joined through it were removed.' }));
 }

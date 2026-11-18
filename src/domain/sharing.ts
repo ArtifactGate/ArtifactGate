@@ -29,9 +29,9 @@ export async function listShareMembers(ctx: Ctx, actor: Actor, target: Target) {
   const rows = await ctx.db.selectFrom('share_members as s')
     .innerJoin('users as u', 'u.id', 's.user_id')
     .leftJoin('entity_members as em', (j) => j.onRef('em.user_id', '=', 's.user_id').on('em.entity_id', '=', entityId))
-    .select(['s.user_id', 'u.email', 'u.name', 's.role', 'em.user_id as member'])
+    .select(['s.user_id', 'u.email', 'u.name', 's.role', 's.source', 'em.user_id as member'])
     .where('s.target_type', '=', target.type).where('s.target_id', '=', target.id).orderBy('u.email').execute();
-  return rows.map((r) => ({ userId: r.user_id, email: r.email, name: r.name, role: r.role, external: r.member === null }));
+  return rows.map((r) => ({ userId: r.user_id, email: r.email, name: r.name, role: r.role, source: r.source, external: r.member === null }));
 }
 
 export async function setShareMember(ctx: Ctx, actor: Actor, target: Target, userId: string, role: string): Promise<void> {

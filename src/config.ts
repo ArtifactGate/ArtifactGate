@@ -1,3 +1,4 @@
+import { createPrivateKey } from 'node:crypto';
 import fs from 'node:fs';
 
 export type Config = {
@@ -115,7 +116,14 @@ export function loadConfig(env: Env): Config {
     let sa: { client_email?: unknown; private_key?: unknown } | undefined;
     try { sa = JSON.parse(saRaw); } catch { problems.push('GOOGLE_SERVICE_ACCOUNT_JSON: not valid JSON'); }
     if (sa && (typeof sa.client_email !== 'string' || typeof sa.private_key !== 'string')) problems.push('GOOGLE_SERVICE_ACCOUNT_JSON: needs client_email and private_key');
-    else if (sa) google = { clientEmail: sa.client_email as string, privateKey: sa.private_key as string, adminSubject };
+    else if (sa) {
+      try {
+        createPrivateKey(sa.private_key as string);
+        google = { clientEmail: sa.client_email as string, privateKey: sa.private_key as string, adminSubject };
+      } catch {
+        problems.push('GOOGLE_SERVICE_ACCOUNT_JSON: private_key is not a valid PEM private key');
+      }
+    }
   }
   const groupSyncIntervalMin = positiveInt(env, 'GROUP_SYNC_INTERVAL', 15, problems);
 

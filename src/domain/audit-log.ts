@@ -16,6 +16,7 @@ export const AUDIT_GROUPS = {
   comments: { label: 'Comments', prefixes: ['comment.'] },
   tags: { label: 'Tags', prefixes: ['tag.', 'tags.'] },
   entities: { label: 'Entities', prefixes: ['entity.'] },
+  groups: { label: 'Groups & domains', prefixes: ['group_grant.', 'group_sync.', 'entity.domain_'] },
   system: { label: 'System', prefixes: ['gc.', 'audit.'] },
 } as const;
 export type AuditGroup = keyof typeof AUDIT_GROUPS;
@@ -39,6 +40,9 @@ const LABELS: Record<string, string> = {
   'comment.resolved': 'Resolved comment', 'comment.reopened': 'Reopened comment',
   'tags.set': 'Changed tags', 'tag.renamed': 'Renamed tag', 'tag.merged': 'Merged tags', 'tag.deleted': 'Deleted tag',
   'entity.created': 'Created entity', 'entity.updated': 'Changed entity settings', 'entity.member_set': 'Set member role', 'entity.member_removed': 'Removed member',
+  'group_grant.created': 'Gave a Google group access', 'group_grant.role_changed': 'Changed a group’s role', 'group_grant.deleted': 'Removed a Google group’s access',
+  'group_sync.applied': 'Group sync updated access', 'group_sync.failed': 'Group sync failed',
+  'entity.domain_linked': 'Linked a domain', 'entity.domain_unlinked': 'Unlinked a domain', 'entity.domain_joined': 'Joined via linked domain',
   'gc.run': 'Cleanup ran', 'audit.pruned': 'Pruned old audit events', 'audit.exported': 'Exported audit log',
 };
 export const actionLabel = (a: string) => LABELS[a] ?? a;

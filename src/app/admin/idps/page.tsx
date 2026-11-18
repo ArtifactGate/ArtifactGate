@@ -28,6 +28,14 @@ export default async function IdpsPage() {
         description="OpenID Connect providers people can sign in with. Client secrets are write-only."
       />
 
+      <Section title="Google groups and linked domains">
+        <p className="text-sm text-muted-foreground">
+          {ctx.config.google
+            ? <>On. Service account <code className="font-mono">{ctx.config.google.clientEmail}</code> reads groups as <code className="font-mono">{ctx.config.google.adminSubject}</code>, every {ctx.config.groupSyncIntervalMin} minutes. Add groups on an entity’s settings or a project’s sharing page.</>
+            : 'Off. Set GOOGLE_SERVICE_ACCOUNT_JSON and GOOGLE_ADMIN_SUBJECT and restart to let people grant access to Google groups and link Workspace domains.'}
+        </p>
+      </Section>
+
       <Section title="Email and password">
         <p className="text-sm text-muted-foreground">
           {ctx.config.password
