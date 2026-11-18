@@ -50,3 +50,6 @@ next-env.d.ts
 
 # security audit run outputs
 .audit/
+
+# installed agent skills
+.agents/
