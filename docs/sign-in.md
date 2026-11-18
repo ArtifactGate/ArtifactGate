@@ -1,0 +1,57 @@
+# Sign-in
+
+Sign-in is OIDC (SSO), email + password, or both. There is no open sign-up: people get in through an invite, an admin, a Google group or a linked domain.
+
+## First admin
+
+- Set `BOOTSTRAP_ADMIN_EMAIL`: the first sign-in with that (verified) email becomes instance admin, **or**
+- run `pnpm admin create-admin --email you@example.com` before the first sign-in.
+
+A user created by the CLI (instance admin, or entity admin via `create-entity --admin-email`) has no login yet, so their first sign-in with a verified matching email binds that login to the account. Once an account has a login, another provider with the same email must be linked while signed in (**Account settings → Linked accounts**).
+
+## OIDC providers
+
+The callback URL to register with any provider is `${APP_URL}/auth/callback` (e.g. `http://localhost:3000/auth/callback`).
+
+Add providers in the web UI under **Admin → Sign-in providers**, or seed one at startup with `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` (or `OIDC_CLIENT_SECRET_FILE`) and optionally `OIDC_NAME`.
+
+**Google.** Google Cloud console → APIs & Services → Credentials → create an OAuth client of type "Web application". Add the callback URL as an authorized redirect URI. Issuer: `https://accounts.google.com`.
+
+**Authentik.** Create an OAuth2/OpenID provider and an application using it; set the redirect URI to the callback URL. Use the provider's "OpenID Configuration Issuer" as the issuer (it ends with `/`).
+
+**Invites** always show a copy-able link. With mail configured they are also emailed.
+
+## Email + password
+
+Off until you set `PASSWORD_PEPPER` (32+ random bytes, e.g. `openssl rand -hex 32`). Then:
+
+- Accounts are still invite-only: an invite link opened while signed out offers "Create an account" (name + password). That does **not** prove the email (whoever sent the invite also has the link). With mail configured a confirmation link is sent; until it's used, no SSO login joins that account and "add by email" sends an invite instead.
+- Passwords: 12–128 characters, not a common password, not containing the email's name. Stored as `bcrypt(HMAC-SHA256(pepper, password))`, cost `BCRYPT_ROUNDS` (default 12).
+- 5 wrong passwords per email (and per client IP, if `CLIENT_IP_HEADER` is set) lock sign-in for 15 minutes.
+- **Account settings → Password:** set a password (SSO users, within 10 minutes of signing in), change it, confirm the email. Setting, changing or resetting signs out the other browsers.
+- An SSO login whose verified email matches a password account with no SSO link yet joins that account, but only if the account's email is confirmed.
+- **Forgot password** emails a 1-hour link (needs mail); using it also confirms the email. Without mail, an instance admin makes a reset link on the user's admin page and sends it by hand (that one doesn't confirm the email).
+- **Offboarding:** deactivate the user in ArtifactGate too. Removing them at your IdP stops SSO, not a password they set.
+
+> **Back up the pepper.** Without it no password can be checked: every password sign-in fails (SSO keeps working). Lost pepper = everyone resets.
+
+Changing `PASSWORD_PEPPER` without raising `PASSWORD_PEPPER_VERSION` is detected (a fingerprint per version is stored): password sign-in is refused and the log says why.
+
+### Rotating the pepper
+
+1. Move the current values to `PASSWORD_PEPPER_PREVIOUS` + `PASSWORD_PEPPER_PREVIOUS_VERSION`.
+2. Set a new `PASSWORD_PEPPER` and a higher `PASSWORD_PEPPER_VERSION`, restart.
+3. Each user is re-hashed with the new pepper at their next sign-in.
+4. Drop the previous pepper once old hashes are gone (`select count(*) from password_credentials where pepper_version = <old>`); anyone still on it then needs a reset link.
+
+## Mail
+
+`SMTP_URL=smtp://user:pass@host:587` (or `smtps://…:465`) and `MAIL_FROM="ArtifactGate <noreply@example.com>"`. A failed send is logged and the UI shows the link to copy instead.
+
+## Client IP
+
+Set `CLIENT_IP_HEADER` to the header your reverse proxy sets (`cf-connecting-ip` behind Cloudflare, `x-forwarded-for` behind nginx/Traefik — the last entry is used). Unset = no per-IP limits. Never point it at a header clients can send straight to the app.
+
+## API tokens
+
+Agents use personal API tokens (`ag_…`), created under **Account settings → API tokens** (or `pnpm admin create-token`). A token can be read-only (`read` scope: acts as viewer everywhere) and narrowed to one entity or project. Instance admins can turn token creation off for a user (this also revokes their live tokens) and list or revoke any user's tokens on **Admin → Users → <user>**.

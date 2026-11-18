@@ -1,0 +1,85 @@
+# Connecting agents
+
+Agents talk to ArtifactGate with a personal **API token** (`ag_…`). Create one under **Account settings → API tokens** (the page also shows ready-made setup snippets with your URL), or on the server with `pnpm admin create-token --email you@example.com --name laptop`.
+
+A token acts as you. Pick **read** scope for an agent that should only look, and narrow it to one entity or project if you like. Treat it like a password.
+
+There are two ways in — use MCP when the agent supports it, the CLI otherwise. Both call the same tools and return the same JSON.
+
+## Option 1: MCP
+
+The MCP endpoint is `${APP_URL}/mcp` (Streamable HTTP, bearer token).
+
+**Claude Code**
+```sh
+claude mcp add --transport http artifactgate https://ag.example.com/mcp \
+  --header "Authorization: Bearer ag_…"
+```
+
+**Codex** — `~/.codex/config.toml`
+```toml
+[mcp_servers.artifactgate]
+url = "https://ag.example.com/mcp"
+http_headers = { Authorization = "Bearer ag_…" }
+```
+
+**Cursor** — `~/.cursor/mcp.json`
+```json
+{
+  "mcpServers": {
+    "artifactgate": { "url": "https://ag.example.com/mcp", "headers": { "Authorization": "Bearer ag_…" } }
+  }
+}
+```
+
+Any other MCP client: HTTP transport, URL above, header `Authorization: Bearer ag_…`.
+
+### Tools
+
+| Tool | Does |
+|---|---|
+| `list_entities` | Entities you belong to or have content shared from |
+| `list_projects` | Projects in an entity (filter: `tags`, `match` = `all`/`any`) |
+| `list_artifacts` | Artifacts in an entity or project (same filters) |
+| `publish_artifact` | New artifact (`content` or `files`, `kind` = `html`/`markdown`, optional `project`, `tags`, `message`). Unknown project names are created. |
+| `update_artifact` | New version of an existing artifact |
+| `get_artifact` | Metadata, file list and entry text of a version |
+| `read_artifact_file` | One file of a version (text as utf8, others base64) |
+| `set_tags` | Replace tags on a project or artifact |
+| `list_comments` | Review threads with replies, pinned quotes, resolved state |
+| `add_comment`, `reply_comment`, `resolve_comment` | Comment, reply, resolve/reopen |
+
+## Option 2: the `ag` CLI
+
+For agents (or scripts, CI) that can't use MCP. One file, no dependencies, Node 18+.
+
+```sh
+cp cli/ag.mjs ~/.local/bin/ag && chmod +x ~/.local/bin/ag   # any folder on your PATH
+export AG_URL=https://ag.example.com AG_TOKEN=ag_…
+ag entities
+```
+
+Or save the connection once in `~/.config/artifactgate/config.json` (`chmod 600` it):
+
+```json
+{ "url": "https://ag.example.com", "token": "ag_…" }
+```
+
+Full reference: [`ag` CLI](cli.md).
+
+## The agent skill
+
+[`skills/artifactgate/SKILL.md`](../skills/artifactgate/SKILL.md) teaches an agent when to publish, to update instead of re-publishing, and how to run the review loop — over MCP, or with `ag` when MCP isn't there. Install it where your agent looks for skills:
+
+| Agent | Copy `skills/artifactgate/` to |
+|---|---|
+| Claude Code | `~/.claude/skills/artifactgate/` (all projects) or `.claude/skills/artifactgate/` (one repo) |
+| Codex | `~/.codex/skills/artifactgate/` |
+| Others | Any skills folder the agent reads, or paste `SKILL.md` into its instructions file (`AGENTS.md`, `.cursor/rules/…`) |
+
+## Review loop
+
+1. The agent publishes; you open the link and comment (select text to pin a comment to it).
+2. Ask the agent: *"read the open comments on that artifact and address them"*.
+3. It lists unresolved threads, publishes one new version with the changes, replies to each thread and resolves it.
+4. Open **Diff** to see what changed.

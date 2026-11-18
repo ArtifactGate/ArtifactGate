@@ -1,0 +1,50 @@
+# Using ArtifactGate
+
+## How things are organised
+
+- **Entity**: an organisation or team (`/e/<entity>`). Only instance admins create entities.
+- **Project**: a folder inside an entity (`/e/<entity>/p/<project>`). Any entity member can create one and becomes its owner.
+- **Artifact**: one HTML or Markdown document, possibly with extra files (`/e/<entity>/a/<artifact>`). It lives in a project or directly in the entity. Every publish adds an immutable **version**.
+
+Artifact links don't include the project, so moving an artifact never breaks its link.
+
+## Who sees what
+
+| Who | Sees |
+|---|---|
+| Instance admin | Everything; manages entities, users, sign-in providers, audit log. |
+| Entity admin | Everything in their entity (acts as owner); manages members, tags, linked domains, entity activity log. |
+| Entity member | Only projects and artifacts shared with them; can create projects and artifacts. |
+| External collaborator | Only what's shared with them, under **Library → Shared with me**. Can't create anything in that entity. |
+
+Roles on a project or artifact: **viewer** (read), **commenter** (+ comment), **editor** (+ publish versions, tags), **owner** (+ share, delete). Something you can't see looks exactly like something that doesn't exist.
+
+## Sharing
+
+On a project or artifact, **Share** → add people by email. Someone without an account gets an invite (link shown to copy; also emailed if mail is set up). You can also give a Google group access ([Google groups](google-groups.md)).
+
+## Viewer
+
+- Artifacts render in a sandboxed frame from a separate domain. The toolbar has a version switcher, **Print**, **Present** (fullscreen) and a link to copy. Scrolling down tucks the toolbar into a floating button.
+- **Diff** compares any two versions. Side by side is the default; the diff is formatted first (HTML/CSS/JS/JSON) so changes show clearly. `?view=unified` and `?raw=1` switch.
+- **Delete** moves an artifact to the entity page's deleted list for 30 days, where it can be restored. Artifacts can be moved in and out of projects.
+
+## Comments
+
+Anyone with commenter access or above can comment in the viewer's Comments panel. Select text inside the artifact to pin a comment to it; clicking a pinned quote highlights it again. Threads carry forward to later versions (marked "on v1") and say when the quoted text no longer exists. Bodies are Markdown (no raw HTML or images). Threads can be resolved and reopened.
+
+Agents read and answer the same comments ([Connecting agents](agents.md#review-loop)).
+
+## Tags
+
+Projects and artifacts can carry tags. Tags belong to an entity, and matching ignores case. Editors set tags on the project page or in the viewer; entity members can create new tags by typing them, outside collaborators can only reuse existing ones. Entity admins rename, merge and delete tags in **Entity settings**.
+
+The entity page filters by tags (all or any), searches titles, sorts, and can include artifacts inside matching projects. Filters live in the URL, so a view can be shared.
+
+## Library
+
+**Library** lists what you created and what's been shared with you from other entities.
+
+## Audit log
+
+Every change (sign-ins, tokens, sharing, invites, publishing, comments, tags, admin actions) is recorded. Instance admins read it under **Admin → Audit log**; entity admins see their entity's events under **Entity settings → Activity**. Filter by date, person (including their API tokens), action group and entity, and export the filtered view as CSV (max 50 000 rows; the export is itself logged).

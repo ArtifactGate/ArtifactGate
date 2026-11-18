@@ -1,0 +1,45 @@
+# Development
+
+Stack: Next.js (App Router) + TypeScript, Tailwind v4 + shadcn/ui, Kysely on Postgres **and** SQLite, local content-addressed file store, `@modelcontextprotocol/sdk` at `/mcp`, Vitest. Contributor rules live in [`CLAUDE.md`](../CLAUDE.md).
+
+```sh
+pnpm dev                                          # http://localhost:3000
+pnpm test                                         # full suite on SQLite
+docker compose -f docker-compose.dev.yml up -d
+pnpm test:pg                                      # same suite on Postgres (port 55432)
+pnpm typecheck && pnpm lint
+```
+
+Every database change must pass both suites.
+
+## Local sign-in with the stub provider
+
+```sh
+pnpm tsx tests/helpers/stub-idp.ts --serve      # :4000, signs in as dev@example.com (STUB_PORT, STUB_EMAIL)
+```
+
+In `.env` (any client id/secret is accepted):
+
+```sh
+OIDC_ISSUER=http://localhost:4000
+OIDC_CLIENT_ID=dev
+OIDC_CLIENT_SECRET=dev
+BOOTSTRAP_ADMIN_EMAIL=dev@example.com
+```
+
+It approves every login: dev and tests only.
+
+## Unstyled pages in dev
+
+In `pnpm dev`, CSS file names aren't content-hashed and Chrome can keep serving an old stylesheet after changes. Hard-reload (Cmd+Shift+R), or preview with `pnpm build && pnpm start`.
+
+## Repo layout
+
+| Path | What |
+|---|---|
+| `src/` | The app: `domain/` (logic), `auth/`, `mcp/`, `content/` (artifact host), `web/` + `app/` (UI), `jobs/`, `db/` |
+| `scripts/admin.mts` | `pnpm admin` |
+| `cli/ag.mjs` | `ag` CLI for agents without MCP |
+| `skills/artifactgate/` | Agent skill |
+| `tests/` | Vitest suites |
+| `docs/` | These guides; `docs/specs/` holds design specs and phase plans |
