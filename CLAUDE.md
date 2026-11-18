@@ -16,6 +16,12 @@ Next.js (App Router) + TypeScript, Tailwind v4 + shadcn/ui (Radix base, zinc neu
 - `pnpm tsx tests/helpers/stub-idp.ts --serve` — local stub OIDC provider on :4000 (`STUB_PORT`, `STUB_EMAIL`), auto-approves; dev/tests only
 - `pnpm admin <cmd>` — bootstrap CLI in `scripts/admin.mts` (create-admin, create-entity, create-token, migrate); runs as SYSTEM actor, never import it from HTTP code
 
+## Docs, CLI, skill
+- User docs are Markdown in `docs/` (index `docs/README.md`); README keeps only the quick start + links. Internal: `docs/design.md`, `docs/specs/`. No docs site (repo is private; Pages would need a paid plan).
+- `cli/ag.mjs`: dependency-free Node ≥18 file, an MCP JSON-RPC client of `/mcp` (same tokens, no second API). Keep it plain JS, no imports from `src/`.
+- Adding/changing an MCP tool in `src/mcp/server.ts` → update the `ag` command, `tests/cli.test.ts`, `docs/cli.md`, `docs/agents.md` tool table, and `skills/artifactgate/SKILL.md`.
+- New env var in `src/config.ts` → row in `docs/configuration.md`.
+
 ## Rules
 - Every query must work on both dialects. Portable column types only: ids `text`, timestamps ISO-8601 `text`, booleans `integer` 0/1, JSON `text`. Run both suites before committing DB changes.
 - Domain logic lives in `src/domain/` as functions `(ctx, actor, input)`; HTTP/MCP are thin layers. Access checks go through `src/domain/access.ts` only.
