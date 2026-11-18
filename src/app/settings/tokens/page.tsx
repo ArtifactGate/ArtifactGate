@@ -25,7 +25,7 @@ export default async function TokensPage() {
 
       <Section
         title="New token"
-        description={<>Personal tokens let your coding agents publish and read artifacts over MCP at <code className="font-mono">{ctx.config.appUrl}/mcp</code>.</>}
+        description={<>Personal tokens let your coding agents publish and read artifacts over MCP at <code className="font-mono text-xs">{ctx.config.appUrl}/mcp</code>.</>}
       >
         {allowed ? (
           <ActionForm action={createTokenForm} className="grid gap-4 md:grid-cols-[1fr_10rem_12rem_auto] md:items-end">

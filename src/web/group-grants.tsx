@@ -20,6 +20,14 @@ export async function GroupGrantsSection({ ctx, actor, scope, targetId }: { ctx:
       title="Google groups"
       description={`Members who sign in with Google get access, starting as ${roles[0].label.toLowerCase()}; raise a group’s role below. Synced every ${ctx.config.groupSyncIntervalMin} minutes.`}
       flush
+      footer={(
+        <ActionForm action={createGroupGrantForm} className="grid gap-4 sm:grid-cols-[1fr_auto] sm:items-end">
+          <input type="hidden" name="scope" value={scope} />
+          <input type="hidden" name="targetId" value={targetId} />
+          <Field label="Group email" htmlFor={`group-${scope}`}><Input id={`group-${scope}`} type="email" name="groupEmail" required placeholder="team@yourco.com" /></Field>
+          <Button type="submit">Add group</Button>
+        </ActionForm>
+      )}
     >
       {grants.length ? (
         <RowList>
@@ -28,14 +36,14 @@ export async function GroupGrantsSection({ ctx, actor, scope, targetId }: { ctx:
               <div className="grid min-w-0">
                 <span className="truncate font-medium">{g.groupEmail}</span>
                 {g.lastError
-                  ? <span className="text-sm text-destructive">Last sync failed: {g.lastError} (access kept as it was)</span>
-                  : <span className="text-sm text-muted-foreground">{g.memberCount} member{g.memberCount === 1 ? '' : 's'} · {g.lastSyncedAt ? `synced ${fmtDate(g.lastSyncedAt)}` : 'not synced yet'}</span>}
+                  ? <span className="text-xs text-destructive">Last sync failed: {g.lastError} (access kept as it was)</span>
+                  : <span className="text-xs text-muted-foreground">{g.memberCount} member{g.memberCount === 1 ? '' : 's'} · {g.lastSyncedAt ? `synced ${fmtDate(g.lastSyncedAt)}` : 'not synced yet'}</span>}
               </div>
               <div className="flex items-center gap-2">
                 <ActionForm action={setGroupGrantRoleForm} className="flex items-center gap-2">
                   <input type="hidden" name="grantId" value={g.id} />
                   <FormSelect name="role" defaultValue={g.role} options={roles} className="h-8 w-32" ariaLabel={`Role for ${g.groupEmail}`} />
-                  <Button variant="outline" size="sm" type="submit">Save</Button>
+                  <Button variant="outline" type="submit">Save</Button>
                 </ActionForm>
                 <ActionForm
                   action={deleteGroupGrantForm}
@@ -49,14 +57,6 @@ export async function GroupGrantsSection({ ctx, actor, scope, targetId }: { ctx:
           ))}
         </RowList>
       ) : <Empty>No groups yet.</Empty>}
-      <div className="border-t px-(--card-spacing) py-4">
-        <ActionForm action={createGroupGrantForm} className="grid gap-4 sm:grid-cols-[1fr_auto] sm:items-end">
-          <input type="hidden" name="scope" value={scope} />
-          <input type="hidden" name="targetId" value={targetId} />
-          <Field label="Group email" htmlFor={`group-${scope}`}><Input id={`group-${scope}`} type="email" name="groupEmail" required placeholder="team@yourco.com" /></Field>
-          <Button type="submit">Add group</Button>
-        </ActionForm>
-      </div>
     </Section>
   );
 }

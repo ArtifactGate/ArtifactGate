@@ -9,6 +9,7 @@ import { DomainError, InvalidInput } from '@/domain/errors';
 import { artifactPath, artifactPathById } from '@/domain/locate';
 import { isTextPath } from '@/domain/paths';
 import { listProjects, resolveProject } from '@/domain/projects';
+import { omniSearch } from '@/domain/search';
 
 const fileSchema = z.object({
   path: z.string().describe('Relative path, e.g. index.html or assets/app.css'),
@@ -191,6 +192,32 @@ export function buildMcpServer(ctx: Ctx, actor: Actor): McpServer {
   }, run(async (a) => {
     await setResolved(ctx, actor, { commentId: a.comment_id, resolved: a.resolved });
     return { comment_id: a.comment_id, resolved: a.resolved };
+  }));
+
+  server.registerTool('search', {
+    description: 'Search accessible entities, projects and artifacts by title and artifact content. Title matches are prioritized ahead of content matches.',
+    inputSchema: {
+      query: z.string().min(1).max(200).describe('Literal case-insensitive search query'),
+      entity: z.string().optional().describe('Limit search to one entity slug'),
+      limit: z.number().int().min(1).max(50).optional().describe('Maximum number of results (default 20, max 50)'),
+    },
+  }, run(async (a) => {
+    const e = a.entity ? await resolveEntity(ctx, actor, a.entity) : undefined;
+    const rows = await omniSearch(ctx, actor, { q: a.query, entityId: e?.id, limit: a.limit });
+    return rows.map((r) => ({
+      type: r.type,
+      match: r.match,
+      title: r.title,
+      slug: r.slug,
+      entity: r.entitySlug,
+      project: r.projectSlug ?? null,
+      kind: r.kind ?? null,
+      artifact_id: r.type === 'artifact' ? r.id : null,
+      tags: r.tags,
+      snippet: r.snippet ?? null,
+      updated_at: r.updatedAt || null,
+      url: `${ctx.config.appUrl}${r.href}`,
+    }));
   }));
 
   return server;

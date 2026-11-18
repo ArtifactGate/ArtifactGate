@@ -1,6 +1,7 @@
 import { listArtifacts } from './artifacts';
 import type { Actor, Ctx } from './ctx';
 import { listProjects } from './projects';
+import { rankTitleMatch, searchArtifactBodies, type SearchTier } from './search';
 import { matchesTags, tagsFor } from './tags';
 
 export type BrowseItem = {
@@ -13,6 +14,8 @@ export type BrowseItem = {
   projectName?: string | null;
   tags: string[];
   updatedAt: string;
+  match?: 'title' | 'content';
+  snippet?: string;
 };
 
 export type BrowseFilter = {
@@ -45,8 +48,7 @@ export async function browseEntity(ctx: Ctx, actor: Actor, f: BrowseFilter): Pro
 
   const want = f.tags?.filter((t) => t.trim()) ?? [];
   const tagMatch = (names: string[]) => matchesTags(names, want, f.match);
-  const q = f.q?.trim().toLowerCase();
-  const textMatch = (s: string) => !q || s.toLowerCase().includes(q);
+  const q = f.q?.trim();
 
   const projectItems: BrowseItem[] = projects.map((p) => ({
     type: 'project', id: p.id, slug: p.slug, title: p.name, tags: tags.get(`project:${p.id}`) ?? [],
@@ -54,7 +56,7 @@ export async function browseEntity(ctx: Ctx, actor: Actor, f: BrowseFilter): Pro
   }));
   const matchingProjects = new Set(projectItems.filter((p) => tagMatch(p.tags)).map((p) => p.id));
 
-  const items: BrowseItem[] = [
+  const candidates: BrowseItem[] = [
     ...projectItems.filter((p) => matchingProjects.has(p.id)),
     ...artifacts
       .map((a): BrowseItem => ({
@@ -64,12 +66,36 @@ export async function browseEntity(ctx: Ctx, actor: Actor, f: BrowseFilter): Pro
       }))
       .filter((a) => (a.projectId
         // In-project artifacts show when they carry a filtered tag themselves, when `deep` pulls them in through
-        // their project's tags, or when searching by title. A plain listing reaches them through their project.
+        // their project's tags, or when searching. A plain listing reaches them through their project.
         ? (want.length ? tagMatch(a.tags) || (!!f.deep && matchingProjects.has(a.projectId)) : !!q)
         : tagMatch(a.tags))),
-  ].filter((i) => textMatch(i.title));
+  ];
 
-  return f.sort === 'name'
-    ? items.sort((a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: 'base' }))
-    : items.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  const bySort = (a: BrowseItem, b: BrowseItem) =>
+    f.sort === 'name'
+      ? a.title.localeCompare(b.title, undefined, { sensitivity: 'base' })
+      : b.updatedAt.localeCompare(a.updatedAt);
+
+  if (!q) return candidates.sort(bySort);
+
+  const bodySnippets = await searchArtifactBodies(
+    ctx,
+    candidates.filter((i) => i.type === 'artifact').map((i) => i.id),
+    q,
+  );
+
+  const ranked: { item: BrowseItem; tier: SearchTier }[] = [];
+  for (const item of candidates) {
+    const titleTier = rankTitleMatch(item.title, q);
+    const snippet = item.type === 'artifact' ? bodySnippets.get(item.id) : undefined;
+    if (titleTier !== null) {
+      ranked.push({ tier: titleTier, item: { ...item, match: 'title', ...(snippet !== undefined && { snippet }) } });
+    } else if (snippet !== undefined) {
+      ranked.push({ tier: 5, item: { ...item, match: 'content', snippet } });
+    }
+  }
+
+  return ranked
+    .sort((a, b) => a.tier - b.tier || bySort(a.item, b.item))
+    .map((r) => r.item);
 }

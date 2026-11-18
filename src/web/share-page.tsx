@@ -10,7 +10,7 @@ import { getProject } from '@/domain/projects';
 import { listShareMembers } from '@/domain/sharing';
 import { getCtx } from '@/runtime';
 import { removeShareForm, revokeInviteForm, shareForm } from '@/web/actions';
-import { Empty, Field, Page, PageHeader, Row, RowList, Section, roleBadge } from '@/web/page';
+import { Empty, Field, Page, PageHeader, Row, RowList, Section, SectionGrid, roleBadge } from '@/web/page';
 import type { SessionUser } from '@/auth/sessions';
 import { currentActor, fmtDate, orNotFound } from '@/web/session';
 import { ActionForm, FormSelect } from '@/web/ui';
@@ -49,17 +49,17 @@ export async function SharePage({ type, id, user }: { type: 'project' | 'artifac
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead className="pl-(--card-spacing)">Person</TableHead>
-                <TableHead>Role</TableHead>
-                {canManage && <TableHead className="pr-(--card-spacing)"><span className="sr-only">Actions</span></TableHead>}
+                <TableHead>Person</TableHead>
+                <TableHead className="w-60">Role</TableHead>
+                {canManage && <TableHead className="w-28 text-right"><span className="sr-only">Actions</span></TableHead>}
               </TableRow>
             </TableHeader>
             <TableBody>
               {members.map((m) => (
                 <TableRow key={m.userId}>
-                  <TableCell className="pl-(--card-spacing)">
-                    <div className="flex items-center gap-2 font-medium">{m.name}{m.external && <Badge variant="outline">external</Badge>}<SourceBadge source={m.source} /></div>
-                    <div className="text-muted-foreground">{m.email}</div>
+                  <TableCell>
+                    <div className="flex min-w-0 flex-wrap items-center gap-2 font-medium"><span className="truncate">{m.name}</span>{m.external && <Badge variant="outline">external</Badge>}<SourceBadge source={m.source} /></div>
+                    <div className="truncate text-xs text-muted-foreground">{m.email}</div>
                   </TableCell>
                   <TableCell>
                     {canManage ? (
@@ -67,12 +67,12 @@ export async function SharePage({ type, id, user }: { type: 'project' | 'artifac
                         {hidden}
                         <input type="hidden" name="email" value={m.email} />
                         <FormSelect name="role" defaultValue={m.role} options={ROLES} className="w-32" ariaLabel={`Role for ${m.email}`} />
-                        <Button variant="outline" size="sm" type="submit">Save</Button>
+                        <Button variant="outline" type="submit">Save</Button>
                       </ActionForm>
                     ) : roleBadge(m.role)}
                   </TableCell>
                   {canManage && (
-                    <TableCell className="pr-(--card-spacing) text-right">
+                    <TableCell className="text-right">
                       <ActionForm action={removeShareForm} confirm={{ title: `Remove access for ${m.email}?`, action: 'Remove' }}>
                         {hidden}
                         <input type="hidden" name="userId" value={m.userId} />
@@ -88,37 +88,39 @@ export async function SharePage({ type, id, user }: { type: 'project' | 'artifac
       </Section>
 
       {canManage && (
-        <div className="grid items-start gap-6 md:grid-cols-2">
-          <Section title="Add people" description="Someone with an account gets access right away; for anyone else you get an invite link to send them.">
-            <ActionForm action={shareForm} className="grid gap-4 sm:grid-cols-[1fr_9rem_auto] sm:items-end">
-              {hidden}
-              <Field label="Email" htmlFor="share-email"><Input id="share-email" type="email" name="email" required placeholder="name@company.com" /></Field>
-              <Field label="Role" htmlFor="share-role"><FormSelect id="share-role" name="role" defaultValue="viewer" options={ROLES} /></Field>
-              <Button type="submit">Share</Button>
-            </ActionForm>
-          </Section>
+        <>
+          <SectionGrid>
+            <Section title="Add people" description="Someone with an account gets access right away; for anyone else you get an invite link to send them.">
+              <ActionForm action={shareForm} className="grid gap-4 sm:grid-cols-[1fr_9rem_auto] sm:items-end">
+                {hidden}
+                <Field label="Email" htmlFor="share-email"><Input id="share-email" type="email" name="email" required placeholder="name@company.com" /></Field>
+                <Field label="Role" htmlFor="share-role"><FormSelect id="share-role" name="role" defaultValue="viewer" options={ROLES} /></Field>
+                <Button type="submit">Share</Button>
+              </ActionForm>
+            </Section>
+
+            <Section title="Pending invites" description="Invite links waiting to be accepted (valid 14 days)." flush>
+              {pending.length ? (
+                <RowList>
+                  {pending.map((i) => (
+                    <Row key={i.id}>
+                      <div className="grid min-w-0">
+                        <span className="truncate font-medium">{i.email}</span>
+                        <span className="text-xs text-muted-foreground">{i.role} · expires {fmtDate(i.expires_at)}</span>
+                      </div>
+                      <ActionForm action={revokeInviteForm}>
+                        <input type="hidden" name="inviteId" value={i.id} />
+                        <Button variant="ghost" size="sm" className="text-destructive" type="submit">Revoke</Button>
+                      </ActionForm>
+                    </Row>
+                  ))}
+                </RowList>
+              ) : <Empty>No pending invites.</Empty>}
+            </Section>
+          </SectionGrid>
 
           {ctx.config.google && <GroupGrantsSection ctx={ctx} actor={actor} scope={type} targetId={id} />}
-
-          <Section title="Pending invites" flush>
-            {pending.length ? (
-              <RowList>
-                {pending.map((i) => (
-                  <Row key={i.id}>
-                    <div className="grid min-w-0">
-                      <span className="truncate">{i.email}</span>
-                      <span className="text-sm text-muted-foreground">{i.role} · expires {fmtDate(i.expires_at)}</span>
-                    </div>
-                    <ActionForm action={revokeInviteForm}>
-                      <input type="hidden" name="inviteId" value={i.id} />
-                      <Button variant="ghost" size="sm" className="text-destructive" type="submit">Revoke</Button>
-                    </ActionForm>
-                  </Row>
-                ))}
-              </RowList>
-            ) : <Empty>No pending invites.</Empty>}
-          </Section>
-        </div>
+        </>
       )}
     </Page>
   );

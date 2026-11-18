@@ -28,9 +28,9 @@ export default async function AccountsPage({ searchParams }: PageProps<'/setting
               <Row key={i.id}>
                 <div className="grid min-w-0">
                   <span className="font-medium">{i.providerName}</span>
-                  <span className="truncate text-sm text-muted-foreground">{i.email || i.issuer}</span>
+                  <span className="truncate text-xs text-muted-foreground">{i.email || i.issuer}</span>
                 </div>
-                <span className="text-sm text-muted-foreground">Linked {fmtDate(i.createdAt)}</span>
+                <span className="whitespace-nowrap text-xs tabular-nums text-muted-foreground">Linked {fmtDate(i.createdAt)}</span>
               </Row>
             ))}
           </RowList>

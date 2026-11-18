@@ -59,21 +59,21 @@ function ProjectTable({ rows, tags }: { rows: LibraryProject[]; tags: Map<string
     <Table>
       <TableHeader>
         <TableRow>
-          <TableHead className="pl-(--card-spacing)">Project</TableHead>
-          <TableHead>Entity</TableHead>
-          <TableHead>Your role</TableHead>
-          <TableHead className="pr-(--card-spacing)">Created</TableHead>
+          <TableHead>Project</TableHead>
+          <TableHead className="w-56">Location</TableHead>
+          <TableHead className="w-32">Your role</TableHead>
+          <TableHead className="w-36 text-right">Created</TableHead>
         </TableRow>
       </TableHeader>
       <TableBody>
         {rows.map((p) => (
           <TableRow key={p.id}>
-            <TableCell className="pl-(--card-spacing)">
-              <div className="grid gap-1"><span className="flex items-center gap-2"><KindIcon kind="project" /><Link className="font-medium hover:underline" href={projectPath(p.entitySlug, p.slug)}>{p.name}</Link></span><TagList tags={tags.get(`project:${p.id}`) ?? []} /></div>
+            <TableCell>
+              <div className="grid min-w-0 gap-1"><span className="flex min-w-0 items-center gap-2"><KindIcon kind="project" /><Link className="truncate font-medium hover:underline" href={projectPath(p.entitySlug, p.slug)}>{p.name}</Link></span><TagList tags={tags.get(`project:${p.id}`) ?? []} /></div>
             </TableCell>
-            <TableCell><Link className="text-muted-foreground hover:text-foreground" href={`/e/${p.entitySlug}`}>{p.entityName}</Link></TableCell>
+            <TableCell><Link className="block truncate text-muted-foreground hover:text-foreground" href={`/e/${p.entitySlug}`}>{p.entityName}</Link></TableCell>
             <TableCell>{roleBadge(p.role)}</TableCell>
-            <TableCell className="pr-(--card-spacing) text-muted-foreground">{fmtDate(p.createdAt)}</TableCell>
+            <TableCell className="whitespace-nowrap text-right tabular-nums text-muted-foreground">{fmtDate(p.createdAt)}</TableCell>
           </TableRow>
         ))}
       </TableBody>
@@ -86,27 +86,26 @@ function ArtifactTable({ rows, tags, showProject }: { rows: LibraryArtifact[]; t
     <Table>
       <TableHeader>
         <TableRow>
-          <TableHead className="pl-(--card-spacing)">Title</TableHead>
-          <TableHead>Entity</TableHead>
-          {showProject && <TableHead>Project</TableHead>}
-          <TableHead>Your role</TableHead>
-          <TableHead className="pr-(--card-spacing)">Updated</TableHead>
+          <TableHead>Artifact</TableHead>
+          <TableHead className="w-56">Location</TableHead>
+          <TableHead className="w-32">Your role</TableHead>
+          <TableHead className="w-36 text-right">Updated</TableHead>
         </TableRow>
       </TableHeader>
       <TableBody>
         {rows.map((a) => (
           <TableRow key={a.id}>
-            <TableCell className="pl-(--card-spacing)">
-              <div className="grid gap-1"><span className="flex items-center gap-2"><KindIcon kind={a.kind} /><Link className="font-medium hover:underline" href={artifactPath(a.entitySlug, a.slug)}>{a.title}</Link></span><TagList tags={tags.get(`artifact:${a.id}`) ?? []} /></div>
+            <TableCell>
+              <div className="grid min-w-0 gap-1"><span className="flex min-w-0 items-center gap-2"><KindIcon kind={a.kind} /><Link className="truncate font-medium hover:underline" href={artifactPath(a.entitySlug, a.slug)}>{a.title}</Link></span><TagList tags={tags.get(`artifact:${a.id}`) ?? []} /></div>
             </TableCell>
-            <TableCell><Link className="text-muted-foreground hover:text-foreground" href={`/e/${a.entitySlug}`}>{a.entityName}</Link></TableCell>
-            {showProject && (
-              <TableCell>
-                {a.projectId ? <Link className="text-muted-foreground hover:text-foreground" href={projectPath(a.entitySlug, a.projectSlug!)}>{a.projectName}</Link> : <span className="text-muted-foreground">-</span>}
-              </TableCell>
-            )}
+            <TableCell className="text-muted-foreground">
+              <div className="truncate">
+                <Link className="hover:text-foreground" href={`/e/${a.entitySlug}`}>{a.entityName}</Link>
+                {showProject && a.projectId && <><span> / </span><Link className="hover:text-foreground" href={projectPath(a.entitySlug, a.projectSlug!)}>{a.projectName}</Link></>}
+              </div>
+            </TableCell>
             <TableCell>{roleBadge(a.role)}</TableCell>
-            <TableCell className="pr-(--card-spacing) text-muted-foreground">{fmtDate(a.updatedAt)}</TableCell>
+            <TableCell className="whitespace-nowrap text-right tabular-nums text-muted-foreground">{fmtDate(a.updatedAt)}</TableCell>
           </TableRow>
         ))}
       </TableBody>

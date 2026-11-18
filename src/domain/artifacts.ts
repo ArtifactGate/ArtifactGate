@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
-import { sql } from 'kysely';
-import type { ArtifactsTable, VersionsTable } from '@/db/types';
+import { sql, type Transaction } from 'kysely';
+import { extractSearchText } from '@/content/search-text';
+import type { ArtifactsTable, DB, VersionsTable } from '@/db/types';
 import { effectiveRole, isEntityMember, isInstanceAdmin, requireEntityCreator, requireRole } from './access';
 import { recordAudit } from './audit';
 import type { Actor, Ctx } from './ctx';
@@ -41,6 +42,13 @@ async function storeFiles(ctx: Ctx, decoded: { path: string; bytes: Uint8Array }
   return Promise.all(decoded.map(async (d) => ({ path: d.path, contentType: contentTypeFor(d.path), size: d.bytes.byteLength, sha256: await ctx.blobs.put(d.bytes) })));
 }
 
+async function upsertSearchIndex(trx: Transaction<DB>, artifactId: string, versionId: string, bodyText: string, now: string): Promise<void> {
+  await trx.insertInto('artifact_search')
+    .values({ artifact_id: artifactId, version_id: versionId, body_text: bodyText, updated_at: now })
+    .onConflict((oc) => oc.column('artifact_id').doUpdateSet({ version_id: versionId, body_text: bodyText, updated_at: now }))
+    .execute();
+}
+
 /** All publish-time input checks that need no DB. Callers with side effects (e.g. creating a project) run this first. */
 export function validateArtifactInput(ctx: Ctx, input: { title: string; kind: Artifact['kind']; files: FileInput[] }) {
   const title = input.title.trim();
@@ -61,6 +69,7 @@ export async function publishArtifact(
     await requireEntityCreator(ctx, actor, input.entityId);
   }
   const { title, decoded } = validateArtifactInput(ctx, input);
+  const bodyText = extractSearchText(input.kind, decoded);
   const files = await storeFiles(ctx, decoded);
 
   const now = new Date().toISOString();
@@ -77,6 +86,7 @@ export async function publishArtifact(
     await trx.insertInto('artifacts').values(artifact).execute();
     await trx.insertInto('versions').values(version).execute();
     await trx.insertInto('version_files').values(files.map((f) => ({ version_id: versionId, path: f.path, blob_sha256: f.sha256, size: f.size, content_type: f.contentType }))).execute();
+    await upsertSearchIndex(trx, artifactId, versionId, bodyText, now);
     if (!input.projectId) {
       await trx.insertInto('share_members').values({ target_type: 'artifact', target_id: artifactId, user_id: actor.userId, role: 'owner', source: 'direct', created_at: now }).execute();
     }
@@ -88,7 +98,9 @@ export async function publishArtifact(
 export async function updateArtifact(ctx: Ctx, actor: Actor, input: { artifactId: string; files: FileInput[]; message?: string }): Promise<Version> {
   await requireRole(ctx, actor, { type: 'artifact', id: input.artifactId }, 'editor');
   const art = await ctx.db.selectFrom('artifacts').select(['kind', 'entity_id']).where('id', '=', input.artifactId).executeTakeFirstOrThrow();
-  const files = await storeFiles(ctx, decodeFiles(ctx, art.kind, input.files));
+  const decoded = decodeFiles(ctx, art.kind, input.files);
+  const bodyText = extractSearchText(art.kind, decoded);
+  const files = await storeFiles(ctx, decoded);
 
   const now = new Date().toISOString();
   return ctx.db.transaction().execute(async (trx) => {
@@ -100,6 +112,7 @@ export async function updateArtifact(ctx: Ctx, actor: Actor, input: { artifactId
     await trx.insertInto('versions').values(version).execute();
     await trx.insertInto('version_files').values(files.map((f) => ({ version_id: version.id, path: f.path, blob_sha256: f.sha256, size: f.size, content_type: f.contentType }))).execute();
     await trx.updateTable('artifacts').set({ current_version_id: version.id }).where('id', '=', input.artifactId).execute();
+    await upsertSearchIndex(trx, input.artifactId, version.id, bodyText, now);
     await recordAudit(ctx, { actor, action: 'artifact.versioned', targetType: 'artifact', targetId: input.artifactId, entityId: art.entity_id, metadata: { version: version.number, files: files.length } }, trx);
     return version;
   });

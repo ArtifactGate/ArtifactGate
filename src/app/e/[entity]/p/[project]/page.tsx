@@ -1,6 +1,6 @@
 import { projectTitle } from '@/web/titles';
 import Link from 'next/link';
-import { UsersIcon } from 'lucide-react';
+import { Share2Icon, UsersIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { roleAtLeast } from '@/domain/access';
@@ -42,7 +42,11 @@ export default async function ProjectPage({ params }: PageProps<'/e/[entity]/p/[
         actions={(
           <>
             {editor && <TagEditor type="project" id={p.id} current={tags.get(`project:${p.id}`) ?? []} {...editor} action={setTagsForm} />}
-            <Button variant="outline" asChild><Link href={`${projectPath(p.entity_slug, p.slug)}/share`}><UsersIcon />{roleAtLeast(p.role, 'owner') ? 'Share' : 'People'}</Link></Button>
+            {roleAtLeast(p.role, 'owner') ? (
+              <Button asChild><Link href={`${projectPath(p.entity_slug, p.slug)}/share`}><Share2Icon />Share</Link></Button>
+            ) : (
+              <Button variant="outline" asChild><Link href={`${projectPath(p.entity_slug, p.slug)}/share`}><UsersIcon />People</Link></Button>
+            )}
           </>
         )}
       />
@@ -52,22 +56,22 @@ export default async function ProjectPage({ params }: PageProps<'/e/[entity]/p/[
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead className="pl-(--card-spacing)">Title</TableHead>
-                <TableHead>Updated</TableHead>
-                <TableHead className="pr-(--card-spacing) text-right">Versions</TableHead>
+                <TableHead>Artifact</TableHead>
+                <TableHead className="w-28 text-right">Versions</TableHead>
+                <TableHead className="w-36 text-right">Updated</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {artifacts.map((a) => (
                 <TableRow key={a.id}>
-                  <TableCell className="pl-(--card-spacing)">
-                    <div className="grid gap-1">
-                      <span className="flex items-center gap-2"><KindIcon kind={a.kind} /><Link className="font-medium hover:underline" href={artifactPath(p.entity_slug, a.slug)}>{a.title}</Link></span>
+                  <TableCell>
+                    <div className="grid min-w-0 gap-1">
+                      <span className="flex min-w-0 items-center gap-2"><KindIcon kind={a.kind} /><Link className="truncate font-medium hover:underline" href={artifactPath(p.entity_slug, a.slug)}>{a.title}</Link></span>
                       <TagList tags={tags.get(`artifact:${a.id}`) ?? []} />
                     </div>
                   </TableCell>
-                  <TableCell className="text-muted-foreground">{fmtDate(a.updated_at)}</TableCell>
-                  <TableCell className="pr-(--card-spacing) text-right tabular-nums text-muted-foreground">{versions.get(a.id) ?? 0}</TableCell>
+                  <TableCell className="whitespace-nowrap text-right tabular-nums text-muted-foreground">{versions.get(a.id) ?? 0}</TableCell>
+                  <TableCell className="whitespace-nowrap text-right tabular-nums text-muted-foreground">{fmtDate(a.updated_at)}</TableCell>
                 </TableRow>
               ))}
             </TableBody>

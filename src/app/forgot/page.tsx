@@ -16,7 +16,7 @@ export default async function ForgotPage() {
   await connection();
   const ctx = await getCtx();
   if (!ctx.config.password) notFound();
-  const back = <Link href="/login" className="justify-self-center text-sm text-muted-foreground underline-offset-4 hover:underline">Back to sign in</Link>;
+  const back = <Link href="/login" className="justify-self-center text-xs text-muted-foreground underline-offset-4 hover:underline">Back to sign in</Link>;
   if (!ctx.config.mail) {
     return (
       <AuthCard title="Forgot password" description="This server can’t send email.">

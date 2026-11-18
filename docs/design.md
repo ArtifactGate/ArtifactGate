@@ -51,14 +51,17 @@ Solid pills (`border-radius: 9999px`), extra-bold uppercase label in near-black 
 
 ### 3.1. Font Stack
 
-* **UI Shell & Markdown Body (`--font-sans`):** `'Inter'`, `-apple-system`, `BlinkMacSystemFont`, `'Segoe UI'`, `Roboto`, sans-serif.
-* **Code, Source View & Metadata IDs (`--font-mono`):** `'JetBrains Mono'`, `'Fira Code'`, `'SFMono-Regular'`, `Consolas`, monospace.
+* **UI Shell & Headings (`--font-sans` / `--font-heading`):** Self-hosted `Geist` (`var(--font-geist-sans)`), fallback `ui-sans-serif`, `system-ui`, `sans-serif`.
+* **Code, Slugs, Source View & Timestamps (`--font-mono`):** Self-hosted `Geist Mono` (`var(--font-geist-mono)`), fallback `ui-monospace`, `SFMono-Regular`, `Menlo`, `monospace`, paired with `tabular-nums` on timestamps, counts, and version numbers.
 
-### 3.2. UI Shell Type Scale
+### 3.2. UI Shell Type & Control Scale
 
-* **Artifact Title (Header):** `14px` (`0.875rem`), `font-weight: 600`, truncated with ellipsis (`max-width: 320px`).
-* **Utility Controls / Buttons:** `13px` (`0.8125rem`), `font-weight: 500`.
-* **Badges & Metadata Pills:** `11px` (`0.6875rem`), `font-weight: 600`, uppercase, `letter-spacing: 0.04em`.
+All shell pages and viewer chrome share a strict 4-tier hierarchy:
+
+* **Page / AuthCard Title (`h1`):** `20px` (`text-xl`), `font-weight: 600`, `tracking-tight`.
+* **Section / Card Title & Viewer Artifact Title:** `14px` (`text-sm`), `font-weight: 600` (truncated with ellipsis in the viewer bar).
+* **Body, Primary Table Cells & Controls (`Input`, `Textarea`, `SelectTrigger`, `Button`):** `14px` (`text-sm`). Standard control height is `32px` (`h-8`); compact viewer toolbar and table-row action controls use `28px` (`h-7`). Controls seated on the same horizontal row always share identical height and font size.
+* **Table Headers, Breadcrumbs, Secondary Sublines, Hints, Badges & Inline Code:** `12px` (`text-xs`), `text-muted-foreground` where secondary. (`10px` is reserved exclusively for the solid `HTML`/`MD` `KindBadge` pill in §2.2.)
 
 ### 3.3. Markdown Document Type Scale
 
@@ -117,6 +120,12 @@ Divided into three balanced zones with `padding: 0 16px` and a `1px` bottom bord
 When accessed with `?minimal=1` or inside an `<iframe>` smaller than `600px` wide:
 * The `48px` Top Utility Bar is hidden.
 * A translucent floating action pill (`bottom-right`, `12px` offset) appears on hover, offering only **Toggle Source** and **Open in Artifact Gate**.
+
+### 4.3. Application Pages: Card Grids & Tables
+
+* **Container:** Centered `max-w-5xl` column (`src/web/page.tsx`) with `gap-6` vertical rhythm.
+* **Peer Card Grids (`SectionGrid`):** Two-column grids (`md:grid-cols-2`) use CSS `grid-rows-subgrid` across `[CardHeader, card-body]` so peer cards on the same level share identical outer height, horizontally aligned header borders, and bottom-pinned footers.
+* **Standardized Tables (`Table`):** Full-width `table-fixed` (`min-w-[40rem]`), `h-10` headers (`text-xs font-medium text-muted-foreground`), and `px-(--card-spacing) py-3` cells aligned with card titles. Peer tables fix trailing column widths identically (`Library`: `auto / w-56 / w-32 / w-36`; `People & Access`: `auto / w-60 / w-28`; `Project Artifacts`: `auto / w-28 / w-36`; `API Tokens`: `auto / w-32 / w-44 / w-36 / w-36 / w-28`).
 
 ---
 
@@ -192,6 +201,7 @@ All icons come from **Lucide** (`lucide-react`, the shadcn/ui default already in
 | Comments | `MessageSquare` |
 | Diff between versions | `GitCompare` |
 | Tags | `Tag` |
+| Search / Omni-Search | `Search` |
 | Manage / settings | `Settings` |
 | Callouts: `[!NOTE]` / `[!TIP]` / `[!WARNING]` | `Info` / `Lightbulb` / `TriangleAlert` |
 | Project in lists | `Folder` (muted) |
@@ -202,6 +212,7 @@ All icons come from **Lucide** (`lucide-react`, the shadcn/ui default already in
 ## 8. Accessibility & Keyboard Shortcuts
 
 * **Keyboard Navigation:**
+  * `⌘K` / `Ctrl+K` — Open global Omni-Search (`src/web/omni-search.tsx`) across accessible titles and artifact content, prioritizing title matches first (`↑↓` to select, `Enter` to open, `Esc` to close).
   * `c` — Copy artifact share link (shows toast notification).
   * `s` — Toggle between **Preview** and **Source** view.
   * `f` — Toggle fullscreen / Minimal Mode (`Esc` to exit).

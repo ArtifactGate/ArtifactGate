@@ -55,9 +55,9 @@ export default async function DiffPage({ params, searchParams }: PageProps<'/e/[
             <FormSelect name="to" defaultValue={String(to)} options={options} className="w-20" ariaLabel="To version" />
             {!split && <input type="hidden" name="view" value="unified" />}
             {raw && <input type="hidden" name="raw" value="1" />}
-            <Button variant="outline" size="sm" type="submit">Compare</Button>
-            <Button variant="ghost" size="sm" asChild><Link href={href({ split: !split, raw })}>{split ? 'Unified' : 'Side by side'}</Link></Button>
-            <Button variant="ghost" size="sm" asChild><Link href={href({ split, raw: !raw })}>{raw ? 'Formatted' : 'As stored'}</Link></Button>
+            <Button variant="outline" type="submit">Compare</Button>
+            <Button variant="ghost" asChild><Link href={href({ split: !split, raw })}>{split ? 'Unified' : 'Side by side'}</Link></Button>
+            <Button variant="ghost" asChild><Link href={href({ split, raw: !raw })}>{raw ? 'Formatted' : 'As stored'}</Link></Button>
           </form>
         )}
       />
@@ -79,7 +79,7 @@ export default async function DiffPage({ params, searchParams }: PageProps<'/e/[
         <Section
           key={f.path}
           id={`f-${encodeURIComponent(f.path)}`}
-          title={<span className="font-mono text-sm">{f.path}</span>}
+          title={<span className="font-mono">{f.path}</span>}
           description={f.formatting === 'formatted' ? 'Both versions formatted for comparison.' : f.formatting === 'unformattable' ? 'Couldn’t format this file (it doesn’t parse or is over 256 KB), so it’s compared as stored.' : undefined}
           action={<Badge variant={STATUS_VARIANT[f.status]}>{f.status}</Badge>}
           flush

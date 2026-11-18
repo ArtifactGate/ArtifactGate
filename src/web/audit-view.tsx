@@ -5,6 +5,7 @@ import { Input } from '@/components/ui/input';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { AUDIT_GROUPS, isAuditGroup, type AuditFilter, type AuditRow } from '@/domain/audit-log';
 import { NONE } from '@/web/actions';
+import { cn } from '@/lib/utils';
 import { Empty, Field, Section } from '@/web/page';
 import { FormSelect } from '@/web/ui';
 
@@ -54,7 +55,7 @@ export function AuditView({ base, filter, rows, next, entities }: {
       flush
       action={<Button variant="outline" size="sm" asChild><a href={`${base}/export${auditQuery(filter)}`} download><DownloadIcon />Export CSV</a></Button>}
     >
-      <form method="get" action={base} className="grid gap-3 border-b px-(--card-spacing) py-3 sm:grid-cols-2 lg:grid-cols-[9rem_9rem_1fr_11rem_auto] lg:items-end" role="search">
+      <form method="get" action={base} className={cn('grid gap-3 border-b px-(--card-spacing) py-3 sm:grid-cols-2 lg:items-end', instance ? 'lg:grid-cols-[9rem_9rem_1fr_10rem_10rem_auto]' : 'lg:grid-cols-[9rem_9rem_1fr_11rem_auto]')} role="search">
         <Field label="From" htmlFor="audit-from"><Input id="audit-from" type="date" name="from" defaultValue={filter.from} className="h-8" /></Field>
         <Field label="To" htmlFor="audit-to"><Input id="audit-to" type="date" name="to" defaultValue={filter.to} className="h-8" /></Field>
         <Field label="Person (email)" htmlFor="audit-actor"><Input id="audit-actor" type="email" name="actor" defaultValue={filter.actorEmail} placeholder="name@company.com" className="h-8" /></Field>
@@ -67,50 +68,50 @@ export function AuditView({ base, filter, rows, next, entities }: {
           </Field>
         )}
         <div className="flex gap-2">
-          <Button size="sm" type="submit">Filter</Button>
-          {filtered && <Button variant="ghost" size="sm" asChild><Link href={base}>Clear</Link></Button>}
+          <Button type="submit">Filter</Button>
+          {filtered && <Button variant="ghost" asChild><Link href={base}>Clear</Link></Button>}
         </div>
       </form>
 
       {rows.length ? (
-        <Table>
+        <Table className={instance ? 'min-w-[64rem]' : 'min-w-[52rem]'}>
           <TableHeader>
             <TableRow>
-              <TableHead className="pl-(--card-spacing)">Time</TableHead>
-              <TableHead>Who</TableHead>
-              <TableHead>Action</TableHead>
+              <TableHead className="w-52">Time</TableHead>
+              <TableHead className="w-44">Who</TableHead>
+              <TableHead className="w-44">Action</TableHead>
               <TableHead>Target</TableHead>
-              {instance && <TableHead>Entity</TableHead>}
-              {instance && <TableHead>IP</TableHead>}
-              <TableHead className="pr-(--card-spacing)">Details</TableHead>
+              {instance && <TableHead className="w-36">Entity</TableHead>}
+              {instance && <TableHead className="w-32">IP</TableHead>}
+              <TableHead className="w-36">Details</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             {rows.map((r) => (
               <TableRow key={r.id} className="align-top">
-                <TableCell className="pl-(--card-spacing) whitespace-nowrap tabular-nums text-muted-foreground">{fmtTime(r.at)}</TableCell>
+                <TableCell className="whitespace-nowrap font-mono text-xs tabular-nums text-muted-foreground">{fmtTime(r.at)}</TableCell>
                 <TableCell>
-                  <div className="font-medium">{r.actor.name}</div>
-                  {r.actor.email && <div className="text-muted-foreground">{r.actor.email}</div>}
+                  <div className="truncate font-medium">{r.actor.name}</div>
+                  {r.actor.email && <div className="truncate text-xs text-muted-foreground">{r.actor.email}</div>}
                 </TableCell>
                 <TableCell>
-                  <div>{r.label}</div>
-                  <code className="font-mono text-xs text-muted-foreground">{r.action}</code>
+                  <div className="truncate">{r.label}</div>
+                  <code className="block truncate font-mono text-xs text-muted-foreground">{r.action}</code>
                 </TableCell>
-                <TableCell className="max-w-56">
+                <TableCell>
                   {r.target ? (
-                    <div className="grid">
-                      {r.target.href ? <Link className="truncate hover:underline" href={r.target.href}>{r.target.name}</Link> : <span className="truncate">{r.target.name}</span>}
+                    <div className="grid min-w-0">
+                      {r.target.href ? <Link className="truncate font-medium hover:underline" href={r.target.href}>{r.target.name}</Link> : <span className="truncate font-medium">{r.target.name}</span>}
                       <span className="text-xs text-muted-foreground">{r.target.type}</span>
                     </div>
                   ) : <span className="text-muted-foreground">-</span>}
                 </TableCell>
-                {instance && <TableCell className="text-muted-foreground">{r.entity?.name ?? '-'}</TableCell>}
-                {instance && <TableCell className="font-mono text-xs text-muted-foreground">{r.ip ?? '-'}</TableCell>}
-                <TableCell className="pr-(--card-spacing)">
+                {instance && <TableCell className="truncate text-muted-foreground">{r.entity?.name ?? '-'}</TableCell>}
+                {instance && <TableCell className="truncate font-mono text-xs text-muted-foreground">{r.ip ?? '-'}</TableCell>}
+                <TableCell>
                   {Object.keys(r.metadata).length ? (
                     <details>
-                      <summary className="cursor-pointer text-sm text-muted-foreground">Show</summary>
+                      <summary className="cursor-pointer text-xs text-muted-foreground">Show</summary>
                       <pre className="mt-1 max-w-xs overflow-x-auto whitespace-pre-wrap break-all rounded bg-muted p-2 font-mono text-xs">{JSON.stringify(r.metadata, null, 2)}</pre>
                     </details>
                   ) : <span className="text-muted-foreground">-</span>}

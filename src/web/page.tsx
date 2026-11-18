@@ -25,7 +25,7 @@ export function PageHeader({ crumbs, title, description, actions, children }: {
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div className="grid min-w-0 gap-1">
           {crumbs && <Breadcrumbs items={crumbs} />}
-          <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
+          <h1 className="text-xl font-semibold tracking-tight">{title}</h1>
           {description && <p className="text-sm text-muted-foreground">{description}</p>}
         </div>
         {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
@@ -37,7 +37,7 @@ export function PageHeader({ crumbs, title, description, actions, children }: {
 
 export function Breadcrumbs({ items }: { items: Crumb[] }) {
   return (
-    <nav aria-label="Breadcrumb" className="flex flex-wrap items-center gap-1.5 text-sm text-muted-foreground">
+    <nav aria-label="Breadcrumb" className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
       {items.map((c, i) => (
         <span key={i} className="flex items-center gap-1.5">
           {i > 0 && <span aria-hidden>/</span>}
@@ -49,29 +49,48 @@ export function Breadcrumbs({ items }: { items: Crumb[] }) {
 }
 
 /** A titled card. `flush` removes body padding (for tables and lists that run edge to edge). */
-export function Section({ title, description, action, children, flush, className, id }: {
+export function Section({ title, description, action, footer, flush, flushFooter, children, className, id }: {
   title: ReactNode;
   description?: ReactNode;
   action?: ReactNode;
+  footer?: ReactNode;
   children: ReactNode;
   flush?: boolean;
+  flushFooter?: boolean;
   className?: string;
   id?: string;
 }) {
   return (
     <Card className={cn('gap-0 py-0', className)} id={id}>
-      <CardHeader className="border-b py-4 [.border-b]:pb-4">
-        <CardTitle className="text-base">{title}</CardTitle>
+      <CardHeader className="border-b py-3.5 [.border-b]:pb-3.5">
+        <CardTitle className="text-sm font-semibold">{title}</CardTitle>
         {description && <CardDescription>{description}</CardDescription>}
         {action && <CardAction>{action}</CardAction>}
       </CardHeader>
-      <CardContent className={cn(flush ? 'px-0' : 'py-4')}>{children}</CardContent>
+      <div data-slot="card-body" className="flex min-w-0 flex-1 flex-col">
+        <CardContent className={cn('flex-1', flush ? 'px-0' : 'py-4')}>{children}</CardContent>
+        {footer && <div className={cn('border-t', !flushFooter && 'px-(--card-spacing) py-4')}>{footer}</div>}
+      </div>
     </Card>
   );
 }
 
+/** Two-column grid where peer Section cards share identical outer height and aligned header dividers. */
+export function SectionGrid({ children, className }: { children: ReactNode; className?: string }) {
+  return (
+    <div
+      className={cn(
+        'grid gap-6 md:grid-cols-2 md:[&>[data-slot=card]]:row-span-2 md:[&>[data-slot=card]]:grid md:[&>[data-slot=card]]:grid-rows-subgrid md:[&>[data-slot=card]]:gap-y-0',
+        className,
+      )}
+    >
+      {children}
+    </div>
+  );
+}
+
 export function Empty({ children }: { children: ReactNode }) {
-  return <p className="px-(--card-spacing) py-8 text-center text-sm text-muted-foreground">{children}</p>;
+  return <p className="flex min-h-24 items-center justify-center px-(--card-spacing) py-8 text-center text-sm text-muted-foreground">{children}</p>;
 }
 
 /** Rows separated by hairlines, for short lists inside a flush Section. */
@@ -103,7 +122,7 @@ export function Field({ label, htmlFor, hint, children, className }: {
 /** Link-based tabs (each tab is its own URL). */
 export function LinkTabs({ items, active, label }: { items: { key: string; href: string; label: string; count?: number }[]; active: string; label: string }) {
   return (
-    <nav aria-label={label} className="flex gap-1 overflow-x-auto border-b">
+    <nav aria-label={label} className="flex gap-1 overflow-x-auto overflow-y-hidden border-b [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
       {items.map((t) => (
         <Link
           key={t.key}
@@ -146,7 +165,7 @@ export function AuthCard({ title, description, children }: { title: string; desc
     <main className="flex min-h-[calc(100dvh-3.5rem)] items-center justify-center px-4 py-10">
       <Card className="w-full max-w-sm">
         <CardHeader>
-          <CardTitle className="text-xl">{title}</CardTitle>
+          <CardTitle className="text-xl font-semibold tracking-tight">{title}</CardTitle>
           <CardDescription>{description}</CardDescription>
         </CardHeader>
         <CardContent className="grid gap-3">{children}</CardContent>

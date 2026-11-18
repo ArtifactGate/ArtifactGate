@@ -26,13 +26,14 @@ export function TagList({ tags, className }: { tags: string[]; className?: strin
  * Edit the tags of a project or artifact: tick existing entity tags, type new ones (when allowed), Save.
  * The server action is passed in from the page (client modules can't import inline server functions).
  */
-export function TagEditor({ type, id, current, suggestions, canCreate, action }: {
+export function TagEditor({ type, id, current, suggestions, canCreate, action, triggerSize = 'default' }: {
   type: 'project' | 'artifact';
   id: string;
   current: string[];
   suggestions: string[];
   canCreate: boolean;
   action: ServerAction;
+  triggerSize?: 'default' | 'sm';
 }) {
   const [open, setOpen] = useState(false);
   const [selected, setSelected] = useState<string[]>(current);
@@ -55,7 +56,7 @@ export function TagEditor({ type, id, current, suggestions, canCreate, action }:
   return (
     <Popover open={open} onOpenChange={(o) => { setOpen(o); if (o) { setSelected(current); setAdded([]); } }}>
       <PopoverTrigger asChild>
-        <Button variant="outline" size="sm"><TagIcon />Tags</Button>
+        <Button variant="outline" size={triggerSize}><TagIcon />Tags</Button>
       </PopoverTrigger>
       <PopoverContent align="end" className="w-72">
         <ActionForm action={action} className="grid gap-3" onSuccess={() => setOpen(false)}>
@@ -85,7 +86,7 @@ export function TagEditor({ type, id, current, suggestions, canCreate, action }:
                 maxLength={40}
                 className="h-8"
               />
-              <Button type="button" variant="outline" size="icon-sm" aria-label="Add tag" onClick={addDraft}><PlusIcon /></Button>
+              <Button type="button" variant="outline" size="icon" aria-label="Add tag" onClick={addDraft}><PlusIcon /></Button>
             </div>
           )}
           <div className="flex justify-end gap-2">

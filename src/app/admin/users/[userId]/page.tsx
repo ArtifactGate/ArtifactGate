@@ -43,7 +43,7 @@ export default async function AdminUserPage({ params }: PageProps<'/admin/users/
         >
           <ActionForm action={adminResetLinkForm}>
             <input type="hidden" name="userId" value={u.id} />
-            <Button variant="outline" size="sm" type="submit">Create reset link</Button>
+            <Button variant="outline" type="submit">Create reset link</Button>
           </ActionForm>
         </Section>
       )}

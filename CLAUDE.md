@@ -67,7 +67,7 @@ Next.js (App Router) + TypeScript, Tailwind v4 + shadcn/ui (Radix base, zinc neu
 
 ## UI
 - shadcn/ui components live in `src/components/ui/` (owned code; add more with `pnpm dlx shadcn@latest add <name>`). Theme tokens in `src/app/globals.css`; dark mode follows the OS (`@custom-variant dark` = `prefers-color-scheme`), no toggle.
-- Page building blocks in `src/web/page.tsx` (Page, PageHeader, Section, Row/RowList, Field, LinkTabs, AuthCard); client pieces in `src/web/ui.tsx` (ActionForm with toasts + confirm dialog, CopyButton, FormSelect, VersionSelect) and `src/web/topbar.tsx`.
+- Page building blocks in `src/web/page.tsx` (Page, PageHeader, Section, SectionGrid, Row/RowList, Field, LinkTabs, AuthCard); client pieces in `src/web/ui.tsx` (ActionForm with toasts + confirm dialog, CopyButton, FormSelect, VersionSelect) and `src/web/topbar.tsx`.
 - Forms post to server actions. Use `FormSelect` (Radix Select with `name`) for selects; Radix can't carry an empty value, so "none/all" options use the `NONE` sentinel from `src/web/actions.ts`.
 - `cacheComponents` keeps visited pages alive in a hidden `<Activity>` and reveals them unchanged on Back: client state survives navigation. One-time secrets must be retired on hide (see `ActionForm`'s `retired`), and effects re-run on reveal, so make them idempotent.
 - Row padding uses `px-(--card-spacing)` so content lines up with card titles.
@@ -84,6 +84,12 @@ Next.js (App Router) + TypeScript, Tailwind v4 + shadcn/ui (Radix base, zinc neu
 
 ## Tags
 - Domain: `src/domain/tags.ts` (entity-scoped, `name_key` = lowercase for uniqueness; editors set; members create; external collaborators reuse only; admins rename/merge/delete). `matchesTags` is the single all/any filter used by browse and MCP.
-- `src/domain/browse.ts` builds the entity list on top of `listProjects`/`listArtifacts` so visibility rules are never duplicated; filters are in-memory.
+- `src/domain/browse.ts` builds the entity list on top of `listProjects`/`listArtifacts` so visibility rules are never duplicated; filters are in-memory, and queries combine title-first ranking with artifact content search from `src/domain/search.ts`.
 - Tag counts and editor suggestions only include tags on items the viewer can see (no leaking tag names of hidden projects).
+
+## Search
+- Index: `artifact_search` table (`0008_search_index`, `artifact_id` -> current `version_id`, normalized `body_text` extracted by `src/content/search-text.ts` from `.html`/`.htm`/`.md`/`.txt` using `visibleText`/`renderMarkdownBody`, capped at 200 KB). Upserted inside `publishArtifact` / `updateArtifact`, plus lazy backfill in `ensureSearchIndexed`.
+- Querying: `src/domain/search.ts` (`omniSearch`, `searchArtifactBodies`, `rankTitleMatch`) authorizes candidates through `listEntities`/`listProjects`/`listArtifacts` first (never leaks hidden/deleted items), uses escaped `LIKE` for ASCII and JS `.toLowerCase().includes` for Unicode, and ranks 5 tiers strictly: exact title/slug (1) -> title prefix (2) -> title word-prefix (3) -> title substring (4) -> content match (5).
+- Surfaces: global `⌘K` / `Ctrl+K` palette (`src/web/omni-search.tsx` -> `GET /api/search`), `/e/<slug>` search bar, and the `search` MCP tool.
+
 

@@ -43,7 +43,7 @@ export default async function LoginPage({ searchParams }: PageProps<'/login'>) {
             <Input id="login-password" type="password" name="password" required autoComplete="current-password" />
           </Field>
           <Button type="submit" className="w-full">Sign in</Button>
-          <Link href="/forgot" className="justify-self-center text-sm text-muted-foreground underline-offset-4 hover:underline">Forgot password?</Link>
+          <Link href="/forgot" className="justify-self-center text-xs text-muted-foreground underline-offset-4 hover:underline">Forgot password?</Link>
         </AuthForm>
       )}
       {passwords && idps.length > 0 && (

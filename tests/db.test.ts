@@ -145,3 +145,13 @@ describe('group schema', () => {
     expect(await db.selectFrom('entity_domains').selectAll().execute()).toEqual([]);
   });
 });
+
+describe('search schema', () => {
+  it('artifact_search cascades when artifact is deleted', async () => {
+    await seedArtifact('sr1');
+    await db.insertInto('versions').values({ id: 'v-sr1', artifact_id: 'art-sr1', number: 1, created_by_user: 'u1', created_by_token: null, message: null, created_at: now() }).execute();
+    await db.insertInto('artifact_search').values({ artifact_id: 'art-sr1', version_id: 'v-sr1', body_text: 'searchable body', updated_at: now() }).execute();
+    await db.deleteFrom('artifacts').where('id', '=', 'art-sr1').execute();
+    expect(await db.selectFrom('artifact_search').selectAll().execute()).toEqual([]);
+  });
+});

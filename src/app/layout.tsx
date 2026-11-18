@@ -1,21 +1,28 @@
 import Image from 'next/image';
-import type { Metadata } from 'next';
+import type { Metadata, Viewport } from 'next';
 import Link from 'next/link';
 import { Geist, Geist_Mono } from 'next/font/google';
 import { Toaster } from '@/components/ui/sonner';
 import { TooltipProvider } from '@/components/ui/tooltip';
+import { listEntities } from '@/domain/entities';
 import { cn } from '@/lib/utils';
-import { optionalUser } from '@/web/session';
+import { getCtx } from '@/runtime';
+import { OmniSearch } from '@/web/omni-search';
+import { currentActor, optionalUser } from '@/web/session';
 import { NavLinks, UserMenu } from '@/web/topbar';
 import './globals.css';
 
 // next/font downloads these at build time and serves them from this app (no runtime Google request).
-const geist = Geist({ subsets: ['latin'], variable: '--font-sans' });
-const geistMono = Geist_Mono({ subsets: ['latin'], variable: '--font-mono' });
+const geist = Geist({ subsets: ['latin'], variable: '--font-geist-sans' });
+const geistMono = Geist_Mono({ subsets: ['latin'], variable: '--font-geist-mono' });
 
 export const metadata: Metadata = {
   title: { default: 'ArtifactGate', template: '%s · ArtifactGate' },
   description: 'Self-hosted artifacts shared by coding agents.',
+};
+
+export const viewport: Viewport = {
+  colorScheme: 'light dark',
 };
 
 // Every page here depends on the session cookie: render per request and block on it
@@ -24,6 +31,7 @@ export const instant = false;
 
 export default async function RootLayout({ children }: LayoutProps<'/'>) {
   const user = await optionalUser();
+  const entities = user ? (await listEntities(await getCtx(), currentActor(user))).map(({ slug, name }) => ({ slug, name })) : [];
   return (
     <html lang="en" className={cn('font-sans', geist.variable, geistMono.variable)}>
       <body className="min-h-dvh">
@@ -37,7 +45,8 @@ export default async function RootLayout({ children }: LayoutProps<'/'>) {
               {user && (
                 <>
                   <NavLinks />
-                  <div className="ml-auto">
+                  <div className="ml-auto flex items-center gap-2">
+                    <OmniSearch entities={entities} isAdmin={user.isInstanceAdmin} />
                     <UserMenu email={user.email} name={user.name} isAdmin={user.isInstanceAdmin} />
                   </div>
                 </>

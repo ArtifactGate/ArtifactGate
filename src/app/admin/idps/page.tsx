@@ -7,7 +7,7 @@ import { Input } from '@/components/ui/input';
 import { listIdps } from '@/auth/idps';
 import { getCtx } from '@/runtime';
 import { addIdpForm, updateIdpForm } from '@/web/actions';
-import { Field, Page, PageHeader, Section } from '@/web/page';
+import { Field, Page, PageHeader, Section, SectionGrid } from '@/web/page';
 import { requireUser } from '@/web/session';
 import { ActionForm, CopyButton, FormSelect } from '@/web/ui';
 
@@ -28,25 +28,27 @@ export default async function IdpsPage() {
         description="OpenID Connect providers people can sign in with. Client secrets are write-only."
       />
 
-      <Section title="Google groups and linked domains">
-        <p className="text-sm text-muted-foreground">
-          {ctx.config.google
-            ? <>On. Service account <code className="font-mono">{ctx.config.google.clientEmail}</code> reads groups as <code className="font-mono">{ctx.config.google.adminSubject}</code>, every {ctx.config.groupSyncIntervalMin} minutes. Add groups on an entity’s settings or a project’s sharing page.</>
-            : 'Off. Set GOOGLE_SERVICE_ACCOUNT_JSON and GOOGLE_ADMIN_SUBJECT and restart to let people grant access to Google groups and link Workspace domains.'}
-        </p>
-      </Section>
+      <SectionGrid>
+        <Section title="Google groups and linked domains" description="Workspace group sync and domain auto-join.">
+          <p className="text-sm text-muted-foreground">
+            {ctx.config.google
+              ? <>On. Service account <code className="font-mono text-xs">{ctx.config.google.clientEmail}</code> reads groups as <code className="font-mono text-xs">{ctx.config.google.adminSubject}</code>, every {ctx.config.groupSyncIntervalMin} minutes. Add groups on an entity’s settings or a project’s sharing page.</>
+              : 'Off. Set GOOGLE_SERVICE_ACCOUNT_JSON and GOOGLE_ADMIN_SUBJECT and restart to let people grant access to Google groups and link Workspace domains.'}
+          </p>
+        </Section>
 
-      <Section title="Email and password">
-        <p className="text-sm text-muted-foreground">
-          {ctx.config.password
-            ? `On. People create a password from an invite link.${ctx.config.mail ? ' Reset and confirmation emails are sent by SMTP.' : ' SMTP isn’t set: hand out reset links from a user’s admin page.'}`
-            : 'Off. Set PASSWORD_PEPPER (32+ random bytes, kept secret and backed up) and restart to turn it on.'}
-        </p>
-      </Section>
+        <Section title="Email and password" description="Password sign-in, resets and email confirmation.">
+          <p className="text-sm text-muted-foreground">
+            {ctx.config.password
+              ? `On. People create a password from an invite link.${ctx.config.mail ? ' Reset and confirmation emails are sent by SMTP.' : ' SMTP isn’t set: hand out reset links from a user’s admin page.'}`
+              : 'Off. Set PASSWORD_PEPPER (32+ random bytes, kept secret and backed up) and restart to turn it on.'}
+          </p>
+        </Section>
+      </SectionGrid>
 
       <Section title="Redirect URI" description="Paste this into the provider’s client configuration.">
         <div className="flex items-center gap-2 rounded-md border bg-muted/50 p-2">
-          <code className="min-w-0 flex-1 truncate font-mono text-sm">{callback}</code>
+          <code className="min-w-0 flex-1 truncate font-mono text-xs">{callback}</code>
           <CopyButton text={callback} />
         </div>
       </Section>
@@ -55,7 +57,7 @@ export default async function IdpsPage() {
         <Section
           key={i.id}
           title={<span className="flex items-center gap-2">{i.name}<Badge variant={i.enabled ? 'secondary' : 'outline'}>{i.enabled ? 'enabled' : 'disabled'}</Badge></span>}
-          description={<>{i.kind === 'google' ? 'Google' : 'OIDC'} · <code className="font-mono">{i.issuer}</code></>}
+          description={<>{i.kind === 'google' ? 'Google' : 'OIDC'} · <code className="font-mono text-xs">{i.issuer}</code></>}
           action={(
             <ActionForm action={updateIdpForm}>
               <input type="hidden" name="id" value={i.id} />

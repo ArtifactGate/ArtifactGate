@@ -91,4 +91,22 @@ describe('browseEntity', () => {
     expect(await titles('nobody', { tags: ['q4'] })).toEqual([]);
     expect(await titles('ea', { })).toHaveLength(4);
   });
+
+  it('searches artifact content and ranks title matches ahead of content matches', async () => {
+    await publishArtifact(ctx, A('ea'), {
+      entityId: 'e1', title: 'Zeppelin Notes', kind: 'markdown',
+      files: [{ path: 'index.md', content: 'General aviation overview', encoding: 'utf8' }],
+    });
+    await publishArtifact(ctx, A('ea'), {
+      entityId: 'e1', projectId: 'infra', title: 'Launch Checklist', kind: 'markdown',
+      files: [{ path: 'index.md', content: 'Step 1: inflate the zeppelin ballast tanks safely.', encoding: 'utf8' }],
+    });
+
+    const hits = await browseEntity(ctx, A('ea'), { entityId: 'e1', q: 'zeppelin' });
+    expect(hits.map((h) => [h.title, h.match])).toEqual([
+      ['Zeppelin Notes', 'title'],
+      ['Launch Checklist', 'content'],
+    ]);
+    expect(hits[1].snippet).toContain('zeppelin ballast');
+  });
 });

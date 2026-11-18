@@ -35,7 +35,7 @@ export default async function Home() {
               <Row key={e.id}>
                 <div className="grid min-w-0">
                   <Link className="truncate font-medium hover:underline" href={`/e/${e.slug}`}>{e.name}</Link>
-                  <span className="text-sm text-muted-foreground">{e.slug}</span>
+                  <span className="font-mono text-xs text-muted-foreground">{e.slug}</span>
                 </div>
                 {roleBadge(e.role)}
               </Row>
@@ -58,7 +58,7 @@ export default async function Home() {
                   <KindIcon kind={r.badge} className="mt-0.5" />
                   <div className="grid min-w-0">
                     <Link className="truncate font-medium hover:underline" href={r.href}>{r.title}</Link>
-                    <span className="text-sm text-muted-foreground">{r.meta}</span>
+                    <span className="text-xs text-muted-foreground">{r.meta}</span>
                   </div>
                 </div>
               </Row>

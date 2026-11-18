@@ -10,7 +10,7 @@ import { listEntities } from '@/domain/entities';
 import { listUsers } from '@/domain/users';
 import { getCtx } from '@/runtime';
 import { createEntityForm, setUserStatusForm } from '@/web/actions';
-import { Empty, Field, Page, PageHeader, Row, RowList, Section } from '@/web/page';
+import { Empty, Field, Page, PageHeader, Row, RowList, Section, SectionGrid } from '@/web/page';
 import { currentActor, requireUser } from '@/web/session';
 import { ActionForm } from '@/web/ui';
 
@@ -38,15 +38,15 @@ export default async function AdminPage({ searchParams }: PageProps<'/admin'>) {
         )}
       />
 
-      <div className="grid items-start gap-6 md:grid-cols-2">
-        <Section title="Entities" flush>
+      <SectionGrid>
+        <Section title="Entities" description="Organizations and teams hosted on this instance." flush>
           {entities.length ? (
             <RowList>
               {entities.map((e) => (
                 <Row key={e.id}>
                   <div className="grid min-w-0">
                     <Link className="truncate font-medium hover:underline" href={`/e/${e.slug}`}>{e.name}</Link>
-                    <span className="text-sm text-muted-foreground">{e.slug}</span>
+                    <span className="font-mono text-xs text-muted-foreground">{e.slug}</span>
                   </div>
                   <Button variant="outline" size="sm" asChild><Link href={`/e/${e.slug}/settings`}>Settings</Link></Button>
                 </Row>
@@ -65,7 +65,7 @@ export default async function AdminPage({ searchParams }: PageProps<'/admin'>) {
             <div><Button type="submit">Create entity</Button></div>
           </ActionForm>
         </Section>
-      </div>
+      </SectionGrid>
 
       <Section
         title="Users"
@@ -81,22 +81,22 @@ export default async function AdminPage({ searchParams }: PageProps<'/admin'>) {
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead className="pl-(--card-spacing)">User</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead className="pr-(--card-spacing)"><span className="sr-only">Actions</span></TableHead>
+                <TableHead>User</TableHead>
+                <TableHead className="w-60">Status</TableHead>
+                <TableHead className="w-28 text-right"><span className="sr-only">Actions</span></TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {users.map((u) => (
                 <TableRow key={u.id}>
-                  <TableCell className="pl-(--card-spacing)">
-                    <div className="flex items-center gap-2 font-medium"><Link className="hover:underline" href={`/admin/users/${u.id}`}>{u.name}</Link>{u.isInstanceAdmin && <Badge>instance admin</Badge>}{!u.canCreateTokens && <Badge variant="outline">tokens off</Badge>}</div>
-                    <div className="text-muted-foreground">{u.email}</div>
+                  <TableCell>
+                    <div className="flex min-w-0 flex-wrap items-center gap-2 font-medium"><Link className="truncate hover:underline" href={`/admin/users/${u.id}`}>{u.name}</Link>{u.isInstanceAdmin && <Badge>instance admin</Badge>}{!u.canCreateTokens && <Badge variant="outline">tokens off</Badge>}</div>
+                    <div className="truncate text-xs text-muted-foreground">{u.email}</div>
                   </TableCell>
                   <TableCell>
                     <Badge variant={u.status === 'active' ? 'secondary' : 'destructive'}>{u.status}</Badge>
                   </TableCell>
-                  <TableCell className="pr-(--card-spacing) text-right">
+                  <TableCell className="text-right">
                     {u.id !== user.userId && (
                       <ActionForm
                         action={setUserStatusForm}

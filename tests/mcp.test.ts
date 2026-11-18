@@ -35,7 +35,7 @@ describe('mcp tools', () => {
   it('lists the fixed tool set', async () => {
     const c = await connect({ userId: 'm' });
     const names = (await c.listTools()).tools.map((t) => t.name).sort();
-    expect(names).toEqual(['add_comment', 'get_artifact', 'list_artifacts', 'list_comments', 'list_entities', 'list_projects', 'publish_artifact', 'read_artifact_file', 'reply_comment', 'resolve_comment', 'set_tags', 'update_artifact']);
+    expect(names).toEqual(['add_comment', 'get_artifact', 'list_artifacts', 'list_comments', 'list_entities', 'list_projects', 'publish_artifact', 'read_artifact_file', 'reply_comment', 'resolve_comment', 'search', 'set_tags', 'update_artifact']);
   });
 
   it('publish then get roundtrip (auto-creates project)', async () => {
@@ -83,6 +83,24 @@ describe('mcp tools', () => {
     const r = await call(c, 'list_projects', { entity: 'acme' });
     expect(r.isError).toBe(true);
     expect(r.content[0].text).toBe('not_found: entity not found');
+  });
+
+  it('search searches title + content, puts title matches first, and hides inaccessible entities', async () => {
+    const c = await connect({ userId: 'm' });
+    await call(c, 'publish_artifact', { entity: 'acme', title: 'Telemetry Spec', kind: 'markdown', content: 'Metrics overview' });
+    await call(c, 'publish_artifact', { entity: 'acme', project: 'ops', title: 'Alerting Runbook', kind: 'markdown', content: 'Inspect telemetry ingestion latency here.' });
+
+    const hits = json(await call(c, 'search', { query: 'telemetry', entity: 'acme' }));
+    expect(hits.map((h: { title: string; match: string }) => [h.title, h.match])).toEqual([
+      ['Telemetry Spec', 'title'],
+      ['Alerting Runbook', 'content'],
+    ]);
+    expect(hits[1].snippet).toContain('telemetry ingestion');
+
+    const stranger = await connect({ userId: 'stranger' });
+    const denied = await call(stranger, 'search', { query: 'telemetry', entity: 'acme' });
+    expect(denied.isError).toBe(true);
+    expect(denied.content[0].text).toBe('not_found: entity not found');
   });
 });
 

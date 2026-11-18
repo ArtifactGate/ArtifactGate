@@ -43,7 +43,7 @@ export function CommentsToggle({ openCount }: { openCount: number }) {
   return (
     <Button variant={open ? 'secondary' : 'outline'} size="sm" onClick={() => setOpen(!open)} aria-pressed={open}>
       <MessageSquareIcon />Comments
-      {openCount > 0 && <Badge className="h-4 min-w-4 px-1 text-[10px] tabular-nums">{openCount}</Badge>}
+      {openCount > 0 && <Badge className="h-5 min-w-5 px-1.5 text-xs tabular-nums">{openCount}</Badge>}
     </Button>
   );
 }

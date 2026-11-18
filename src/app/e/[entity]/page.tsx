@@ -1,6 +1,7 @@
 import { entityTitle } from '@/web/titles';
 import Link from 'next/link';
-import { PlusIcon, SearchIcon, SettingsIcon, XIcon } from 'lucide-react';
+import { PlusIcon, SearchIcon, SettingsIcon, Share2Icon, XIcon } from 'lucide-react';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { listDeletedArtifacts } from '@/domain/artifacts';
@@ -11,6 +12,7 @@ import { listTags } from '@/domain/tags';
 import { getCtx } from '@/runtime';
 import { cn } from '@/lib/utils';
 import { createProjectForm, restoreArtifactForm } from '@/web/actions';
+import { Highlight } from '@/web/highlight';
 import { Empty, Page, PageHeader, Row, RowList, Section } from '@/web/page';
 import { currentActor, fmtDate, orNotFound, requireUser } from '@/web/session';
 import { KindIcon } from '@/web/kind-icon';
@@ -93,7 +95,7 @@ export default async function EntityPage({ params, searchParams }: PageProps<'/e
           <ActionForm action={createProjectForm} className="flex gap-2">
             <input type="hidden" name="entityId" value={e.id} />
             <Input name="name" required placeholder="New project name" aria-label="New project name" className="h-8 w-44 sm:w-56" />
-            <Button size="sm" type="submit"><PlusIcon />Create</Button>
+            <Button type="submit"><PlusIcon />Create</Button>
           </ActionForm>
         )}
       >
@@ -103,8 +105,8 @@ export default async function EntityPage({ params, searchParams }: PageProps<'/e
             {view.tags.length > 0 && view.match === 'any' && <input type="hidden" name="match" value="any" />}
             {view.tags.length > 0 && view.deep && <input type="hidden" name="deep" value="1" />}
             {view.sort === 'name' && <input type="hidden" name="sort" value="name" />}
-            <Input type="search" name="q" defaultValue={view.q} placeholder="Search by title" aria-label="Search by title" className="h-8" />
-            <Button variant="outline" size="icon-sm" type="submit" aria-label="Search"><SearchIcon /></Button>
+            <Input type="search" name="q" defaultValue={view.q} placeholder="Search titles and content" aria-label="Search titles and content" className="h-8" />
+            <Button variant="outline" size="icon" type="submit" aria-label="Search"><SearchIcon /></Button>
           </form>
           {(tags.length > 0 || view.tags.length > 0) && (
             <div className="flex flex-wrap items-center gap-1.5" aria-label="Filter by tag">
@@ -121,7 +123,7 @@ export default async function EntityPage({ params, searchParams }: PageProps<'/e
               ))}
             </div>
           )}
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-muted-foreground">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-muted-foreground">
             {view.tags.length > 1 && (
               <span className="flex items-center gap-1">
                 Match
@@ -152,8 +154,18 @@ export default async function EntityPage({ params, searchParams }: PageProps<'/e
                 <div className="flex min-w-0 items-start gap-3">
                   <KindIcon kind={i.type === 'project' ? 'project' : i.kind ?? 'html'} className="mt-0.5" />
                   <div className="grid min-w-0 gap-1">
-                    <Link className="truncate font-medium hover:underline" href={(i.type === 'project' ? projectPath : artifactPath)(e.slug, i.slug)}>{i.title}</Link>
-                    <span className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+                    <div className="flex min-w-0 flex-wrap items-center gap-2">
+                      <Link className="truncate font-medium hover:underline" href={(i.type === 'project' ? projectPath : artifactPath)(e.slug, i.slug)}>
+                        {view.q ? <Highlight text={i.title} query={view.q} /> : i.title}
+                      </Link>
+                      {i.match === 'content' && <Badge variant="outline">content match</Badge>}
+                    </div>
+                    {view.q && i.snippet && (
+                      <p className="line-clamp-2 text-xs text-muted-foreground">
+                        <Highlight text={i.snippet} query={view.q} />
+                      </p>
+                    )}
+                    <span className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                       {i.projectName && <span>in {i.projectName}</span>}
                       <span>updated {fmtDate(i.updatedAt)}</span>
                       <TagList tags={i.tags} />
@@ -161,7 +173,7 @@ export default async function EntityPage({ params, searchParams }: PageProps<'/e
                   </div>
                 </div>
                 {!i.projectId && (
-                  <Button variant="outline" size="sm" asChild><Link href={`${(i.type === 'project' ? projectPath : artifactPath)(e.slug, i.slug)}/share`}>Share</Link></Button>
+                  <Button variant="outline" size="sm" asChild><Link href={`${(i.type === 'project' ? projectPath : artifactPath)(e.slug, i.slug)}/share`}><Share2Icon />Share</Link></Button>
                 )}
               </Row>
             ))}
@@ -180,7 +192,7 @@ export default async function EntityPage({ params, searchParams }: PageProps<'/e
                   <KindIcon kind={a.kind} className="mt-0.5" />
                   <div className="grid min-w-0">
                     <span className="truncate font-medium">{a.title}</span>
-                    <span className="text-sm text-muted-foreground">deleted {fmtDate(a.deleted_at)}</span>
+                    <span className="text-xs text-muted-foreground">deleted {fmtDate(a.deleted_at)}</span>
                   </div>
                 </div>
                 <ActionForm action={restoreArtifactForm}>

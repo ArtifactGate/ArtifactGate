@@ -10,6 +10,7 @@ export interface ArtifactsTable {
   id: string; entity_id: string; project_id: string | null; slug: string; title: string; kind: 'html' | 'markdown';
   created_by: string; current_version_id: string | null; created_at: string; updated_at: string; deleted_at: string | null;
 }
+export interface ArtifactSearchTable { artifact_id: string; version_id: string; body_text: string; updated_at: string }
 export interface VersionsTable { id: string; artifact_id: string; number: number; created_by_user: string; created_by_token: string | null; message: string | null; created_at: string }
 export interface VersionFilesTable { version_id: string; path: string; blob_sha256: string; size: number; content_type: string }
 export interface ShareMembersTable { target_type: 'project' | 'artifact'; target_id: string; user_id: string; role: 'viewer' | 'commenter' | 'editor' | 'owner'; source: string; created_at: string }
@@ -58,6 +59,7 @@ export interface DB {
   entity_members: EntityMembersTable;
   projects: ProjectsTable;
   artifacts: ArtifactsTable;
+  artifact_search: ArtifactSearchTable;
   versions: VersionsTable;
   version_files: VersionFilesTable;
   share_members: ShareMembersTable;

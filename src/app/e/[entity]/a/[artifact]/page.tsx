@@ -1,6 +1,6 @@
 import { artifactTitle } from '@/web/titles';
 import Link from 'next/link';
-import { GitCompareIcon, SettingsIcon, UsersIcon } from 'lucide-react';
+import { GitCompareIcon, SettingsIcon, Share2Icon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Separator } from '@/components/ui/separator';
@@ -59,11 +59,11 @@ export default async function ArtifactPage({ params, searchParams }: PageProps<'
               { href: `/e/${breadcrumb.entity.slug}`, label: breadcrumb.entity.slug },
               ...(breadcrumb.project ? [{ href: back, label: breadcrumb.project.slug }] : []),
             ]} />
-            <h1 className="flex items-center gap-2 truncate text-lg font-semibold tracking-tight">
+            <h1 className="flex items-center gap-2 truncate text-sm font-semibold tracking-tight">
               <span className="truncate">{artifact.title}</span>
               <KindBadge kind={artifact.kind} />
             </h1>
-            <p className="flex min-w-0 flex-wrap items-center gap-2 text-sm text-muted-foreground">
+            <p className="flex min-w-0 flex-wrap items-center gap-2 text-xs text-muted-foreground">
               <span className="truncate">v{version.number} · {fmtDate(version.created_at)}{version.message ? ` · ${version.message}` : ''}</span>
               <TagList tags={tags} />
             </p>
@@ -80,12 +80,12 @@ export default async function ArtifactPage({ params, searchParams }: PageProps<'
               </Button>
             )}
             <CommentsToggle openCount={openThreads} />
-            {tagEditor && <TagEditor type="artifact" id={artifact.id} current={tags} {...tagEditor} action={setTagsForm} />}
+            {tagEditor && <TagEditor type="artifact" id={artifact.id} current={tags} {...tagEditor} action={setTagsForm} triggerSize="sm" />}
             <CopyButton text={link} label="Copy link" />
             <PrintButton />
             <PresentButton />
             {isOwner && !artifact.project_id && (
-              <Button variant="outline" size="sm" asChild><Link href={`${self}/share`}><UsersIcon />Share</Link></Button>
+              <Button size="sm" asChild><Link href={`${self}/share`}><Share2Icon />Share</Link></Button>
             )}
             {isOwner && (
               <Popover>
