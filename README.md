@@ -30,7 +30,7 @@ Then ask the agent to "publish this plan to artifactgate in entity acme, project
 
 ## Sign-in setup
 
-Sign-in is OIDC. The callback URL to register with any provider is `${APP_URL}/auth/callback` (e.g. `http://localhost:3000/auth/callback`).
+Sign-in is OIDC (SSO), email + password, or both. The OIDC callback URL to register with any provider is `${APP_URL}/auth/callback` (e.g. `http://localhost:3000/auth/callback`).
 
 **First admin.** Set `BOOTSTRAP_ADMIN_EMAIL`: the first login with that (verified) email becomes instance admin. Or run `pnpm admin create-admin --email you@example.com` before the first login: a user created by the CLI (instance admin, or entity admin via `create-entity --admin-email`) has no login yet, so their first sign-in with a verified matching email binds that login to the account. Once an account has a login, another provider with the same email must be linked while signed in (Account → Linked accounts).
 
@@ -40,7 +40,26 @@ Sign-in is OIDC. The callback URL to register with any provider is `${APP_URL}/a
 
 **Authentik.** Create an OAuth2/OpenID provider and an application using it; set the redirect URI to the callback URL. Use the provider's "OpenID Configuration Issuer" as the issuer (it ends with `/`).
 
-**Invites** are copy-a-link: ArtifactGate does not send email.
+**Invites** always show a copy-able link. With SMTP configured they are also emailed.
+
+### Email + password
+
+Off until you set `PASSWORD_PEPPER` (32+ random bytes, e.g. `openssl rand -hex 32`; `PASSWORD_PEPPER_FILE` works too). Then:
+
+- Accounts are still invite-only: an invite link opened while signed out offers "Create an account" (name + password). That proves the email.
+- Passwords: 12–128 characters, not a common password, not containing the email's name. Stored as `bcrypt(HMAC-SHA256(pepper, password))`, cost `BCRYPT_ROUNDS` (default 12).
+- 5 wrong passwords per email (and per client IP, if `CLIENT_IP_HEADER` is set) lock sign-in for 15 minutes.
+- Account → Password: set (SSO users) or change a password, confirm the email. Setting, changing or resetting signs out the other browsers.
+- An SSO login whose verified email matches a password account that has no SSO link yet joins that account, but only if the account's email is confirmed.
+- Forgot password emails a 1-hour link (needs SMTP). Without SMTP, an instance admin makes a reset link on the user's admin page and sends it by hand.
+
+> **Back up the pepper.** Without it no password can be checked: every password sign-in fails (SSO keeps working). Lost pepper = everyone resets.
+
+**Rotating the pepper:** move the current values to `PASSWORD_PEPPER_PREVIOUS` + `PASSWORD_PEPPER_PREVIOUS_VERSION`, set a new `PASSWORD_PEPPER` and a higher `PASSWORD_PEPPER_VERSION`, restart. Each user is re-hashed with the new pepper at their next sign-in. Drop the previous pepper once old hashes are gone (`select count(*) from password_credentials where pepper_version = <old>`); anyone still on it then needs a reset link.
+
+**Mail:** `SMTP_URL=smtp://user:pass@host:587` (or `smtps://…:465`; `SMTP_URL_FILE` works) and `MAIL_FROM="ArtifactGate <noreply@example.com>"`. A failed send is logged and the UI shows the link to copy instead.
+
+**Client IP:** set `CLIENT_IP_HEADER` to the header your reverse proxy sets (`cf-connecting-ip` behind Cloudflare, `x-forwarded-for` behind nginx/Traefik — the last entry is used). Unset = no per-IP limits; never point it at a header clients can send straight to the app.
 
 ### Local dev with the stub IdP
 

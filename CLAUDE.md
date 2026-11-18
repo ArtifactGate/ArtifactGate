@@ -12,6 +12,7 @@ Next.js (App Router) + TypeScript, Tailwind v4 + shadcn/ui (Radix base, zinc neu
 - `pnpm test` — full suite on SQLite
 - `docker compose -f docker-compose.dev.yml up -d && pnpm test:pg` — same suite on Postgres (port 55432)
 - `pnpm typecheck`, `pnpm lint`
+- SQLite: `createDb` creates the database file's folder; the blob store creates `STORAGE_PATH` on first write.
 - `pnpm tsx tests/helpers/stub-idp.ts --serve` — local stub OIDC provider on :4000 (`STUB_PORT`, `STUB_EMAIL`), auto-approves; dev/tests only
 - `pnpm admin <cmd>` — bootstrap CLI in `scripts/admin.mts` (create-admin, create-entity, create-token, migrate); runs as SYSTEM actor, never import it from HTTP code
 
@@ -30,6 +31,15 @@ Next.js (App Router) + TypeScript, Tailwind v4 + shadcn/ui (Radix base, zinc neu
 - Keep the rogue-key test: it guards the `enableNonRepudiationChecks` requirement above.
 - API tokens: users may create them unless an instance admin turns it off (`users.can_create_tokens`, `setTokenPermission` in `src/auth/tokens.ts`); turning it off also revokes their live tokens. Instance admins (signed in, not via a token) can list/revoke any user's tokens at `/admin/users/<id>`. The CLI (SYSTEM) is exempt.
 - Web server actions take the actor from the session only (never from input) and authorize before any lookup that could reveal existence.
+
+## Passwords
+- Off unless `PASSWORD_PEPPER` is set. Hash = `bcrypt(base64(HMAC-SHA256(pepper, pw)), BCRYPT_ROUNDS)` with `pepper_version` (`src/auth/passwords.ts`); a missing pepper version throws `PepperMissingError` → login refused + operator log, never "any password works". Old version / other cost → re-hash on login.
+- `src/auth/password-login.ts`: sign-in, set/change, in-memory throttle. `tryAttempt` checks AND counts before the first await (auth-hardening §1); keep the "20 concurrent → 5 evaluated" test. Unknown email runs `verifyDummy` (same bcrypt work). One message for every refusal.
+- `src/auth/password-reset.ts`: reset/verify tokens (`agr_`/`agv_`, sha256-stored, single-use, new one kills the old). Peek → policy → consume in the transaction, so a rejected password doesn't burn the link. Forgot-password always answers the same; its mail is sent un-awaited (no timing oracle).
+- `src/auth/password-account.ts`: the only place a password account is created — from a live invite, for an email with no account yet. Never add open sign-up.
+- Admission rule 4: a user with a password credential binds an SSO login iff `users.email_verified_at` is set. `email_verified_at` is set by invite sign-up, reset/verify links, and an SSO login whose verified email equals the user's email.
+- Client IP only via `CLIENT_IP_HEADER` (`src/auth/client-ip.ts`); unset → per-IP keys are skipped, never a shared bucket.
+- Mail: `src/auth/mailer.ts` (`sendMail` → false when unconfigured or failed; tests inject `ctx.mailer`). Signed-out forms: `src/web/auth-actions.ts` + `AuthForm`; `/verify/<token>` confirms on POST (mail scanners prefetch GETs).
 
 ## URLs
 - Readable paths: `/e/<entity>/p/<project>`, `/e/<entity>/a/<artifact>` (+ `/diff`, `/share`). Build them only via `projectPath`/`artifactPath` in `src/domain/locate.ts`. Artifact URLs omit the project so moves don't break links; slugs are unique per entity and kept on rename.
