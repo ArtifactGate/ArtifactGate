@@ -54,4 +54,4 @@ Set `CLIENT_IP_HEADER` to the header your reverse proxy sets (`cf-connecting-ip`
 
 ## API tokens
 
-Agents use personal API tokens (`ag_…`), created under **Account settings → API tokens** (or `pnpm admin create-token`). A token can be read-only (`read` scope: acts as viewer everywhere) and narrowed to one entity or project. Instance admins can turn token creation off for a user (this also revokes their live tokens) and list or revoke any user's tokens on **Admin → Users → <user>**.
+Agents use personal API tokens (`ag_…`), created under **Account settings → API tokens** (or `pnpm admin create-token`). A token can be read-only (`read` scope: acts as viewer everywhere) and narrowed to one entity. Instance admins can turn token creation off for a user (this also revokes their live tokens) and list or revoke any user's tokens on **Admin → Users → <user>**.

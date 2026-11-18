@@ -5,6 +5,7 @@ import path from 'node:path';
 import type { Ctx } from '@/domain/ctx';
 import { handleMcp } from '@/mcp/http';
 import { createApiToken } from '@/auth/tokens';
+import { readArtifactFile } from '@/domain/artifacts';
 import { main } from '../cli/ag.mjs';
 import { seed, testCtx } from './helpers/seed';
 
@@ -102,6 +103,62 @@ describe('ag cli', () => {
     expect(r.err).toMatch(/not_found/i);
     expect((await ag(['frobnicate'])).code).toBe(2);
     expect((await ag(['publish', dir])).code).toBe(2); // missing --entity/--title
+  });
+
+  it('refuses a token with control characters without printing it', async () => {
+    const r = await ag(['entities'], `${token}\ngarbage`);
+    expect(r.code).toBe(2);
+    expect(r.err).toMatch(/invalid characters/);
+    expect(r.err).not.toContain(token.slice(3, 15));
+  });
+
+  it('never shows config file contents when it is not JSON, and skips it when env is set', async () => {
+    const secret = 'ag_SUPERSECRETVALUE';
+    const cfgDir = path.join(dir, 'xdg', 'artifactgate');
+    await fs.mkdir(cfgDir, { recursive: true });
+    await fs.writeFile(path.join(cfgDir, 'config.json'), secret);
+    const io = (env: Record<string, string>) => {
+      const o = { err: '', out: '' };
+      return { o, io: { fetch: (url: string, init: RequestInit) => handleMcp(ctx, new Request(url, init)), env: { XDG_CONFIG_HOME: path.join(dir, 'xdg'), ...env }, stdout: (s: string) => { o.out += s; }, stderr: (s: string) => { o.err += s; } } };
+    };
+    const a = io({});
+    expect(await main(['entities'], a.io)).toBe(2);
+    expect(a.o.err).toMatch(/not valid JSON/);
+    expect(a.o.err).not.toContain('SUPERSE');
+    const b = io({ AG_URL: 'http://localhost:3000', AG_TOKEN: token });
+    expect(await main(['entities'], b.io)).toBe(0);
+  });
+
+  it('does not follow redirects', async () => {
+    let seen: RequestInit | undefined;
+    const code = await main(['entities'], {
+      fetch: async (_u: string, init: RequestInit) => { seen = init; return new Response('{}', { status: 200 }); },
+      env: { AG_URL: 'http://x', AG_TOKEN: token }, stdout: () => {}, stderr: () => {}, readConfig: async () => ({}),
+    });
+    expect(code).toBe(0);
+    expect(seen?.redirect).toBe('error');
+  });
+
+  it('stores non-UTF-8 text files in a directory byte-identical', async () => {
+    const site = path.join(dir, 'l1');
+    await fs.mkdir(site);
+    await fs.writeFile(path.join(site, 'index.html'), '<p>hi</p>');
+    const latin1 = Buffer.from([0x63, 0x61, 0x66, 0xe9]); // "café" in Latin-1
+    await fs.writeFile(path.join(site, 'notes.txt'), latin1);
+    const { artifact_id } = (await ag(['publish', site, '--entity', 'acme', '--title', 'L1'])).json();
+    const { bytes } = await readArtifactFile(ctx, { userId: 'm' }, { artifactId: artifact_id, path: 'notes.txt' });
+    expect(Buffer.compare(Buffer.from(bytes), latin1)).toBe(0);
+  });
+
+  it('refuses a single binary or non-UTF-8 file', async () => {
+    const pdf = path.join(dir, 'report.pdf');
+    await fs.writeFile(pdf, Buffer.from([0x25, 0x50, 0xff, 0x00]));
+    expect((await ag(['publish', pdf, '--entity', 'acme', '--title', 'R'])).code).toBe(2);
+    const bad = path.join(dir, 'bad.html');
+    await fs.writeFile(bad, Buffer.from([0x3c, 0x70, 0xe9]));
+    const r = await ag(['publish', bad, '--entity', 'acme', '--title', 'B']);
+    expect(r.code).toBe(2);
+    expect(r.err).toMatch(/UTF-8/);
   });
 
   it('surfaces a directory without an entry file as a tool error', async () => {

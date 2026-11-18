@@ -35,14 +35,14 @@ The token is never printed. Prefer the env var or config file over `--token` (fl
 
 ## Publishing files
 
-- **A file** becomes the artifact's single entry: `.md`/`.markdown` → Markdown (`index.md`), anything else → HTML (`index.html`).
-- **A directory** is sent whole, paths relative to it. It needs `index.html` (HTML) or `index.md` (Markdown); the kind is guessed from which exists, or set it with `--kind`. Dotfiles and `node_modules` are skipped. Text files (`html htm md css js json svg txt`) go as UTF-8, everything else base64.
+- **A file** becomes the artifact's single entry: `.md`/`.markdown` → Markdown (`index.md`), `.html`/`.htm`/`.txt` → HTML (`index.html`). It must be UTF-8 text; other files (images, PDFs, …) go in a directory.
+- **A directory** is sent whole, paths relative to it. It needs `index.html` (HTML) or `index.md` (Markdown); the kind is guessed from which exists, or set it with `--kind`. Dotfiles and `node_modules` are skipped. Every file is sent base64, so bytes are stored exactly.
 - One version can be at most `MAX_UPLOAD_BYTES` (default 25 MB).
 
 ## Output and exit codes
 
 - Success: the tool's JSON on stdout, exit **0**. `read --out` writes the raw file and prints a short summary.
-- Server or tool refusal (bad token, `not_found`, `forbidden`, `invalid_input`, network): message on stderr, exit **1**.
+- Server or tool refusal (bad token, `not_found`, `forbidden`, `invalid_input`, network): message on stderr, exit **1**. Redirects are not followed: point `AG_URL` at the final https URL.
 - Wrong usage (unknown command, missing argument): message on stderr, exit **2**.
 
 `not_found` means missing **or** not shared with you.

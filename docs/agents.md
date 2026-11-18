@@ -2,7 +2,7 @@
 
 Agents talk to ArtifactGate with a personal **API token** (`ag_…`). Create one under **Account settings → API tokens** (the page also shows ready-made setup snippets with your URL), or on the server with `pnpm admin create-token --email you@example.com --name laptop`.
 
-A token acts as you. Pick **read** scope for an agent that should only look, and narrow it to one entity or project if you like. Treat it like a password.
+A token acts as you. Pick **read** scope for an agent that should only look, and narrow it to one entity if you like. Treat it like a password.
 
 There are two ways in — use MCP when the agent supports it, the CLI otherwise. Both call the same tools and return the same JSON.
 

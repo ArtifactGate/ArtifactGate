@@ -50,7 +50,7 @@ When asked to address feedback:
 | `resolve_comment {comment_id, resolved}` | `ag resolve <comment_id> [--reopen]` |
 | `set_tags {target_type, target, entity?, tags}` | `ag tags project <slug> --entity e [tag...]` / `ag tags artifact <id> [tag...]` |
 
-CLI notes: `publish`/`update` take a file (`.md` → markdown, else html) or a directory (all files, dotfiles and `node_modules` skipped; binary files are sent base64). For multi-file HTML, write the files to a temp directory and publish the directory. Exit code 1 = server refused (message on stderr), 2 = wrong usage.
+CLI notes: `publish`/`update` take a UTF-8 text file (`.md` → markdown, `.html`/`.txt` → html) or a directory (all files, dotfiles and `node_modules` skipped; images and other binaries must go in a directory). For multi-file HTML, write the files to a temp directory and publish the directory. Exit code 1 = server refused (message on stderr), 2 = wrong usage.
 
 ## Rules
 

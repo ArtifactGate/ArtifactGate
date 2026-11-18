@@ -37,7 +37,7 @@ Usage: ag <command> [args] [options]
 Connection: --url/--token, else AG_URL/AG_TOKEN, else ~/.config/artifactgate/config.json
 ({"url": "https://ag.example.com", "token": "ag_…"}).
 Output is JSON on stdout. Exit codes: 0 ok, 1 server/tool error, 2 usage error.
-Publishing a directory skips dotfiles and node_modules.`;
+A single file must be UTF-8 .html/.md/.txt; a directory is sent whole (dotfiles and node_modules skipped).`;
 
 const OPTIONS = {
   url: { type: 'string' }, token: { type: 'string' },
@@ -47,18 +47,24 @@ const OPTIONS = {
   unresolved: { type: 'boolean' }, quote: { type: 'string' }, file: { type: 'string' }, reopen: { type: 'boolean' },
   help: { type: 'boolean', short: 'h' },
 };
-const TEXT = /\.(html|htm|md|css|js|json|svg|txt)$/i; // same list as src/domain/paths.ts isTextPath
+const SINGLE = /\.(html|htm|md|markdown|txt)$/i; // files that can be a whole artifact on their own
 
 class Usage extends Error {}
 class Failure extends Error {}
 
 async function defaultReadConfig(env) {
-  const base = env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config');
+  const file = path.join(env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config'), 'artifactgate', 'config.json');
+  let text;
   try {
-    return JSON.parse(await fs.readFile(path.join(base, 'artifactgate', 'config.json'), 'utf8'));
+    text = await fs.readFile(file, 'utf8');
   } catch (e) {
     if (e.code === 'ENOENT') return {};
-    throw new Usage(`cannot read ~/.config/artifactgate/config.json: ${e.message}`);
+    throw new Usage(`cannot read ${file} (${e.code})`);
+  }
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new Usage(`${file} is not valid JSON`); // never echo the parser's snippet: it would show part of the token
   }
 }
 
@@ -73,15 +79,21 @@ async function walk(root, rel = '') {
   return out;
 }
 
-/** A file becomes `content`; a directory becomes `files[]` (text as utf8, everything else base64). */
+/** A text file becomes `content`; a directory becomes `files[]`, all base64 so bytes are stored exactly. */
 async function readBody(p) {
   const st = await fs.stat(p).catch(() => { throw new Usage(`no such file or directory: ${p}`); });
-  if (!st.isDirectory()) return { kind: /\.(md|markdown)$/i.test(p) ? 'markdown' : 'html', body: { content: await fs.readFile(p, 'utf8') } };
+  if (!st.isDirectory()) {
+    if (!SINGLE.test(p)) throw new Usage(`${p}: a single file must be .html, .md or .txt; put other files in a directory with an index.html or index.md`);
+    let content;
+    try {
+      content = new TextDecoder('utf-8', { fatal: true }).decode(await fs.readFile(p));
+    } catch {
+      throw new Usage(`${p} is not valid UTF-8 text`);
+    }
+    return { kind: /\.(md|markdown)$/i.test(p) ? 'markdown' : 'html', body: { content } };
+  }
   const names = await walk(p);
-  const files = await Promise.all(names.map(async (n) => {
-    const bytes = await fs.readFile(path.join(p, n));
-    return TEXT.test(n) ? { path: n, content: bytes.toString('utf8'), encoding: 'utf8' } : { path: n, content: bytes.toString('base64'), encoding: 'base64' };
-  }));
+  const files = await Promise.all(names.map(async (n) => ({ path: n, content: (await fs.readFile(path.join(p, n))).toString('base64'), encoding: 'base64' })));
   return { kind: names.includes('index.md') && !names.includes('index.html') ? 'markdown' : 'html', body: { files } };
 }
 
@@ -165,21 +177,29 @@ export async function main(argv, io = {}) {
       default: throw new Usage(`unknown command: ${cmd}`);
     }
 
-    const cfg = await readConfig();
-    const url = (o.url ?? env.AG_URL ?? cfg.url ?? '').replace(/\/+$/, '');
-    const token = o.token ?? env.AG_TOKEN ?? cfg.token;
+    let url = o.url ?? env.AG_URL;
+    let token = o.token ?? env.AG_TOKEN;
+    if (!url || !token) { // config file only when needed: a broken one shouldn't block env users
+      const cfg = await readConfig();
+      url ??= cfg.url;
+      token ??= cfg.token;
+    }
     if (!url || !token) throw new Usage('no server configured: set AG_URL and AG_TOKEN (or ~/.config/artifactgate/config.json)');
+    url = String(url).replace(/\/+$/, '');
+    // A bad header value makes fetch throw with the whole header in the message: check first, never echo it.
+    if (typeof token !== 'string' || !/^[\x21-\x7e]+$/.test(token)) throw new Usage('token contains invalid characters (check for line breaks or quotes)');
 
     const rpc = call ? { method: 'tools/call', params: { name: call[0], arguments: call[1] } } : { method: 'tools/list', params: {} };
     let res;
     try {
       res = await doFetch(`${url}/mcp`, {
         method: 'POST',
+        redirect: 'error', // never resend the token elsewhere; a POST can't survive a redirect anyway
         headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
         body: JSON.stringify({ jsonrpc: '2.0', id: 1, ...rpc }),
       });
     } catch (e) {
-      throw new Failure(`cannot reach ${url}: ${e.cause?.message ?? e.message}`);
+      throw new Failure(`cannot reach ${url}/mcp: ${e.cause?.code ?? e.cause?.message ?? e.message} (redirects are not followed: set AG_URL to the final https URL)`);
     }
     if (res.status === 401) throw new Failure('unauthorized: the server rejected the token (check AG_TOKEN; it may be revoked or expired)');
     if (res.status === 413) throw new Failure('request body too large: the server limits upload size (MAX_UPLOAD_BYTES)');
