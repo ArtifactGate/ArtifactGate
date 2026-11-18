@@ -39,6 +39,7 @@ Any other MCP client: HTTP transport, URL above, header `Authorization: Bearer a
 | Tool | Does |
 |---|---|
 | `list_entities` | Entities you belong to or have content shared from |
+| `search` | Find entities, projects and artifacts by title and content (`query`, optional `entity`, `limit` ≤ 50); title matches rank first, content hits carry a snippet |
 | `list_projects` | Projects in an entity (filter: `tags`, `match` = `all`/`any`) |
 | `list_artifacts` | Artifacts in an entity or project (same filters) |
 | `publish_artifact` | New artifact (`content` or `files`, `kind` = `html`/`markdown`, optional `project`, `tags`, `message`). Unknown project names are created. |

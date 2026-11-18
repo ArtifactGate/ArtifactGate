@@ -14,6 +14,7 @@ const HELP = `ag — ArtifactGate CLI
 Usage: ag <command> [args] [options]
 
   entities                                   Entities you can see
+  search <query> [--entity e] [--limit n]    Search titles and artifact content
   projects <entity> [--tag t]... [--any]     Projects in an entity
   list <entity> [--project p] [--tag t]... [--any]
                                              Artifacts in an entity / project
@@ -45,7 +46,7 @@ const OPTIONS = {
   tag: { type: 'string', multiple: true }, any: { type: 'boolean' },
   message: { type: 'string', short: 'm' }, version: { type: 'string' }, out: { type: 'string' },
   unresolved: { type: 'boolean' }, quote: { type: 'string' }, file: { type: 'string' }, reopen: { type: 'boolean' },
-  help: { type: 'boolean', short: 'h' },
+  limit: { type: 'string' }, help: { type: 'boolean', short: 'h' },
 };
 const SINGLE = /\.(html|htm|md|markdown|txt)$/i; // files that can be a whole artifact on their own
 
@@ -133,6 +134,7 @@ export async function main(argv, io = {}) {
     let call;
     switch (cmd) {
       case 'entities': call = ['list_entities', {}]; break;
+      case 'search': call = ['search', { query: need(pos[0], '<query>'), ...(o.entity ? { entity: o.entity } : {}), limit: int(o.limit, 'limit') }]; break;
       case 'projects': call = ['list_projects', { entity: need(pos[0], '<entity>'), ...tagFilter(o) }]; break;
       case 'list': call = ['list_artifacts', { entity: need(pos[0], '<entity>'), ...(o.project ? { project: o.project } : {}), ...tagFilter(o) }]; break;
       case 'publish': {

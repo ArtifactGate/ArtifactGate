@@ -16,6 +16,7 @@ The token is never printed. Prefer the env var or config file over `--token` (fl
 | Command | MCP tool |
 |---|---|
 | `ag entities` | `list_entities` |
+| `ag search <query> [--entity e] [--limit n]` | `search` |
 | `ag projects <entity> [--tag t]... [--any]` | `list_projects` |
 | `ag list <entity> [--project p] [--tag t]... [--any]` | `list_artifacts` |
 | `ag publish <file\|dir> --entity e --title t [--project p] [--kind html\|markdown] [--tag t]... [-m msg]` | `publish_artifact` |

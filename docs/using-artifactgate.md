@@ -39,7 +39,11 @@ Agents read and answer the same comments ([Connecting agents](agents.md#review-l
 
 Projects and artifacts can carry tags. Tags belong to an entity, and matching ignores case. Editors set tags on the project page or in the viewer; entity members can create new tags by typing them, outside collaborators can only reuse existing ones. Entity admins rename, merge and delete tags in **Entity settings**.
 
-The entity page filters by tags (all or any), searches titles, sorts, and can include artifacts inside matching projects. Filters live in the URL, so a view can be shared.
+The entity page filters by tags (all or any), searches titles and artifact content (title matches first), sorts, and can include artifacts inside matching projects. Filters live in the URL, so a view can be shared.
+
+## Search
+
+Press `⌘K` (or `Ctrl+K`), or click **Search…** in the top bar, to search every entity, project and artifact you can see, by title and content. Title matches rank ahead of content matches. Agents use the `search` tool ([Connecting agents](agents.md#tools)).
 
 ## Library
 

@@ -76,6 +76,17 @@ describe('ag cli', () => {
     expect((await ag(['list', 'acme'])).json()).toHaveLength(1);
   });
 
+  it('searches titles and content', async () => {
+    const md = path.join(dir, 's.md');
+    await fs.writeFile(md, '# Notes\n\nTelemetry budget for Q4');
+    const { artifact_id } = (await ag(['publish', md, '--entity', 'acme', '--title', 'Notes'])).json();
+    const r = await ag(['search', 'telemetry', '--entity', 'acme', '--limit', '5']);
+    expect(r.code).toBe(0);
+    expect(r.json().map((h: { artifact_id: string }) => h.artifact_id)).toContain(artifact_id);
+    expect((await ag(['search'])).code).toBe(2);
+    expect((await ag(['search', 'x', '--limit', '0'])).code).toBe(2);
+  });
+
   it('runs the comment loop', async () => {
     const md = path.join(dir, 'p.md');
     await fs.writeFile(md, '# plan text');

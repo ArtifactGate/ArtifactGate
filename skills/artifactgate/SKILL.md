@@ -23,7 +23,7 @@ Both return the same JSON.
 ## Publish vs update
 
 - First time: `publish_artifact` → keep the returned `artifact_id` and `url`, give the user the `url`.
-- Changing something you (or someone) already published: `update_artifact` with that `artifact_id`. **Don't publish a second copy** — updating keeps history, diffs and comments together. If you lost the id, find it with `list_artifacts` (filter by project or tags).
+- Changing something you (or someone) already published: `update_artifact` with that `artifact_id`. **Don't publish a second copy** — updating keeps history, diffs and comments together. If you lost the id, find it with `search` (title or content) or `list_artifacts` (filter by project or tags).
 - Always pass a short version note (`message` / `-m`) saying what changed.
 
 ## Review loop
@@ -38,6 +38,7 @@ When asked to address feedback:
 | MCP tool | CLI |
 |---|---|
 | `list_entities` | `ag entities` |
+| `search {query, entity?, limit?}` | `ag search <query> [--entity e] [--limit n]` |
 | `list_projects {entity, tags?, match?}` | `ag projects <entity> [--tag t]... [--any]` |
 | `list_artifacts {entity, project?, tags?, match?}` | `ag list <entity> [--project p] [--tag t]... [--any]` |
 | `publish_artifact {entity, title, kind, content \| files, project?, tags?, message?}` | `ag publish <file\|dir> --entity e --title t [--project p] [--kind k] [--tag t]... [-m msg]` |
