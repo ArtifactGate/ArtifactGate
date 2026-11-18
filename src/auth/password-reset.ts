@@ -6,7 +6,7 @@ import { SYSTEM, type Actor, type Ctx } from '@/domain/ctx';
 import { InvalidInput, NotFound } from '@/domain/errors';
 import { requireInstanceAdmin } from '@/domain/users';
 import { sendMail } from './mailer';
-import { checkPasswordPolicy } from './passwords';
+import { checkPasswordPolicy, verifyPassword } from './passwords';
 import { hashWithCheckedPepper } from './pepper-check';
 
 // admin_reset = a link an instance admin copies by hand: it resets the password but proves nothing about the mailbox.
@@ -99,7 +99,12 @@ export async function resetPassword(ctx: Ctx, input: { token: string; password: 
     await trx.insertInto('password_credentials').values({ user_id: u.id, ...h, updated_at: at })
       .onConflict((oc) => oc.column('user_id').doUpdateSet({ hash: h.hash, pepper_version: h.pepper_version, updated_at: at })).execute();
     if (u.purpose === 'reset') {
-      await trx.updateTable('users').set({ email_verified_at: at }).where('id', '=', u.id).where('email_verified_at', 'is', null).execute();
+      const first = await trx.updateTable('users').set({ email_verified_at: at }).where('id', '=', u.id).where('email_verified_at', 'is', null).executeTakeFirst();
+      // First proof of the mailbox: whoever held the invite link before it may have minted tokens or linked an SSO identity.
+      if (Number(first.numUpdatedRows) === 1) {
+        await trx.updateTable('api_tokens').set({ revoked_at: at }).where('user_id', '=', u.id).where('revoked_at', 'is', null).execute();
+        await trx.deleteFrom('identities').where('user_id', '=', u.id).execute();
+      }
     }
     await trx.deleteFrom('sessions').where('user_id', '=', u.id).execute();
     await recordAudit(ctx, { actor: SYSTEM, action: 'password.reset.completed', targetType: 'user', targetId: u.id, metadata: { via: u.purpose } }, trx);
@@ -119,8 +124,17 @@ export async function sendVerification(ctx: Ctx, actor: Actor): Promise<boolean>
   });
 }
 
-export async function verifyEmail(ctx: Ctx, token: string): Promise<{ userId: string }> {
+/**
+ * Confirming a password account takes its password too: the inviter can pre-create the invitee's account with a
+ * password of their choosing, and a mailbox click alone would hand the victim that account. Mailbox + password proves
+ * the same person set it up. A mailbox owner who doesn't know the password uses "forgot password" instead.
+ */
+export async function verifyEmail(ctx: Ctx, token: string, password = ''): Promise<{ userId: string }> {
   const u = await peekToken(ctx, token, KIN.verify);
+  const pw = await ctx.db.selectFrom('password_credentials').select(['hash', 'pepper_version']).where('user_id', '=', u.id).executeTakeFirst();
+  if (pw && !(await verifyPassword(ctx.config, password, pw)).ok) {
+    throw new InvalidInput('Wrong password. If you did not set up this account, use "Forgot password" instead.', 'password');
+  }
   await ctx.db.transaction().execute(async (trx) => {
     await consumeToken(trx, token, KIN.verify, u.id);
     await trx.updateTable('users').set({ email_verified_at: iso() }).where('id', '=', u.id).where('email_verified_at', 'is', null).execute();

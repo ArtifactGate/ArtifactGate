@@ -35,7 +35,7 @@ export async function forgotPasswordAction(ctx: Ctx, fd: FormData, ip: string | 
 }
 
 export const resetPasswordAction = async (ctx: Ctx, fd: FormData) => resetPassword(ctx, { token: str(fd, 'token'), password: confirmedPassword(fd) });
-export const verifyEmailAction = async (ctx: Ctx, fd: FormData) => verifyEmail(ctx, str(fd, 'token'));
+export const verifyEmailAction = async (ctx: Ctx, fd: FormData) => verifyEmail(ctx, str(fd, 'token'), str(fd, 'password'));
 export const inviteAccountAction = async (ctx: Ctx, fd: FormData) =>
   createAccountFromInvite(ctx, { token: str(fd, 'token'), name: str(fd, 'name'), password: confirmedPassword(fd) });
 

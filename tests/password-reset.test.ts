@@ -230,3 +230,54 @@ describe('review fixes', async () => {
     expect(await verifiedAt(ctx, id)).not.toBeNull();
   });
 });
+
+describe('audit: inviter pre-creating the invitee account', async () => {
+  const { createAccountFromInvite } = await import('@/auth/password-account');
+  const now = () => new Date().toISOString();
+  const hijacked = async () => {
+    const t = await setup({ mail: true });
+    await t.s.entity('acme', 'boss');
+    await t.s.member('acme', 'boss', 'admin');
+    const inv = await createInvite(t.ctx, { userId: 'boss' }, { email: 'victim@x.com', scope: 'entity', targetId: 'acme', role: 'member' });
+    // The inviter uses their own link with a password they choose, then plants a token and an identity.
+    const { userId } = await createAccountFromInvite(t.ctx, { token: inv.url.split('/invite/')[1], name: 'V', password: PW });
+    await t.ctx.db.insertInto('api_tokens').values({ id: 'tok-a', user_id: userId, name: 'x', token_hash: 'h-a', scope: 'write', entity_id: null, project_id: null, last_used_at: null, expires_at: null, revoked_at: null, created_at: now() }).execute();
+    await t.ctx.db.insertInto('identity_providers').values({ id: 'p', kind: 'oidc', name: 'Evil', issuer: 'https://evil', client_id: 'c', client_secret_enc: 'x', enabled: 1, created_at: now() }).execute();
+    await t.ctx.db.insertInto('identities').values({ id: 'idn-a', user_id: userId, provider_id: 'p', issuer: 'https://evil', subject: 's', email: 'victim@x.com', created_at: now() }).execute();
+    t.sent.length = 0;
+    return { ...t, userId };
+  };
+
+  it('the verify link needs the account password: the mailbox owner cannot confirm an account someone else set up', async () => {
+    const { ctx, userId, sent } = await hijacked();
+    await sendVerification(ctx, { userId });
+    const token = linkIn(sent[0], 'verify');
+    await expect(verifyEmail(ctx, token)).rejects.toThrow(/password/);
+    await expect(verifyEmail(ctx, token, 'not the password at all')).rejects.toThrow(/password/);
+    expect(await verifiedAt(ctx, userId)).toBeNull();
+    await verifyEmail(ctx, token, PW); // whoever chose the password AND holds the mailbox: nothing to drop
+    expect(await verifiedAt(ctx, userId)).not.toBeNull();
+    expect(await ctx.db.selectFrom('identities').select('id').where('user_id', '=', userId).execute()).toHaveLength(1);
+  });
+
+  it('a mailed reset (first proof) drops the password, sessions, API tokens and linked identities set up before it', async () => {
+    const { ctx, userId, sent, ip } = await hijacked();
+    const sid = (await createSession(ctx, userId)).cookieValue;
+    await requestPasswordReset(ctx, { email: 'victim@x.com', ip });
+    await resetPassword(ctx, { token: linkIn(sent[0], 'reset'), password: 'quiet lantern 77 orchard' });
+    expect(await verifiedAt(ctx, userId)).not.toBeNull();
+    expect(await passwordLogin(ctx, { email: 'victim@x.com', password: PW, ip })).toEqual({ refused: 'invalid' });
+    expect(await getSessionUser(ctx, sid)).toBeNull();
+    expect((await ctx.db.selectFrom('api_tokens').select('revoked_at').where('id', '=', 'tok-a').executeTakeFirstOrThrow()).revoked_at).not.toBeNull();
+    expect(await ctx.db.selectFrom('identities').select('id').where('user_id', '=', userId).execute()).toEqual([]);
+  });
+
+  it('a reset on an already verified account keeps its API tokens and identities', async () => {
+    const { ctx, userId, sent, ip } = await hijacked();
+    await ctx.db.updateTable('users').set({ email_verified_at: now() }).where('id', '=', userId).execute();
+    await requestPasswordReset(ctx, { email: 'victim@x.com', ip });
+    await resetPassword(ctx, { token: linkIn(sent[0], 'reset'), password: 'quiet lantern 77 orchard' });
+    expect((await ctx.db.selectFrom('api_tokens').select('revoked_at').where('id', '=', 'tok-a').executeTakeFirstOrThrow()).revoked_at).toBeNull();
+    expect(await ctx.db.selectFrom('identities').select('id').where('user_id', '=', userId).execute()).toHaveLength(1);
+  });
+});
