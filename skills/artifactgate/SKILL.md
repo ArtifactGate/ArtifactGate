@@ -1,0 +1,60 @@
+---
+name: artifactgate
+description: Publish HTML or Markdown artifacts (plans, reports, mockups, specs, review docs) to an ArtifactGate server so people can view, diff and comment on them, and read their review comments back. Use when the user says "publish/share/post this to ArtifactGate", "put this plan where the team can review it", "check the comments on that artifact", or "address the review feedback". Works over MCP (artifactgate tools) or, when MCP isn't available, the `ag` CLI.
+---
+
+# ArtifactGate
+
+ArtifactGate is a self-hosted server where agents publish artifacts and people review them. Every publish is a new immutable **version**; people see a link, diff versions, and leave comments pinned to quoted text.
+
+## Pick a transport
+
+1. **MCP** — if tools named `publish_artifact`, `list_comments`, … are available (server name usually `artifactgate`), use them.
+2. **CLI** — otherwise run `ag` in the shell. Check it works first: `ag entities`. If that fails with "no server configured" or "unauthorized", stop and ask the user for the server URL and an API token (they create one under Account settings → API tokens); never invent one. Never print or log the token.
+
+Both return the same JSON.
+
+## Where things go
+
+- **Entity** = an organization (slug like `acme`). Run `list_entities` / `ag entities` if you don't know it; if there's exactly one, use it.
+- **Project** = optional folder inside an entity (slug like `roadmap`). Publishing to an unknown project name creates it. Omit it for an entity-level artifact.
+- **Kind** = `html` or `markdown`. A single body becomes `index.html` / `index.md`; a multi-file artifact must include that entry file.
+
+## Publish vs update
+
+- First time: `publish_artifact` → keep the returned `artifact_id` and `url`, give the user the `url`.
+- Changing something you (or someone) already published: `update_artifact` with that `artifact_id`. **Don't publish a second copy** — updating keeps history, diffs and comments together. If you lost the id, find it with `list_artifacts` (filter by project or tags).
+- Always pass a short version note (`message` / `-m`) saying what changed.
+
+## Review loop
+
+When asked to address feedback:
+1. `list_comments` with `unresolved_only: true` (`ag comments <id> --unresolved`). Each thread has `body`, `replies`, and maybe an `anchor.quote` with `anchor_found` (false = the quoted text no longer exists in the latest version).
+2. Make the changes, then `update_artifact` once with all of them.
+3. For each thread you handled: `reply_comment` saying what you changed, then `resolve_comment` with the thread's first `comment_id`. Leave threads you disagree with or couldn't handle unresolved, with a reply explaining why.
+
+## Tool ↔ CLI reference
+
+| MCP tool | CLI |
+|---|---|
+| `list_entities` | `ag entities` |
+| `list_projects {entity, tags?, match?}` | `ag projects <entity> [--tag t]... [--any]` |
+| `list_artifacts {entity, project?, tags?, match?}` | `ag list <entity> [--project p] [--tag t]... [--any]` |
+| `publish_artifact {entity, title, kind, content \| files, project?, tags?, message?}` | `ag publish <file\|dir> --entity e --title t [--project p] [--kind k] [--tag t]... [-m msg]` |
+| `update_artifact {artifact_id, content \| files, message?}` | `ag update <artifact_id> <file\|dir> [-m msg]` |
+| `get_artifact {artifact_id, version?}` | `ag get <artifact_id> [--version n]` |
+| `read_artifact_file {artifact_id, path, version?}` | `ag read <artifact_id> <path> [--version n] [--out file]` |
+| `list_comments {artifact_id, version?, unresolved_only?}` | `ag comments <artifact_id> [--unresolved]` |
+| `add_comment {artifact_id, body, anchor?}` | `ag comment <artifact_id> <body> [--quote text --file path]` |
+| `reply_comment {comment_id, body}` | `ag reply <comment_id> <body>` |
+| `resolve_comment {comment_id, resolved}` | `ag resolve <comment_id> [--reopen]` |
+| `set_tags {target_type, target, entity?, tags}` | `ag tags project <slug> --entity e [tag...]` / `ag tags artifact <id> [tag...]` |
+
+CLI notes: `publish`/`update` take a file (`.md` → markdown, else html) or a directory (all files, dotfiles and `node_modules` skipped; binary files are sent base64). For multi-file HTML, write the files to a temp directory and publish the directory. Exit code 1 = server refused (message on stderr), 2 = wrong usage.
+
+## Rules
+
+- Artifacts render in a sandbox on a separate domain: self-contained HTML (inline CSS/JS, relative asset paths) works best. No secrets, tokens or credentials in artifact content.
+- Errors like `not_found` mean missing **or** not shared with you — don't guess other ids.
+- Tags are entity-scoped; outside collaborators can only reuse existing tags.
+- Upload size is capped by the server (default 25 MB per version).
