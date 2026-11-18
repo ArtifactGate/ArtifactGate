@@ -17,7 +17,8 @@ const ATTEMPT_TTL_MS = 10 * 60e3;
 const DISCOVERY_TTL_MS = 3600e3;
 const CALLBACK_PATH = '/auth/callback';
 
-export type LoginClaims = { iss: string; sub: string; email?: string; emailVerified: boolean; name?: string };
+/** `hd` = Google Workspace domain of the account (absent for consumer Google accounts). */
+export type LoginClaims = { iss: string; sub: string; email?: string; emailVerified: boolean; name?: string; hd?: string };
 
 /** Same-origin relative path only (open-redirect guard); anything else → "/". */
 export function safeReturnTo(v: string | null): string {
@@ -117,6 +118,7 @@ export async function completeLogin(ctx: Ctx, input: { callbackUrl: URL; attempt
       iss: claims.iss, sub: claims.sub, emailVerified: claims.email_verified === true,
       ...(typeof claims.email === 'string' && { email: claims.email }),
       ...(typeof claims.name === 'string' && { name: claims.name }),
+      ...(typeof claims.hd === 'string' && { hd: claims.hd }),
     },
     returnTo: safeReturnTo(a.return_to),
     ...(a.link_user_id && { linkUserId: a.link_user_id }),

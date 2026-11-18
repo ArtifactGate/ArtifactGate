@@ -1,5 +1,6 @@
 import type { NextRequest } from 'next/server';
 import { admitLogin } from '@/auth/admission';
+import { applyGoogleAccess, checkGoogleAccess, type GoogleAccess } from '@/auth/google-access';
 import { clearLoginCookie, completeLogin, LOGIN_COOKIE, LoginError } from '@/auth/oidc';
 import { createSession, getSessionUser, SESSION_COOKIE, sessionCookie } from '@/auth/sessions';
 import { getCtx } from '@/runtime';
@@ -19,8 +20,14 @@ export async function GET(req: NextRequest) {
       const current = await getSessionUser(ctx, req.cookies.get(SESSION_COOKIE)?.value);
       if (current?.userId !== login.linkUserId) return redirect('/login?error=denied');
     }
-    const r = await admitLogin(ctx, login);
+    // Google groups / linked domains: network checks happen before admission's transaction; failures never block a login.
+    const google: GoogleAccess = await checkGoogleAccess(ctx, login.claims).catch((e) => {
+      ctx.log.error({ err: String(e) }, 'Google access check failed');
+      return { grants: [], domainEntityIds: [] };
+    });
+    const r = await admitLogin(ctx, { ...login, google });
     if ('refused' in r) return redirect(`/login?error=${r.refused}`);
+    await applyGoogleAccess(ctx, r.userId, login.claims, google).catch((e) => ctx.log.error({ err: String(e) }, 'applying Google access failed'));
     if (login.linkUserId) return redirect(login.returnTo);
     const s = await createSession(ctx, r.userId);
     return redirect(login.returnTo, sessionCookie(ctx.config, s.cookieValue, s.expiresAt));

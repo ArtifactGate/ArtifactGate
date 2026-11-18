@@ -6,6 +6,7 @@ import { recordAudit } from '@/domain/audit';
 import { SYSTEM, type Ctx } from '@/domain/ctx';
 import { acceptInvitesForEmail } from '@/domain/invites';
 import { ensureUser } from '@/domain/users';
+import { admitsByGoogle, type GoogleAccess } from './google-access';
 
 export type Refusal = 'link_required' | 'inactive' | 'denied';
 export type Admission = { userId: string } | { refused: Refusal };
@@ -19,10 +20,11 @@ class Retry extends Error {}
  * 1 known (iss, sub) → its user · 2 link attempt → bind to linker · 3 unverified/no email → denied ·
  * 4 user with that email exists → bind if pre-provisioned (no identity yet, and instance admin / entity member /
  * pending invite; also accepts invites), else link_required (never auto-link an account that already has a login) · 5 pending invites → create + bind + accept ·
- * 6 BOOTSTRAP_ADMIN_EMAIL with no instance admin yet → create admin + bind · 7 denied.
+ * 5b Google login whose groups (hasMember) or Workspace domain (hd) are granted → create + bind (memberships applied by
+ * applyGoogleAccess after commit) · 6 BOOTSTRAP_ADMIN_EMAIL with no instance admin yet → create admin + bind · 7 denied.
  * All writes happen in one transaction; refusals roll back everything.
  */
-export async function admitLogin(ctx: Ctx, input: { idpId: string; claims: LoginClaims; linkUserId?: string }): Promise<Admission> {
+export async function admitLogin(ctx: Ctx, input: { idpId: string; claims: LoginClaims; linkUserId?: string; google?: GoogleAccess }): Promise<Admission> {
   const email = input.claims.email?.trim().toLowerCase();
   const meta = { idpId: input.idpId, issuer: input.claims.iss, email: email ?? null };
   for (let attempt = 0; ; attempt++) {
@@ -51,8 +53,8 @@ export async function admitLogin(ctx: Ctx, input: { idpId: string; claims: Login
 }
 
 async function decide(
-  ctx: Ctx, trx: Transaction<DB>, { idpId, claims, linkUserId }: { idpId: string; claims: LoginClaims; linkUserId?: string }, email: string | undefined,
-): Promise<{ userId: string; rule: number }> {
+  ctx: Ctx, trx: Transaction<DB>, { idpId, claims, linkUserId, google }: { idpId: string; claims: LoginClaims; linkUserId?: string; google?: GoogleAccess }, email: string | undefined,
+): Promise<{ userId: string; rule: number | string }> {
   // 1. Known identity. Issuer compared exactly as the provider sent it (may end with "/").
   const known = await trx.selectFrom('identities').innerJoin('users', 'users.id', 'identities.user_id')
     .select(['users.id', 'users.status']).where('identities.issuer', '=', claims.iss).where('identities.subject', '=', claims.sub).executeTakeFirst();
@@ -106,6 +108,9 @@ async function decide(
     if ((await acceptInvitesForEmail(ctx, trx, userId, email)) === 0) throw new Refuse('denied');
     return { userId, rule: 5 };
   }
+
+  // 5b. Google group / linked domain (checked by the caller before this transaction: no network calls in here).
+  if (admitsByGoogle(google)) return { userId: await create(false), rule: '5b' };
 
   // 6. Bootstrap admin. Race-safe without locks: users.email is unique and only this one email qualifies,
   // so concurrent first logins can create at most one user here. Losers either lose the insert (retry → rule 4)
