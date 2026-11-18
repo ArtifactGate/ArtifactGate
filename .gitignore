@@ -46,3 +46,7 @@ next-env.d.ts
 
 # local agent workspace (dev tokens, logs, plans)
 .superpowers/
+.agents/
+
+# security audit run outputs
+.audit/
