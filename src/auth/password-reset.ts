@@ -4,6 +4,7 @@ import type { DB } from '@/db/types';
 import { recordAudit } from '@/domain/audit';
 import { SYSTEM, type Actor, type Ctx } from '@/domain/ctx';
 import { InvalidInput, NotFound } from '@/domain/errors';
+import { acceptInvitesForEmail } from '@/domain/invites';
 import { requireInstanceAdmin } from '@/domain/users';
 import { sendMail } from './mailer';
 import { checkPasswordPolicy, verifyPassword } from './passwords';
@@ -104,6 +105,7 @@ export async function resetPassword(ctx: Ctx, input: { token: string; password: 
       if (Number(first.numUpdatedRows) === 1) {
         await trx.updateTable('api_tokens').set({ revoked_at: at }).where('user_id', '=', u.id).where('revoked_at', 'is', null).execute();
         await trx.deleteFrom('identities').where('user_id', '=', u.id).execute();
+        await acceptInvitesForEmail(ctx, trx, u.id, u.email); // held back at invite sign-up
       }
     }
     await trx.deleteFrom('sessions').where('user_id', '=', u.id).execute();
@@ -137,7 +139,8 @@ export async function verifyEmail(ctx: Ctx, token: string, password = ''): Promi
   }
   await ctx.db.transaction().execute(async (trx) => {
     await consumeToken(trx, token, KIN.verify, u.id);
-    await trx.updateTable('users').set({ email_verified_at: iso() }).where('id', '=', u.id).where('email_verified_at', 'is', null).execute();
+    const first = await trx.updateTable('users').set({ email_verified_at: iso() }).where('id', '=', u.id).where('email_verified_at', 'is', null).executeTakeFirst();
+    if (Number(first.numUpdatedRows) === 1) await acceptInvitesForEmail(ctx, trx, u.id, u.email); // held back at invite sign-up
     await recordAudit(ctx, { actor: SYSTEM, action: 'email.verified', targetType: 'user', targetId: u.id }, trx);
   });
   return { userId: u.id };

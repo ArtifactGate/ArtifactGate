@@ -244,6 +244,7 @@ describe('audit: inviter pre-creating the invitee account', async () => {
     await t.ctx.db.insertInto('api_tokens').values({ id: 'tok-a', user_id: userId, name: 'x', token_hash: 'h-a', scope: 'write', entity_id: null, project_id: null, last_used_at: null, expires_at: null, revoked_at: null, created_at: now() }).execute();
     await t.ctx.db.insertInto('identity_providers').values({ id: 'p', kind: 'oidc', name: 'Evil', issuer: 'https://evil', client_id: 'c', client_secret_enc: 'x', enabled: 1, created_at: now() }).execute();
     await t.ctx.db.insertInto('identities').values({ id: 'idn-a', user_id: userId, provider_id: 'p', issuer: 'https://evil', subject: 's', email: 'victim@x.com', created_at: now() }).execute();
+    await new Promise((r) => setTimeout(r, 20)); // background verification mail
     t.sent.length = 0;
     return { ...t, userId };
   };
@@ -264,6 +265,7 @@ describe('audit: inviter pre-creating the invitee account', async () => {
     const { ctx, userId, sent, ip } = await hijacked();
     const sid = (await createSession(ctx, userId)).cookieValue;
     await requestPasswordReset(ctx, { email: 'victim@x.com', ip });
+    await new Promise((r) => setTimeout(r, 20));
     await resetPassword(ctx, { token: linkIn(sent[0], 'reset'), password: 'quiet lantern 77 orchard' });
     expect(await verifiedAt(ctx, userId)).not.toBeNull();
     expect(await passwordLogin(ctx, { email: 'victim@x.com', password: PW, ip })).toEqual({ refused: 'invalid' });
@@ -276,8 +278,43 @@ describe('audit: inviter pre-creating the invitee account', async () => {
     const { ctx, userId, sent, ip } = await hijacked();
     await ctx.db.updateTable('users').set({ email_verified_at: now() }).where('id', '=', userId).execute();
     await requestPasswordReset(ctx, { email: 'victim@x.com', ip });
+    await new Promise((r) => setTimeout(r, 20));
     await resetPassword(ctx, { token: linkIn(sent[0], 'reset'), password: 'quiet lantern 77 orchard' });
     expect((await ctx.db.selectFrom('api_tokens').select('revoked_at').where('id', '=', 'tok-a').executeTakeFirstOrThrow()).revoked_at).toBeNull();
     expect(await ctx.db.selectFrom('identities').select('id').where('user_id', '=', userId).execute()).toHaveLength(1);
+  });
+});
+
+describe('audit: invite sign-up must not sweep other pending invites', async () => {
+  const { createAccountFromInvite } = await import('@/auth/password-account');
+  const twoInvites = async () => {
+    const t = await setup({ mail: true });
+    await t.s.entity('acme', 'boss');
+    await t.s.member('acme', 'boss', 'admin');
+    await t.s.entity('other', 'boss');
+    await t.s.member('other', 'boss', 'admin');
+    const mine = await createInvite(t.ctx, { userId: 'boss' }, { email: 'two@x.com', scope: 'entity', targetId: 'acme', role: 'member' });
+    await createInvite(t.ctx, { userId: 'boss' }, { email: 'two@x.com', scope: 'entity', targetId: 'other', role: 'admin' });
+    const { userId } = await createAccountFromInvite(t.ctx, { token: mine.url.split('/invite/')[1], name: 'T', password: PW });
+    await new Promise((r) => setTimeout(r, 20)); // background verification mail
+    t.sent.length = 0;
+    return { ...t, userId };
+  };
+  const roles = (ctx: Ctx, userId: string) => ctx.db.selectFrom('entity_members').select(['entity_id', 'role']).where('user_id', '=', userId).orderBy('entity_id').execute();
+
+  it('only the presented invite is applied; the rest wait for a verified email', async () => {
+    const { ctx, userId, sent } = await twoInvites();
+    expect(await roles(ctx, userId)).toEqual([{ entity_id: 'acme', role: 'member' }]);
+    await sendVerification(ctx, { userId });
+    await verifyEmail(ctx, linkIn(sent[0], 'verify'), PW);
+    expect(await roles(ctx, userId)).toEqual([{ entity_id: 'acme', role: 'member' }, { entity_id: 'other', role: 'admin' }]);
+  });
+
+  it('a first mailed reset also applies the waiting invites', async () => {
+    const { ctx, userId, sent, ip } = await twoInvites();
+    await requestPasswordReset(ctx, { email: 'two@x.com', ip });
+    await new Promise((r) => setTimeout(r, 20));
+    await resetPassword(ctx, { token: linkIn(sent[0], 'reset'), password: 'quiet lantern 77 orchard' });
+    expect(await roles(ctx, userId)).toHaveLength(2);
   });
 });

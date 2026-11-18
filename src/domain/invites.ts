@@ -114,7 +114,7 @@ export async function revokeInvite(ctx: Ctx, actor: Actor, id: string): Promise<
 }
 
 /** Claims the invite (guarded against double use), applies it without downgrading, audits. False if the target is gone; throws Forbidden if sharing rules now forbid it. */
-async function apply(ctx: Ctx, trx: Transaction<DB>, inv: InvitesTable, userId: string): Promise<boolean> {
+export async function applyInvite(ctx: Ctx, trx: Transaction<DB>, inv: InvitesTable, userId: string): Promise<boolean> {
   let entityId: string;
   if (inv.scope === 'entity') {
     entityId = inv.target_id;
@@ -162,7 +162,7 @@ export async function acceptInvitesForEmail(ctx: Ctx, trx: Transaction<DB>, user
   let n = 0;
   for (const inv of pending) {
     try {
-      if (await apply(ctx, trx, inv, userId)) n++;
+      if (await applyInvite(ctx, trx, inv, userId)) n++;
     } catch (e) {
       if (!(e instanceof Forbidden)) throw e; // now disallowed: leave unaccepted, keep going
     }
@@ -179,7 +179,7 @@ export async function acceptInvite(ctx: Ctx, userId: string, token: string): Pro
   const user = await ctx.db.selectFrom('users').select(['email', 'status']).where('id', '=', userId).executeTakeFirst();
   if (!user || user.status !== 'active') throw new Forbidden('account is not active');
   if (user.email.trim().toLowerCase() !== inv.email) throw new InvalidInput('this invite is for a different email address');
-  const ok = await ctx.db.transaction().execute((trx) => apply(ctx, trx, inv, userId));
+  const ok = await ctx.db.transaction().execute((trx) => applyInvite(ctx, trx, inv, userId));
   if (!ok) throw new InvalidInput('this invite is no longer valid');
   return { scope: inv.scope, targetId: inv.target_id };
 }
