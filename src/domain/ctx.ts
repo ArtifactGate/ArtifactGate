@@ -4,9 +4,10 @@ import type { Config } from '@/config';
 import type { DB } from '@/db/types';
 import type { BlobStore } from '@/storage/blob-store';
 import type { MailTransport } from '@/auth/mailer';
+import type { Directory } from '@/google/directory';
 
-/** `mailer` overrides the SMTP transport built from config.mail (tests). */
-export type Ctx = { db: Kysely<DB>; blobs: BlobStore; config: Config; log: Logger; mailer?: MailTransport };
+/** `mailer` / `directory` override the SMTP transport / Google Directory client built from config (tests). */
+export type Ctx = { db: Kysely<DB>; blobs: BlobStore; config: Config; log: Logger; mailer?: MailTransport; directory?: Directory };
 
 /** A user acting directly (browser session) or through an API token. */
 export type Actor = {
