@@ -86,7 +86,7 @@ describe('createDirectory: what is retried', () => {
 });
 
 describe('expandGroup', () => {
-  const U = (email: string, status = 'ACTIVE') => ({ email, type: 'USER' as const, status });
+  const U = (email: string, status = 'ACTIVE') => ({ id: email.split('@')[0].toLowerCase(), email, type: 'USER' as const, status });
   const G = (email: string) => ({ email, type: 'GROUP' as const });
   it('expands nested groups, lowercases, skips suspended users and CUSTOMER members', async () => {
     const dir = fakeDirectory({
@@ -94,11 +94,11 @@ describe('expandGroup', () => {
       'b@corp.com': [U('two@corp.com'), U('gone@corp.com', 'SUSPENDED'), G('c@corp.com')],
       'c@corp.com': [U('three@corp.com')],
     });
-    expect([...await expandGroup(dir, 'a@corp.com')].sort()).toEqual(['one@corp.com', 'three@corp.com', 'two@corp.com']);
+    expect([...(await expandGroup(dir, 'a@corp.com')).values()].sort()).toEqual(['one@corp.com', 'three@corp.com', 'two@corp.com']);
   });
   it('survives cycles', async () => {
     const dir = fakeDirectory({ 'a@corp.com': [G('b@corp.com'), U('x@corp.com')], 'b@corp.com': [G('a@corp.com')] });
-    expect([...await expandGroup(dir, 'a@corp.com')]).toEqual(['x@corp.com']);
+    expect([...(await expandGroup(dir, 'a@corp.com')).entries()]).toEqual([['x', 'x@corp.com']]);
   });
   it('refuses nesting deeper than 10', async () => {
     const groups: Record<string, ReturnType<typeof G>[]> = {};

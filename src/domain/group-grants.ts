@@ -78,7 +78,7 @@ export async function listGroupGrants(ctx: Ctx, actor: Actor, target: { scope: G
   await authorizeTarget(ctx, actor, target, 'group access');
   const rows = await ctx.db.selectFrom('group_grants as g')
     .select(['g.id', 'g.group_email', 'g.role', 'g.last_synced_at', 'g.last_error', 'g.created_at'])
-    .select((eb) => eb.selectFrom('group_grant_members as m').select(sql<number>`count(*)`.as('n')).whereRef('m.grant_id', '=', 'g.id').as('memberCount'))
+    .select((eb) => eb.selectFrom('group_grant_members as m').select(sql<number>`count(*)`.as('n')).whereRef('m.grant_id', '=', 'g.id').where('m.member', '=', 1).as('memberCount'))
     .where('g.scope', '=', target.scope).where('g.target_id', '=', target.id).orderBy('g.group_email').execute();
   return rows.map((r) => ({
     id: r.id, groupEmail: r.group_email, role: r.role, lastSyncedAt: r.last_synced_at, lastError: r.last_error, memberCount: Number(r.memberCount ?? 0),

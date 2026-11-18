@@ -217,6 +217,11 @@ export async function moveArtifact(ctx: Ctx, actor: Actor, input: { artifactId: 
   const now = new Date().toISOString();
   await ctx.db.transaction().execute(async (trx) => {
     await trx.deleteFrom('share_members').where('target_type', '=', 'artifact').where('target_id', '=', input.artifactId).execute();
+    // Its own Google group grants go too: in a project the project's sharing applies, and moving out starts fresh.
+    const grants = await trx.deleteFrom('group_grants').where('scope', '=', 'artifact').where('target_id', '=', input.artifactId).returning(['id', 'group_email']).execute();
+    for (const g of grants) {
+      await recordAudit(ctx, { actor, action: 'group_grant.deleted', targetType: 'artifact', targetId: input.artifactId, entityId: art.entity_id, metadata: { grantId: g.id, group: g.group_email, reason: 'moved' } }, trx);
+    }
     await trx.updateTable('artifacts').set({ project_id: input.toProjectId, updated_at: now }).where('id', '=', input.artifactId).execute();
     if (!input.toProjectId) {
       await trx.insertInto('share_members').values({ target_type: 'artifact', target_id: input.artifactId, user_id: owner, role: 'owner', source: 'direct', created_at: now }).execute();

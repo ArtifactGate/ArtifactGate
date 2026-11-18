@@ -23,7 +23,7 @@ export async function GET(req: NextRequest) {
     // Google groups / linked domains: network checks happen before admission's transaction; failures never block a login.
     const google: GoogleAccess = await checkGoogleAccess(ctx, login.claims).catch((e) => {
       ctx.log.error({ err: String(e) }, 'Google access check failed');
-      return { grants: [], domainEntityIds: [] };
+      return { grants: [], cachedGrantIds: [], domainEntityIds: [] };
     });
     const r = await admitLogin(ctx, { ...login, google });
     if ('refused' in r) return redirect(`/login?error=${r.refused}`);

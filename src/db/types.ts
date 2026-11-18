@@ -49,7 +49,7 @@ export interface GroupGrantsTable {
   id: string; scope: GrantScope; target_id: string; entity_id: string; group_email: string; role: string; created_by: string; created_at: string;
   last_synced_at: string | null; last_error: string | null; failures: Generated<number>;
 }
-export interface GroupGrantMembersTable { grant_id: string; email: string }
+export interface GroupGrantMembersTable { grant_id: string; subject: string; email: string; member: Generated<Bool>; checked_at: string }
 export interface EntityDomainsTable { entity_id: string; domain: string; created_by: string; created_at: string }
 
 export interface DB {

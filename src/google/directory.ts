@@ -8,10 +8,12 @@ import type { Ctx } from '@/domain/ctx';
  * impersonating an admin. Only hard-coded Google hosts are called; bodies are read with a byte cap.
  */
 
-export type DirectoryMember = { email: string; type: 'USER' | 'GROUP' | 'CUSTOMER'; status?: string };
+/** `id` = the Google account / group id; for users it equals the OIDC `sub` of their Google sign-in. */
+export type DirectoryMember = { id?: string; email: string; type: 'USER' | 'GROUP' | 'CUSTOMER'; status?: string };
 export interface Directory {
   groupExists(group: string): Promise<boolean>;
-  hasMember(group: string, email: string): Promise<boolean>;
+  /** `member` = account id (OIDC sub) or email. `quick` = one attempt, no retries (sign-in path). */
+  hasMember(group: string, member: string, opts?: { quick?: boolean }): Promise<boolean>;
   listMembers(group: string): Promise<DirectoryMember[]>;
 }
 
@@ -59,12 +61,12 @@ export function createDirectory(
   let token: { value: string; until: number } | null = null;
 
   /** 3 attempts, 1 s × 2^n between them; only network errors, 429 and 5xx are retried (retry-backoff.md §1). */
-  async function withRetry<T>(fn: () => Promise<T>): Promise<T> {
+  async function withRetry<T>(fn: () => Promise<T>, attempts = 3): Promise<T> {
     for (let attempt = 0; ; attempt++) {
       try {
         return await fn();
       } catch (e) {
-        if (attempt >= 2 || !transient(e)) throw isNetwork(e) ? new DirectoryError(`Directory API unreachable: ${(e as Error).message}`) : e;
+        if (attempt >= attempts - 1 || !transient(e)) throw isNetwork(e) ? new DirectoryError(`Directory API unreachable: ${(e as Error).message}`) : e;
         await new Promise((r) => setTimeout(r, base * 2 ** attempt));
       }
     }
@@ -99,15 +101,15 @@ export function createDirectory(
     return token.value;
   }
 
-  const get = (path: string) => withRetry(async () => call(`${API}${path}`, { headers: { authorization: `Bearer ${await accessToken()}` } }));
+  const get = (path: string, attempts = 3) => withRetry(async () => call(`${API}${path}`, { headers: { authorization: `Bearer ${await accessToken()}` } }), attempts);
   const seg = encodeURIComponent;
 
   return {
     async groupExists(group) {
       return (await get(`/groups/${seg(group)}`)).status !== 404;
     },
-    async hasMember(group, email) {
-      const r = await get(`/groups/${seg(group)}/hasMember/${seg(email)}`);
+    async hasMember(group, member, opts = {}) {
+      const r = await get(`/groups/${seg(group)}/hasMember/${seg(member)}`, opts.quick ? 1 : 3);
       if (r.status === 404) throw new DirectoryError(`group ${group} not found`, 404);
       return r.json.isMember === true;
     },
@@ -125,9 +127,9 @@ export function createDirectory(
   };
 }
 
-/** Active user emails in a group, nested groups included (cycle-safe, depth ≤ 10). CUSTOMER (whole-domain) members are skipped. */
-export async function expandGroup(dir: Directory, group: string): Promise<Set<string>> {
-  const users = new Set<string>();
+/** Active users in a group as account id → email, nested groups included (cycle-safe, depth ≤ 10). CUSTOMER (whole-domain) members are skipped. */
+export async function expandGroup(dir: Directory, group: string): Promise<Map<string, string>> {
+  const users = new Map<string, string>();
   const seen = new Set<string>();
   const walk = async (g: string, depth: number): Promise<void> => {
     if (depth > MAX_DEPTH) throw new DirectoryError(`group nesting deeper than ${MAX_DEPTH} under ${group}`);
@@ -135,7 +137,7 @@ export async function expandGroup(dir: Directory, group: string): Promise<Set<st
     if (seen.has(key)) return;
     seen.add(key);
     for (const m of await dir.listMembers(key)) {
-      if (m.type === 'USER' && (!m.status || m.status === 'ACTIVE') && m.email) users.add(m.email.toLowerCase());
+      if (m.type === 'USER' && (!m.status || m.status === 'ACTIVE') && m.id) users.set(m.id, (m.email ?? '').toLowerCase());
       else if (m.type === 'GROUP' && m.email) await walk(m.email, depth + 1);
     }
   };

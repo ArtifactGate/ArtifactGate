@@ -12,10 +12,11 @@ afterEach(async () => { for (const c of cleanups.reverse()) await c(); cleanups 
 const GOOGLE = 'https://accounts.google.com';
 const now = () => new Date().toISOString();
 
-async function setup(opts: { failOn?: (g: string) => boolean } = {}) {
+async function setup(opts: Parameters<typeof fakeDirectory>[1] = {}) {
   const t = await testCtx({ google: { clientEmail: 'a', privateKey: 'k', adminSubject: 's' } });
   cleanups.push(t.cleanup);
-  const dir = fakeDirectory({ 'eng@corp.com': [{ email: 'ann@corp.com', type: 'USER', status: 'ACTIVE' }], 'ops@corp.com': [{ email: 'ann@corp.com', type: 'USER', status: 'ACTIVE' }] }, opts);
+  const ann = { id: 'ann-sub', email: 'ann@corp.com', type: 'USER' as const, status: 'ACTIVE' };
+  const dir = fakeDirectory({ 'eng@corp.com': [ann], 'ops@corp.com': [ann] }, opts);
   const ctx: Ctx = { ...t.ctx, directory: dir };
   const s = seed(ctx.db);
   await s.user('boss', { admin: true });
@@ -71,7 +72,7 @@ describe('Google sign-in', () => {
   it('a non-Google issuer is never checked against groups', async () => {
     const { ctx, grant } = await setup();
     await grant('gr1', 'eng@corp.com');
-    expect(await checkGoogleAccess(ctx, claims({ iss: 'https://other.example.com' }))).toEqual({ grants: [], domainEntityIds: [] });
+    expect(await checkGoogleAccess(ctx, claims({ iss: 'https://other.example.com' }))).toEqual({ grants: [], cachedGrantIds: [], domainEntityIds: [] });
     expect(await login(ctx, claims({ iss: 'https://other.example.com' }), 'o')).toEqual({ refused: 'denied' });
   });
 
@@ -103,5 +104,19 @@ describe('Google sign-in', () => {
     await login(ctx, claims());
     await login(ctx, claims({ email: 'ann@corp.com' }));
     expect((await ctx.db.selectFrom('identities').select('email').where('subject', '=', 'ann-sub').executeTakeFirstOrThrow()).email).toBe('ann@corp.com');
+  });
+});
+
+describe('I-4: Google slow or down at sign-in', () => {
+  it('checks finish within the deadline; a member the sync already knows is still admitted from the cache', async () => {
+    const { ctx, grant } = await setup({ hang: () => true });
+    await grant('gr1', 'eng@corp.com');
+    await ctx.db.insertInto('group_grant_members').values({ grant_id: 'gr1', subject: 'ann-sub', email: 'ann@corp.com', member: 1, checked_at: now() }).execute();
+    const t0 = Date.now();
+    const access = await checkGoogleAccess(ctx, claims(), { deadlineMs: 50 });
+    expect(Date.now() - t0).toBeLessThan(1000);
+    expect(access).toMatchObject({ grants: [], cachedGrantIds: ['gr1'] });
+    const r = await admitLogin(ctx, { idpId: 'g', claims: claims(), google: access });
+    expect('userId' in r).toBe(true);
   });
 });

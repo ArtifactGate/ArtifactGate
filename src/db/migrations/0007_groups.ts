@@ -17,13 +17,18 @@ export async function up(db: Kysely<unknown>): Promise<void> {
     .addUniqueConstraint('group_grants_target_group_uq', ['scope', 'target_id', 'group_email'])
     .execute();
 
-  // Last successful resolution of each grant (kept as-is when a sync fails: never revoke on error).
+  // Last known membership per grant, keyed on the Google account id (= OIDC sub), never on email. member 0 = a login
+  // found them NOT in the group. checked_at lets a sync keep facts a login recorded after the sync's fetch began.
+  // Kept as-is when a sync fails: never revoke on error.
   await db.schema.createTable('group_grant_members')
     .addColumn('grant_id', 'text', (c) => c.notNull().references('group_grants.id').onDelete('cascade'))
+    .addColumn('subject', 'text', (c) => c.notNull())
     .addColumn('email', 'text', (c) => c.notNull())
-    .addPrimaryKeyConstraint('group_grant_members_pk', ['grant_id', 'email'])
+    .addColumn('member', 'integer', (c) => c.notNull().defaultTo(1))
+    .addColumn('checked_at', 'text', (c) => c.notNull())
+    .addPrimaryKeyConstraint('group_grant_members_pk', ['grant_id', 'subject'])
     .execute();
-  await db.schema.createIndex('group_grant_members_email_idx').on('group_grant_members').column('email').execute();
+  await db.schema.createIndex('group_grant_members_subject_idx').on('group_grant_members').column('subject').execute();
 
   // Google Workspace domains whose verified users (hd claim) join the entity as members.
   await db.schema.createTable('entity_domains')

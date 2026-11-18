@@ -118,13 +118,25 @@ export async function listEntityMembers(ctx: Ctx, actor: Actor, entityId: string
 export async function removeEntityMember(ctx: Ctx, actor: Actor, entityId: string, userId: string): Promise<void> {
   await requireEntityAdmin(ctx, actor, entityId);
   await ctx.db.transaction().execute(async (trx) => {
-    const cur = await trx.selectFrom('entity_members').select('role').where('entity_id', '=', entityId).where('user_id', '=', userId).executeTakeFirst();
+    const cur = await trx.selectFrom('entity_members').select(['role', 'source']).where('entity_id', '=', entityId).where('user_id', '=', userId).executeTakeFirst();
     if (!cur) throw new NotFound('member');
+    await refuseManagedRemoval(trx, cur.source);
     await assertNotLastAdmin(trx, entityId, userId, 'cannot remove the last entity admin');
     await trx.deleteFrom('entity_members').where('entity_id', '=', entityId).where('user_id', '=', userId).execute();
     await recordAudit(ctx, { actor, action: 'entity.member_removed', targetType: 'user', targetId: userId, entityId }, trx);
     await downgradeOwnerShares(ctx, trx, actor, entityId, userId);
   });
+}
+
+/**
+ * Access that comes from a Google group or a linked domain would come back at the next sync / sign-in, so removing it
+ * by hand is refused with what to do instead. (Changing such a member's role makes it direct, which then sticks.)
+ */
+export async function refuseManagedRemoval(trx: Transaction<DB>, source: string): Promise<void> {
+  if (source === 'domain') throw new InvalidInput('They joined through a linked domain. Unlink the domain, or deactivate the user.');
+  if (!source.startsWith('group:')) return;
+  const g = await trx.selectFrom('group_grants').select('group_email').where('id', '=', source.slice('group:'.length)).executeTakeFirst();
+  throw new InvalidInput(`They have access through the Google group ${g?.group_email ?? '(removed)'}. Remove them from that group in Google, or remove the group here.`);
 }
 
 /** A non-member can't stay owner of the entity's projects / loose artifacts (external collaborators can't be owner): owner → editor. */

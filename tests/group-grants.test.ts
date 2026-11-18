@@ -14,7 +14,7 @@ const now = () => new Date().toISOString();
 async function setup(google = true) {
   const t = await testCtx(google ? { google: { clientEmail: 'a', privateKey: 'k', adminSubject: 's' } } : {});
   cleanups.push(t.cleanup);
-  const ctx: Ctx = { ...t.ctx, ...(google && { directory: fakeDirectory({ 'eng@corp.com': [{ email: 'ann@corp.com', type: 'USER', status: 'ACTIVE' }] }) }) };
+  const ctx: Ctx = { ...t.ctx, ...(google && { directory: fakeDirectory({ 'eng@corp.com': [{ id: 'ann', email: 'ann@corp.com', type: 'USER', status: 'ACTIVE' }] }) }) };
   const s = seed(ctx.db);
   await s.user('root', { admin: true });
   await s.user('boss');
@@ -122,5 +122,36 @@ describe('linked domains', () => {
     await s.share('project', 'p3', 'mem', 'owner');
     await removeEntityMember(ctx, { userId: 'boss' }, 'acme', 'mem');
     expect((await ctx.db.selectFrom('share_members').select('role').where('user_id', '=', 'mem').executeTakeFirstOrThrow()).role).toBe('editor');
+  });
+});
+
+describe('review fixes', () => {
+  it('I-5: moving a loose artifact into a project drops its group grants; gc purge too', async () => {
+    const { ctx, s } = await setup();
+    await s.artifact('a1', 'acme', null, 'boss');
+    await s.share('artifact', 'a1', 'boss', 'owner');
+    await createGroupGrant(ctx, { userId: 'boss' }, { scope: 'artifact', targetId: 'a1', groupEmail: 'eng@corp.com' });
+    const { moveArtifact } = await import('@/domain/artifacts');
+    await moveArtifact(ctx, { userId: 'boss' }, { artifactId: 'a1', toProjectId: 'p1' });
+    expect(await ctx.db.selectFrom('group_grants').select('id').execute()).toEqual([]);
+    await s.artifact('a2', 'acme', null, 'boss');
+    await s.share('artifact', 'a2', 'boss', 'owner');
+    await createGroupGrant(ctx, { userId: 'boss' }, { scope: 'artifact', targetId: 'a2', groupEmail: 'eng@corp.com' });
+    await ctx.db.updateTable('artifacts').set({ deleted_at: new Date(Date.now() - 40 * 86400e3).toISOString() }).where('id', '=', 'a2').execute();
+    const { runGc } = await import('@/jobs/gc');
+    await runGc(ctx);
+    expect(await ctx.db.selectFrom('group_grants').select('id').execute()).toEqual([]);
+  });
+
+  it('I-6: removing a member who has access through a group or domain is refused with a reason', async () => {
+    const { ctx } = await setup();
+    await createGroupGrant(ctx, { userId: 'boss' }, { scope: 'project', targetId: 'p1', groupEmail: 'eng@corp.com' });
+    await createGroupGrant(ctx, { userId: 'boss' }, { scope: 'entity', targetId: 'acme', groupEmail: 'eng@corp.com' });
+    const { removeShareMember } = await import('@/domain/sharing');
+    await expect(removeShareMember(ctx, { userId: 'boss' }, { type: 'project', id: 'p1' }, 'ann')).rejects.toThrow(/through the Google group eng@corp.com/);
+    await expect(removeEntityMember(ctx, { userId: 'boss' }, 'acme', 'ann')).rejects.toThrow(/through the Google group eng@corp.com/);
+    await ctx.db.insertInto('users').values({ id: 'dee', email: 'dee@corp.com', name: 'dee', status: 'active', is_instance_admin: 0, created_at: now() }).execute();
+    await ctx.db.insertInto('entity_members').values({ entity_id: 'acme', user_id: 'dee', role: 'member', source: 'domain', created_at: now() }).execute();
+    await expect(removeEntityMember(ctx, { userId: 'boss' }, 'acme', 'dee')).rejects.toThrow(/linked domain/);
   });
 });

@@ -1,3 +1,4 @@
+import { refuseManagedRemoval } from './entities';
 import type { Transaction } from 'kysely';
 import type { DB } from '@/db/types';
 import { isEntityMember, requireRole, type Role, type Target } from './access';
@@ -57,9 +58,10 @@ export async function setShareMember(ctx: Ctx, actor: Actor, target: Target, use
 export async function removeShareMember(ctx: Ctx, actor: Actor, target: Target, userId: string): Promise<void> {
   const entityId = await authorize(ctx, actor, target, 'owner', true);
   await ctx.db.transaction().execute(async (trx) => {
-    const cur = await trx.selectFrom('share_members').select('role')
+    const cur = await trx.selectFrom('share_members').select(['role', 'source'])
       .where('target_type', '=', target.type).where('target_id', '=', target.id).where('user_id', '=', userId).executeTakeFirst();
     if (!cur) throw new NotFound('member');
+    await refuseManagedRemoval(trx, cur.source);
     if (cur.role === 'owner' && (await owners(trx, target)) <= 1) throw new Conflict('cannot remove the last owner; add another owner first');
     await trx.deleteFrom('share_members')
       .where('target_type', '=', target.type).where('target_id', '=', target.id).where('user_id', '=', userId).execute();

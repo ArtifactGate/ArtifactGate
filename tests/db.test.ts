@@ -133,7 +133,7 @@ describe('group schema', () => {
     }).execute();
     await grant('g1');
     await expect(grant('g2')).rejects.toThrow(/unique/i);
-    await db.insertInto('group_grant_members').values({ grant_id: 'g1', email: 'a@x.com' }).execute();
+    await db.insertInto('group_grant_members').values({ grant_id: 'g1', subject: 's1', email: 'a@x.com', checked_at: now() }).execute();
     await db.insertInto('entity_domains').values({ entity_id: 'e1', domain: 'x.com', created_by: 'u1', created_at: now() }).execute();
     expect(Number((await db.selectFrom('group_grants').select('failures').executeTakeFirstOrThrow()).failures)).toBe(0);
     await db.deleteFrom('group_grants').where('id', '=', 'g1').execute();

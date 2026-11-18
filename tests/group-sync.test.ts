@@ -9,10 +9,10 @@ let cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => { for (const c of cleanups.reverse()) await c(); cleanups = []; });
 
 const GOOGLE = 'https://accounts.google.com';
-const U = (email: string): DirectoryMember => ({ email, type: 'USER', status: 'ACTIVE' });
+const U = (email: string, id = email.split('@')[0]): DirectoryMember => ({ id, email, type: 'USER', status: 'ACTIVE' });
 const now = () => new Date().toISOString();
 
-async function setup(groups: Record<string, DirectoryMember[]>, opts: { failOn?: (g: string) => boolean } = {}) {
+async function setup(groups: Record<string, DirectoryMember[]>, opts: Parameters<typeof fakeDirectory>[1] = {}) {
   const t = await testCtx({ google: { clientEmail: 'sa@x', privateKey: 'k', adminSubject: 'admin@corp.com' } });
   cleanups.push(t.cleanup);
   const dir = fakeDirectory(groups, opts);
@@ -76,7 +76,7 @@ describe('syncGrant', () => {
     const r = await syncGrant(t.ctx, 'gr1');
     expect(r.ok).toBe(false);
     expect(await t.share('ann')).toEqual({ role: 'viewer', source: 'group:gr1' });
-    expect(await t.ctx.db.selectFrom('group_grant_members').select('email').execute()).toEqual([{ email: 'ann@corp.com' }]);
+    expect(await t.ctx.db.selectFrom('group_grant_members').select(['subject', 'email']).execute()).toEqual([{ subject: 'ann', email: 'ann@corp.com' }]);
     const g = await t.ctx.db.selectFrom('group_grants').selectAll().where('id', '=', 'gr1').executeTakeFirstOrThrow();
     expect(Number(g.failures)).toBe(1);
     expect(g.last_error).toMatch(/fake directory failure/);
@@ -155,5 +155,72 @@ describe('runGroupSync', () => {
     await t.grant('g2', 'project', 'ok@corp.com', 'viewer');
     expect(await runGroupSync(t.ctx)).toEqual({ grants: 2, failed: 1 });
     expect(await t.share('ann')).toEqual({ role: 'viewer', source: 'group:g2' });
+  });
+});
+
+describe('review fixes', () => {
+  it('I-1: matched on the Google account id, not the stored email (unverified link / recycled address)', async () => {
+    const t = await setup({ 'eng@corp.com': [U('bob@corp.com', 'bob-new')] });
+    await t.user('bob'); // Google identity subject 'bob' (the old bob), email bob@corp.com
+    await t.grant('gr1', 'project', 'eng@corp.com', 'viewer');
+    await syncGrant(t.ctx, 'gr1');
+    expect(await t.share('bob')).toBeUndefined();
+  });
+
+  it('I-2a: a departed group admin is removed when a direct admin remains, whatever the row order', async () => {
+    const t = await setup({ 'adm@corp.com': [U('alice@corp.com')], 'mem@corp.com': [U('carol@corp.com')] });
+    await t.user('alice');
+    await t.user('carol');
+    await t.grant('ga', 'entity', 'adm@corp.com', 'admin');
+    await t.grant('gm', 'entity', 'mem@corp.com', 'member');
+    await syncGrant(t.ctx, 'ga');
+    await syncGrant(t.ctx, 'gm');
+    t.dir.groups['adm@corp.com'] = [];
+    t.dir.groups['mem@corp.com'] = [];
+    await t.ctx.db.deleteFrom('group_grant_members').execute(); // both leave, then one reconcile sees both
+    const { reconcileTarget } = await import('@/jobs/group-sync');
+    await t.ctx.db.transaction().execute((trx) => reconcileTarget(t.ctx, trx, { scope: 'entity', targetId: 'acme' }));
+    expect(await t.member('alice')).toBeUndefined();
+    expect(await t.member('carol')).toBeUndefined();
+  });
+
+  it('I-2b: demoting or removing the only admins (all group-sourced) is held back', async () => {
+    const t = await setup({ 'adm@corp.com': [U('alice@corp.com')], 'mem@corp.com': [U('alice@corp.com')] });
+    await t.ctx.db.deleteFrom('entity_members').where('user_id', '=', 'boss').execute(); // no direct admin
+    await t.user('alice');
+    await t.grant('ga', 'entity', 'adm@corp.com', 'admin');
+    await t.grant('gm', 'entity', 'mem@corp.com', 'member');
+    await syncGrant(t.ctx, 'ga');
+    await syncGrant(t.ctx, 'gm');
+    t.dir.groups['adm@corp.com'] = [];
+    await syncGrant(t.ctx, 'ga'); // alice would drop to member → entity with no admin
+    expect(await t.member('alice')).toMatchObject({ role: 'admin' });
+  });
+
+  it('I-3: a database error in one grant is recorded and the run goes on', async () => {
+    const t = await setup({ 'a@corp.com': [U('ann@corp.com')], 'b@corp.com': [U('ann@corp.com')] }, {
+      onList: async (g) => { if (g === 'a@corp.com') await t.ctx.db.deleteFrom('group_grants').where('id', '=', 'g1').execute(); },
+    });
+    await t.user('ann');
+    await t.grant('g1', 'project', 'a@corp.com', 'viewer'); // deleted mid-sync → FK error on the cache insert
+    await t.grant('g2', 'project', 'b@corp.com', 'viewer');
+    expect(await runGroupSync(t.ctx)).toEqual({ grants: 2, failed: 1 });
+    expect(await t.share('ann')).toEqual({ role: 'viewer', source: 'group:g2' });
+  });
+
+  it('I-7: a sync whose snapshot predates a login does not undo what the login recorded', async () => {
+    let hold: (() => void) | undefined;
+    const t = await setup({ 'eng@corp.com': [] }, { onList: () => new Promise<void>((r) => { hold = r; }) });
+    await t.user('ann');
+    await t.grant('gr1', 'project', 'eng@corp.com', 'viewer');
+    const sync = syncGrant(t.ctx, 'gr1'); // fetches the (empty) member list, then waits
+    await new Promise((r) => setTimeout(r, 5));
+    // ann joins the group and signs in while the sync is in flight
+    const { applyGoogleAccess } = await import('@/auth/google-access');
+    await applyGoogleAccess(t.ctx, 'ann', { iss: GOOGLE, sub: 'ann', email: 'ann@corp.com', emailVerified: true }, { grants: [{ grantId: 'gr1', member: true }], cachedGrantIds: [], domainEntityIds: [] });
+    expect(await t.share('ann')).toMatchObject({ role: 'viewer' });
+    hold!();
+    await sync;
+    expect(await t.share('ann')).toMatchObject({ role: 'viewer' });
   });
 });
