@@ -1,0 +1,141 @@
+import { afterEach, describe, expect, it } from 'vitest';
+import { testCtx, seed } from './helpers/seed';
+import { changePassword, passwordLogin, setPassword, tryAttempt } from '@/auth/password-login';
+import { hashPassword } from '@/auth/passwords';
+import { createSession, getSessionUser } from '@/auth/sessions';
+import type { Ctx } from '@/domain/ctx';
+import type { Config } from '@/config';
+
+let cleanups: (() => Promise<void>)[] = [];
+afterEach(async () => { for (const c of cleanups.reverse()) await c(); cleanups = []; });
+
+const PW = 'violet tram 42 umbrella';
+let n = 0;
+/** Unique email + IP per test: the throttle is process-wide. */
+const setup = async (over: Partial<Config> = {}) => {
+  const t = await testCtx(over); cleanups.push(t.cleanup);
+  const id = `pw${++n}${Date.now()}`;
+  await seed(t.ctx.db).user(id);
+  return { ctx: t.ctx, id, email: `${id}@x.com`, ip: `10.0.${n}.1` };
+};
+const withPassword = async (ctx: Ctx, userId: string, pw = PW, cfg: Pick<Config, 'password' | 'bcryptRounds'> = ctx.config) => {
+  const h = await hashPassword(cfg, pw);
+  await ctx.db.insertInto('password_credentials').values({ user_id: userId, ...h, updated_at: new Date().toISOString() }).execute();
+};
+const audits = (ctx: Ctx, action: string) => ctx.db.selectFrom('audit_events').selectAll().where('action', '=', action).execute();
+
+describe('tryAttempt', () => {
+  it('admits exactly 5 synchronous attempts per key', () => {
+    const k = [`email:burst-${Date.now()}`];
+    expect(Array.from({ length: 20 }, () => tryAttempt(k)).filter(Boolean)).toHaveLength(5);
+  });
+});
+
+describe('passwordLogin', () => {
+  it('correct password → userId; audited', async () => {
+    const { ctx, id, email, ip } = await setup();
+    await withPassword(ctx, id);
+    expect(await passwordLogin(ctx, { email: email.toUpperCase(), password: PW, ip })).toEqual({ userId: id });
+    expect(await audits(ctx, 'password.login.succeeded')).toHaveLength(1);
+  });
+
+  it('wrong password and unknown email give the same refusal', async () => {
+    const { ctx, id, email, ip } = await setup();
+    await withPassword(ctx, id);
+    expect(await passwordLogin(ctx, { email, password: 'nope nope nope', ip })).toEqual({ refused: 'invalid' });
+    expect(await passwordLogin(ctx, { email: `ghost${n}@x.com`, password: PW, ip: `${ip}9` })).toEqual({ refused: 'invalid' });
+    expect(await passwordLogin(ctx, { email: 'not an email', password: PW, ip: `${ip}8` })).toEqual({ refused: 'invalid' });
+    expect(await audits(ctx, 'password.login.failed')).toHaveLength(3);
+  });
+
+  it('user without a password → invalid', async () => {
+    const { ctx, email, ip } = await setup();
+    expect(await passwordLogin(ctx, { email, password: PW, ip })).toEqual({ refused: 'invalid' });
+  });
+
+  it('deactivated user → invalid even with the right password', async () => {
+    const { ctx, id, email, ip } = await setup();
+    await withPassword(ctx, id);
+    await ctx.db.updateTable('users').set({ status: 'deactivated' }).where('id', '=', id).execute();
+    expect(await passwordLogin(ctx, { email, password: PW, ip })).toEqual({ refused: 'invalid' });
+  });
+
+  it('20 concurrent wrong passwords → exactly 5 evaluated, the rest locked; then even the right one is locked', async () => {
+    const { ctx, id, email, ip } = await setup();
+    await withPassword(ctx, id);
+    const r = await Promise.all(Array.from({ length: 20 }, () => passwordLogin(ctx, { email, password: 'wrong wrong wrong', ip })));
+    expect(r.filter((x) => 'refused' in x && x.refused === 'invalid')).toHaveLength(5);
+    expect(r.filter((x) => 'refused' in x && x.refused === 'locked')).toHaveLength(15);
+    expect(await audits(ctx, 'password.login.failed')).toHaveLength(5);
+    expect(await passwordLogin(ctx, { email, password: PW, ip: '192.0.2.77' })).toEqual({ refused: 'locked' });
+  });
+
+  it('IP lock covers other emails from the same IP', async () => {
+    const { ctx, ip } = await setup();
+    for (let i = 0; i < 5; i++) await passwordLogin(ctx, { email: `spray${i}-${n}@x.com`, password: PW, ip });
+    expect(await passwordLogin(ctx, { email: `spray9-${n}@x.com`, password: PW, ip })).toEqual({ refused: 'locked' });
+  });
+
+  it('success clears the failure count', async () => {
+    const { ctx, id, email, ip } = await setup();
+    await withPassword(ctx, id);
+    for (let i = 0; i < 4; i++) await passwordLogin(ctx, { email, password: 'wrong wrong wrong', ip });
+    expect(await passwordLogin(ctx, { email, password: PW, ip })).toEqual({ userId: id });
+    for (let i = 0; i < 4; i++) await passwordLogin(ctx, { email, password: 'wrong wrong wrong', ip });
+    expect(await passwordLogin(ctx, { email, password: PW, ip })).toEqual({ userId: id });
+  });
+
+  it('old pepper version logs in and the hash is upgraded', async () => {
+    const old = { pepper: 'o'.repeat(32), version: 1 };
+    const { ctx, id, email, ip } = await setup({ password: { pepper: 'n'.repeat(32), version: 2, previous: old } });
+    await withPassword(ctx, id, PW, { password: old, bcryptRounds: 4 });
+    expect(await passwordLogin(ctx, { email, password: PW, ip })).toEqual({ userId: id });
+    const row = await ctx.db.selectFrom('password_credentials').selectAll().where('user_id', '=', id).executeTakeFirstOrThrow();
+    expect(Number(row.pepper_version)).toBe(2);
+  });
+
+  it('missing pepper for the hash version fails closed', async () => {
+    const { ctx, id, email, ip } = await setup({ password: { pepper: 'n'.repeat(32), version: 2 } });
+    await withPassword(ctx, id, PW, { password: { pepper: 'o'.repeat(32), version: 1 }, bcryptRounds: 4 });
+    expect(await passwordLogin(ctx, { email, password: PW, ip })).toEqual({ refused: 'invalid' });
+  });
+
+  it('no pepper configured → disabled', async () => {
+    const { ctx, email, ip } = await setup({ password: undefined });
+    expect(await passwordLogin(ctx, { email, password: PW, ip })).toEqual({ refused: 'disabled' });
+  });
+});
+
+describe('setPassword / changePassword', () => {
+  it('setPassword works once, checks policy, revokes other sessions, keeps the current one', async () => {
+    const { ctx, id } = await setup();
+    const cur = await createSession(ctx, id);
+    const other = await createSession(ctx, id);
+    const keep = (await getSessionUser(ctx, cur.cookieValue))!.sessionId;
+    await expect(setPassword(ctx, { userId: id }, { password: 'short', keepSessionId: keep })).rejects.toThrow(/at least 12/);
+    await setPassword(ctx, { userId: id }, { password: PW, keepSessionId: keep });
+    expect(await getSessionUser(ctx, cur.cookieValue)).not.toBeNull();
+    expect(await getSessionUser(ctx, other.cookieValue)).toBeNull();
+    await expect(setPassword(ctx, { userId: id }, { password: PW, keepSessionId: keep })).rejects.toThrow(/already/);
+    expect(await audits(ctx, 'password.set')).toHaveLength(1);
+  });
+
+  it('setPassword refuses API tokens', async () => {
+    const { ctx, id } = await setup();
+    await expect(setPassword(ctx, { userId: id, tokenId: 't' }, { password: PW, keepSessionId: 'x' })).rejects.toThrow(/not allowed/);
+  });
+
+  it('changePassword needs the current password and revokes other sessions', async () => {
+    const { ctx, id, email, ip } = await setup();
+    await withPassword(ctx, id);
+    const cur = await createSession(ctx, id);
+    const other = await createSession(ctx, id);
+    const keep = (await getSessionUser(ctx, cur.cookieValue))!.sessionId;
+    await expect(changePassword(ctx, { userId: id }, { current: 'wrong wrong wrong', next: 'new password 2026 x', keepSessionId: keep })).rejects.toThrow(/Current password is incorrect/);
+    await changePassword(ctx, { userId: id }, { current: PW, next: 'new password 2026 x', keepSessionId: keep });
+    expect(await getSessionUser(ctx, other.cookieValue)).toBeNull();
+    expect(await getSessionUser(ctx, cur.cookieValue)).not.toBeNull();
+    expect(await passwordLogin(ctx, { email, password: 'new password 2026 x', ip })).toEqual({ userId: id });
+    expect(await audits(ctx, 'password.changed')).toHaveLength(1);
+  });
+});

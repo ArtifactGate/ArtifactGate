@@ -1,0 +1,123 @@
+import { recordAudit } from '@/domain/audit';
+import { SYSTEM, type Actor, type Ctx } from '@/domain/ctx';
+import { Conflict, Forbidden, InvalidInput, NotFound } from '@/domain/errors';
+import { checkPasswordPolicy, hashPassword, PepperMissingError, verifyDummy, verifyPassword } from './passwords';
+
+// ── Throttle (auth-hardening §1): check AND count synchronously, before any await. ──
+const LIMIT = 5;
+const LOCK_MS = 15 * 60e3;
+// ponytail: in-memory, per process. Several app replicas each allow 5; move to the DB if you run many.
+const fails = new Map<string, { count: number; resetAt: number }>();
+
+const isLocked = (k: string, now: number) => {
+  const e = fails.get(k);
+  return !!e && e.resetAt > now && e.count >= LIMIT;
+};
+
+/** Counts the attempt as a failure up front; false = locked. A success must call clearAttempts. */
+export function tryAttempt(keys: string[], now = Date.now()): boolean {
+  if (keys.some((k) => isLocked(k, now))) return false;
+  if (fails.size > 50_000) for (const [k, e] of fails) if (e.resetAt <= now) fails.delete(k);
+  for (const k of keys) {
+    const e = fails.get(k);
+    if (!e || e.resetAt <= now) fails.set(k, { count: 1, resetAt: now + LOCK_MS });
+    else if (++e.count >= LIMIT) e.resetAt = now + LOCK_MS;
+  }
+  return true;
+}
+export const clearAttempts = (keys: string[]) => keys.forEach((k) => fails.delete(k));
+
+export type PasswordLoginResult = { userId: string } | { refused: 'invalid' | 'locked' | 'disabled' };
+
+/** Email + password sign-in. One generic refusal for every "no" so nothing reveals whether an account exists. */
+export async function passwordLogin(ctx: Ctx, input: { email: string; password: string; ip: string }): Promise<PasswordLoginResult> {
+  if (!ctx.config.password) return { refused: 'disabled' };
+  const email = input.email.trim().toLowerCase();
+  const keys = [`email:${email}`, `ip:${input.ip}`];
+  const meta = { email, ip: input.ip };
+  if (!tryAttempt(keys)) {
+    await recordAudit(ctx, { actor: SYSTEM, action: 'password.login.locked', metadata: meta });
+    return { refused: 'locked' };
+  }
+  const row = await ctx.db.selectFrom('users').leftJoin('password_credentials', 'password_credentials.user_id', 'users.id')
+    .select(['users.id', 'users.status', 'password_credentials.hash', 'password_credentials.pepper_version'])
+    .where('users.email', '=', email).executeTakeFirst();
+
+  const fail = async (userId?: string) => {
+    await recordAudit(ctx, { actor: SYSTEM, action: 'password.login.failed', ...(userId && { targetType: 'user', targetId: userId }), metadata: meta });
+    ctx.log.warn({ email: JSON.stringify(email), ip: input.ip }, 'password login failed');
+    return { refused: 'invalid' as const };
+  };
+  if (!row?.hash || row.pepper_version == null || row.status !== 'active') {
+    await verifyDummy(ctx.config, input.password); // same bcrypt work as a real check
+    return fail(row?.id);
+  }
+  let result;
+  try {
+    result = await verifyPassword(ctx.config, input.password, { hash: row.hash, pepper_version: row.pepper_version });
+  } catch (e) {
+    if (!(e instanceof PepperMissingError)) throw e;
+    ctx.log.error({ userId: row.id, err: e.message }, 'password login refused: pepper missing — set PASSWORD_PEPPER_PREVIOUS(_VERSION)');
+    return fail(row.id);
+  }
+  if (!result.ok) return fail(row.id);
+
+  clearAttempts(keys);
+  if (result.needsRehash) {
+    const h = await hashPassword(ctx.config, input.password);
+    await ctx.db.updateTable('password_credentials').set({ ...h, updated_at: new Date().toISOString() }).where('user_id', '=', row.id).execute();
+  }
+  await recordAudit(ctx, { actor: SYSTEM, action: 'password.login.succeeded', targetType: 'user', targetId: row.id, metadata: meta });
+  return { userId: row.id };
+}
+
+async function sessionUser(ctx: Ctx, actor: Actor) {
+  if (actor.tokenId) throw new Forbidden('not allowed with an API token');
+  const u = await ctx.db.selectFrom('users').select(['id', 'email', 'status']).where('id', '=', actor.userId).executeTakeFirst();
+  if (!u || u.status !== 'active') throw new NotFound('user');
+  return u;
+}
+
+function policy(pw: string, email: string) {
+  const problem = checkPasswordPolicy(pw, email);
+  if (problem) throw new InvalidInput(problem, 'password');
+}
+
+const revokeOthers = (ctx: Ctx, userId: string, keepSessionId: string | null) => {
+  let q = ctx.db.deleteFrom('sessions').where('user_id', '=', userId);
+  if (keepSessionId) q = q.where('id', '!=', keepSessionId);
+  return q.execute();
+};
+
+/** Store a password for a user who has none (e.g. SSO user adding one). Other sessions are signed out. */
+export async function setPassword(ctx: Ctx, actor: Actor, input: { password: string; keepSessionId: string }): Promise<void> {
+  const u = await sessionUser(ctx, actor);
+  policy(input.password, u.email);
+  const h = await hashPassword(ctx.config, input.password);
+  await ctx.db.transaction().execute(async (trx) => {
+    const r = await trx.insertInto('password_credentials').values({ user_id: u.id, ...h, updated_at: new Date().toISOString() })
+      .onConflict((oc) => oc.column('user_id').doNothing()).returning('user_id').executeTakeFirst();
+    if (!r) throw new Conflict('a password is already set; change it instead');
+    await recordAudit(ctx, { actor, action: 'password.set', targetType: 'user', targetId: u.id }, trx);
+  });
+  await revokeOthers(ctx, u.id, input.keepSessionId);
+}
+
+/** Change with the current password. Wrong guesses share the login throttle (per user). */
+export async function changePassword(ctx: Ctx, actor: Actor, input: { current: string; next: string; keepSessionId: string }): Promise<void> {
+  const u = await sessionUser(ctx, actor);
+  const keys = [`change:${u.id}`];
+  if (!tryAttempt(keys)) throw new InvalidInput('Too many attempts. Try again in 15 minutes.', 'current');
+  const row = await ctx.db.selectFrom('password_credentials').select(['hash', 'pepper_version']).where('user_id', '=', u.id).executeTakeFirst();
+  if (!row) throw new InvalidInput('No password is set yet.', 'current');
+  const { ok } = await verifyPassword(ctx.config, input.current, row);
+  if (!ok) throw new InvalidInput('Current password is incorrect.', 'current');
+  clearAttempts(keys);
+  policy(input.next, u.email);
+  const h = await hashPassword(ctx.config, input.next);
+  await ctx.db.transaction().execute(async (trx) => {
+    await trx.updateTable('password_credentials').set({ ...h, updated_at: new Date().toISOString() }).where('user_id', '=', u.id).execute();
+    await recordAudit(ctx, { actor, action: 'password.changed', targetType: 'user', targetId: u.id }, trx);
+  });
+  await revokeOthers(ctx, u.id, input.keepSessionId);
+}

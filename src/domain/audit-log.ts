@@ -7,7 +7,7 @@ import { artifactPath, projectPath } from './locate';
 
 /** Action groups for the filter; an action belongs to the first group whose prefix it starts with. */
 export const AUDIT_GROUPS = {
-  signin: { label: 'Sign-in', prefixes: ['login.', 'identity.', 'session.', 'idp.'] },
+  signin: { label: 'Sign-in', prefixes: ['login.', 'identity.', 'session.', 'idp.', 'password.', 'email.'] },
   users: { label: 'Users', prefixes: ['user.'] },
   tokens: { label: 'Tokens', prefixes: ['token.'] },
   sharing: { label: 'Sharing & invites', prefixes: ['share.', 'invite.'] },
@@ -23,6 +23,9 @@ export const isAuditGroup = (g: unknown): g is AuditGroup => typeof g === 'strin
 
 const LABELS: Record<string, string> = {
   'login.succeeded': 'Signed in', 'login.refused': 'Sign-in refused', 'identity.linked': 'Linked a sign-in provider',
+  'password.login.succeeded': 'Signed in with password', 'password.login.failed': 'Password sign-in failed', 'password.login.locked': 'Password sign-in locked',
+  'password.set': 'Set a password', 'password.changed': 'Changed password', 'password.reset.requested': 'Requested password reset',
+  'password.reset.completed': 'Reset password', 'email.verified': 'Verified email',
   'session.revoked_all': 'Signed out everywhere', 'idp.created': 'Added a sign-in provider', 'idp.updated': 'Changed a sign-in provider',
   'user.created': 'User created', 'user.deactivated': 'Deactivated user', 'user.reactivated': 'Reactivated user',
   'user.promoted_instance_admin': 'Made instance admin', 'user.tokens_forbidden': 'Turned off API tokens', 'user.tokens_allowed': 'Allowed API tokens',

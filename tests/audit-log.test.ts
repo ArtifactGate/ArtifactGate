@@ -135,3 +135,12 @@ describe('audit log', () => {
     expect(rows[0]).toMatchObject({ actor: { type: 'system', name: 'System' }, target: { name: 'Purged artifact', href: null } });
   });
 });
+
+describe('password audit actions', async () => {
+  const { actionLabel, AUDIT_GROUPS } = await import('@/domain/audit-log');
+  it.each(['password.login.succeeded', 'password.login.failed', 'password.login.locked', 'password.set', 'password.changed',
+    'password.reset.requested', 'password.reset.completed', 'email.verified'])('%s has a label and is in the sign-in group', (a) => {
+    expect(actionLabel(a)).not.toBe(a);
+    expect(AUDIT_GROUPS.signin.prefixes.some((p) => a.startsWith(p))).toBe(true);
+  });
+});
