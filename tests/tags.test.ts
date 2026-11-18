@@ -45,8 +45,7 @@ describe('setTags', () => {
   });
 
   it('external collaborator can apply existing tags but not create new ones (nothing created)', async () => {
-    await setTags(ctx, A('ed'), { target: P('p2'), names: ['existing'] }).catch(() => {});
-    await setTags(ctx, A('ea'), { target: P('p2'), names: ['existing'] });
+    await setTags(ctx, A('ea'), { target: P('p1'), names: ['existing'] });
     expect(await setTags(ctx, A('ext'), { target: P('p1'), names: ['Existing'] })).toEqual(['existing']);
     await expect(setTags(ctx, A('ext'), { target: P('p1'), names: ['existing', 'brand-new'] })).rejects.toBeInstanceOf(Forbidden);
     expect(await ctx.db.selectFrom('tags').select('name').where('name_key', '=', 'brand-new').executeTakeFirst()).toBeUndefined();
@@ -110,6 +109,16 @@ describe('admin tag management', () => {
     await expect(assertCanUseTags(ctx, A('ext'), 'e1', ['Known'])).resolves.toBeUndefined();
     await expect(assertCanUseTags(ctx, A('ext'), 'e1', ['known', 'fresh'])).rejects.toBeInstanceOf(Forbidden);
     await expect(assertCanUseTags(ctx, A('ed'), 'e1', ['fresh'])).resolves.toBeUndefined();
+  });
+
+  it('audit: for an external collaborator a tag used only where they cannot see is the same as no tag (no name oracle)', async () => {
+    const { assertCanUseTags } = await import('@/domain/tags');
+    await setTags(ctx, A('ea'), { target: P('p2'), names: ['secret-launch'] });
+    const err = async (f: Promise<unknown>) => f.then(() => 'ok', (e: Error) => `${e.constructor.name}: ${e.message}`);
+    const hidden = await err(assertCanUseTags(ctx, A('ext'), 'e1', ['secret-launch']));
+    expect(hidden).toBe(await err(assertCanUseTags(ctx, A('ext'), 'e1', ['never-made'])));
+    expect(hidden).toMatch(/^Forbidden/);
+    expect(await err(setTags(ctx, A('ext'), { target: P('p1'), names: ['secret-launch'] }))).toBe(hidden);
   });
 });
 

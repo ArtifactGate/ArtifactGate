@@ -33,11 +33,10 @@ export function matchesTags(names: string[], want: string[] | undefined, match: 
 export async function assertCanUseTags(ctx: Ctx, actor: Actor, entityId: string, names: string[]): Promise<void> {
   const keys = [...new Set(names.map((n) => normalizeTagName(n).key))];
   if (keys.length > MAX_TAGS) throw new InvalidInput(`at most ${MAX_TAGS} tags`, 'tags');
-  if (!keys.length) return;
-  const found = await ctx.db.selectFrom('tags').select('name_key').where('entity_id', '=', entityId).where('name_key', 'in', keys).execute();
-  if (found.length < keys.length && !(await isInstanceAdmin(ctx, actor.userId)) && !(await isEntityMember(ctx, actor.userId, entityId))) {
-    throw new Forbidden('only members of this entity can create new tags');
-  }
+  if (!keys.length || (await isInstanceAdmin(ctx, actor.userId)) || (await isEntityMember(ctx, actor.userId, entityId))) return;
+  // Outsiders may only reuse tags they can already see (listTags); a tag used only elsewhere must look like no tag at all.
+  const visible = new Set((await listTags(ctx, actor, entityId)).map((t) => normalizeTagName(t.name).key));
+  if (keys.some((k) => !visible.has(k))) throw new Forbidden('only members of this entity can create new tags');
 }
 
 async function entityOf(ctx: Ctx, target: Target): Promise<string> {
@@ -50,7 +49,7 @@ async function entityOf(ctx: Ctx, target: Target): Promise<string> {
 
 /**
  * Replaces the tags on a project or artifact (editor+). Unknown names become new entity tags when the actor is
- * an entity member (or instance admin); external collaborators can only apply tags that already exist.
+ * an entity member (or instance admin); external collaborators can only apply tags they can already see.
  */
 export async function setTags(ctx: Ctx, actor: Actor, input: { target: Target; names: string[] }): Promise<string[]> {
   await requireRole(ctx, actor, input.target, 'editor');
@@ -65,10 +64,8 @@ export async function setTags(ctx: Ctx, actor: Actor, input: { target: Target; n
   const existing = wanted.size
     ? await ctx.db.selectFrom('tags').select(['id', 'name', 'name_key']).where('entity_id', '=', entityId).where('name_key', 'in', [...wanted.keys()]).execute()
     : [];
+  await assertCanUseTags(ctx, actor, entityId, input.names);
   const missing = [...wanted].filter(([k]) => !existing.some((e) => e.name_key === k));
-  if (missing.length && !(await isInstanceAdmin(ctx, actor.userId)) && !(await isEntityMember(ctx, actor.userId, entityId))) {
-    throw new Forbidden('only members of this entity can create new tags');
-  }
 
   const now = new Date().toISOString();
   const table = input.target.type === 'project' ? 'project_tags' : 'artifact_tags';
