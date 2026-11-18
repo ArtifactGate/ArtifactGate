@@ -116,6 +116,20 @@ describe('linked domains', () => {
     expect(await audits(ctx, 'entity.domain_unlinked')).toHaveLength(1);
   });
 
+  it('audit: unlink also removes domain members whose account email differs from their Google email; another linked domain keeps its own', async () => {
+    const { ctx } = await setup();
+    await linkDomain(ctx, { userId: 'root' }, 'acme', 'corp.com');
+    await linkDomain(ctx, { userId: 'root' }, 'acme', 'corp2.com');
+    for (const [id, email, gmail] of [['pat', 'pat@personal.example', 'pat@corp.com'], ['kim', 'kim@personal.example', 'kim@corp2.com']]) {
+      await ctx.db.insertInto('users').values({ id, email, name: id, status: 'active', is_instance_admin: 0, created_at: now() }).execute();
+      await ctx.db.insertInto('identities').values({ id: `i-${id}`, user_id: id, provider_id: 'g', issuer: GOOGLE, subject: id, email: gmail, created_at: now() }).execute();
+      await ctx.db.insertInto('entity_members').values({ entity_id: 'acme', user_id: id, role: 'member', source: 'domain', created_at: now() }).execute();
+    }
+    await unlinkDomain(ctx, { userId: 'root' }, 'acme', 'corp.com');
+    const left = (await ctx.db.selectFrom('entity_members').select('user_id').where('source', '=', 'domain').execute()).map((r) => r.user_id);
+    expect(left).toEqual(['kim']);
+  });
+
   it('removeEntityMember still downgrades owner shares (helper extraction)', async () => {
     const { ctx, s } = await setup();
     await s.project('p3', 'acme', 'mem');
