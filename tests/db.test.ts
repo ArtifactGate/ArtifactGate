@@ -93,3 +93,33 @@ describe('tags schema', () => {
     expect(await db.selectFrom('artifact_tags').selectAll().execute()).toEqual([]);
   });
 });
+
+describe('password schema', () => {
+  it('credentials + tokens cascade with user; token_hash unique; users.email_verified_at nullable', async () => {
+    await seedArtifact('pw');
+    expect((await db.selectFrom('users').select('email_verified_at').where('id', '=', 'u1').executeTakeFirstOrThrow()).email_verified_at).toBeNull();
+    await db.insertInto('password_credentials').values({ user_id: 'u1', hash: 'h', pepper_version: 1, updated_at: now() }).execute();
+    const tok = (id: string) => ({ id, user_id: 'u1', purpose: 'reset' as const, token_hash: 'th', expires_at: now(), used_at: null, created_at: now() });
+    await db.insertInto('auth_tokens').values(tok('t1')).execute();
+    await expect(db.insertInto('auth_tokens').values(tok('t2')).execute()).rejects.toThrow(/unique/i);
+    await db.deleteFrom('artifacts').execute();
+    await db.deleteFrom('entities').execute();
+    await db.deleteFrom('users').where('id', '=', 'u1').execute();
+    expect(await db.selectFrom('password_credentials').selectAll().execute()).toEqual([]);
+    expect(await db.selectFrom('auth_tokens').selectAll().execute()).toEqual([]);
+  });
+});
+
+describe('createDb', () => {
+  it('creates the sqlite file folder when missing', async () => {
+    const { createDb } = await import('@/db');
+    const fs = await import('node:fs');
+    const os = await import('node:os');
+    const path = await import('node:path');
+    const dir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'ag-mk-')), 'a', 'b');
+    const d = createDb({ dialect: 'sqlite', url: `file:${path.join(dir, 'x.db')}` });
+    await migrateToLatest(d);
+    await d.destroy();
+    expect(fs.existsSync(path.join(dir, 'x.db'))).toBe(true);
+  });
+});

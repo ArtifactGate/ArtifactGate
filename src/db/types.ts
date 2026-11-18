@@ -2,7 +2,7 @@ import type { Generated } from 'kysely';
 // Portable column types: ids/timestamps/json = string (ISO-8601 for time), booleans = 0|1.
 export type Bool = number;
 
-export interface UsersTable { id: string; email: string; name: string; status: 'active' | 'deactivated'; is_instance_admin: Bool; can_create_tokens: Generated<Bool>; created_at: string }
+export interface UsersTable { id: string; email: string; name: string; status: 'active' | 'deactivated'; is_instance_admin: Bool; can_create_tokens: Generated<Bool>; email_verified_at: Generated<string | null>; created_at: string }
 export interface EntitiesTable { id: string; slug: string; name: string; allow_external_sharing: Bool; created_by: string | null; created_at: string }
 export interface EntityMembersTable { entity_id: string; user_id: string; role: 'admin' | 'member'; source: string; created_at: string }
 export interface ProjectsTable { id: string; entity_id: string; slug: string; name: string; created_by: string; created_at: string }
@@ -40,6 +40,9 @@ export interface TagsTable { id: string; entity_id: string; name: string; name_k
 export interface ProjectTagsTable { project_id: string; tag_id: string }
 export interface ArtifactTagsTable { artifact_id: string; tag_id: string }
 
+export interface PasswordCredentialsTable { user_id: string; hash: string; pepper_version: number; updated_at: string }
+export interface AuthTokensTable { id: string; user_id: string; purpose: 'reset' | 'verify'; token_hash: string; expires_at: string; used_at: string | null; created_at: string }
+
 export interface DB {
   users: UsersTable;
   entities: EntitiesTable;
@@ -60,4 +63,6 @@ export interface DB {
   tags: TagsTable;
   project_tags: ProjectTagsTable;
   artifact_tags: ArtifactTagsTable;
+  password_credentials: PasswordCredentialsTable;
+  auth_tokens: AuthTokensTable;
 }
