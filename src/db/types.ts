@@ -40,8 +40,9 @@ export interface TagsTable { id: string; entity_id: string; name: string; name_k
 export interface ProjectTagsTable { project_id: string; tag_id: string }
 export interface ArtifactTagsTable { artifact_id: string; tag_id: string }
 
+export interface PasswordPeppersTable { version: number; fingerprint: string; created_at: string }
 export interface PasswordCredentialsTable { user_id: string; hash: string; pepper_version: number; updated_at: string }
-export interface AuthTokensTable { id: string; user_id: string; purpose: 'reset' | 'verify'; token_hash: string; expires_at: string; used_at: string | null; created_at: string }
+export interface AuthTokensTable { id: string; user_id: string; purpose: 'reset' | 'admin_reset' | 'verify'; token_hash: string; expires_at: string; used_at: string | null; created_at: string }
 
 export interface DB {
   users: UsersTable;
@@ -64,5 +65,6 @@ export interface DB {
   project_tags: ProjectTagsTable;
   artifact_tags: ArtifactTagsTable;
   password_credentials: PasswordCredentialsTable;
+  password_peppers: PasswordPeppersTable;
   auth_tokens: AuthTokensTable;
 }

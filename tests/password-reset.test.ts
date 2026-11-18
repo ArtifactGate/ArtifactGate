@@ -156,12 +156,12 @@ describe('createAccountFromInvite', async () => {
     return { ...t, token: inv.url.split('/invite/')[1] };
   };
 
-  it('creates a verified password account, accepts the invite, can then sign in', async () => {
+  it('creates an (unverified) password account, accepts the invite, can then sign in', async () => {
     const { ctx, token, ip } = await ready();
     const { userId } = await createAccountFromInvite(ctx, { token, name: 'New Person', password: PW });
     const u = await ctx.db.selectFrom('users').selectAll().where('id', '=', userId).executeTakeFirstOrThrow();
     expect(u).toMatchObject({ email: 'new.person@x.com', name: 'New Person' });
-    expect(u.email_verified_at).not.toBeNull();
+    expect(u.email_verified_at).toBeNull();
     expect(await ctx.db.selectFrom('entity_members').select('role').where('user_id', '=', userId).execute()).toEqual([{ role: 'member' }]);
     expect(await passwordLogin(ctx, { email: 'new.person@x.com', password: PW, ip })).toEqual({ userId });
     await expect(createAccountFromInvite(ctx, { token, name: 'X', password: PW })).rejects.toThrow(/not valid/);
@@ -188,4 +188,45 @@ describe('createAccountFromInvite', async () => {
     await expect(createAccountFromInvite({ ...ctx, config: { ...ctx.config, password: undefined } }, { token, name: 'X', password: PW })).rejects.toThrow(/not enabled/);
   });
 
+});
+
+describe('review fixes', async () => {
+  const { createAccountFromInvite } = await import('@/auth/password-account');
+  const { admitLogin } = await import('@/auth/admission');
+  const { findUserIdByEmail } = await import('@/domain/users');
+
+  it('C1: an inviter who uses their own invite link gets an UNverified account; later SSO with that email → link_required', async () => {
+    const { ctx, s } = await setup();
+    await s.entity('acme', 'boss');
+    await s.member('acme', 'boss', 'admin');
+    await ctx.db.insertInto('identity_providers').values({ id: 'g', kind: 'google', name: 'G', issuer: 'https://accounts.google.com', client_id: 'c', client_secret_enc: 'x', enabled: 1, created_at: new Date().toISOString() }).execute();
+    const inv = await createInvite(ctx, { userId: 'boss' }, { email: 'newhire@corp.com', scope: 'entity', targetId: 'acme', role: 'member' });
+    const { userId } = await createAccountFromInvite(ctx, { token: inv.url.split('/invite/')[1], name: 'N', password: PW });
+    expect(await verifiedAt(ctx, userId)).toBeNull();
+    expect(await admitLogin(ctx, { idpId: 'g', claims: { iss: 'https://accounts.google.com', sub: 'real', email: 'newhire@corp.com', emailVerified: true } })).toEqual({ refused: 'link_required' });
+    // other admins adding that email by name must not hand access to the squatting account
+    expect(await findUserIdByEmail(ctx, 'newhire@corp.com')).toBeNull();
+  });
+
+  it('C1: invite sign-up mails a verification link when SMTP is configured', async () => {
+    const { ctx, s, sent } = await setup({ mail: true });
+    await s.entity('acme', 'boss');
+    await s.member('acme', 'boss', 'admin');
+    const inv = await createInvite(ctx, { userId: 'boss' }, { email: 'nh2@corp.com', scope: 'entity', targetId: 'acme', role: 'member' });
+    sent.length = 0;
+    await createAccountFromInvite(ctx, { token: inv.url.split('/invite/')[1], name: 'N', password: PW });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(sent.map((m) => m.to)).toEqual(['nh2@corp.com']);
+    expect(linkIn(sent[0], 'verify')).toMatch(/^agv_/);
+  });
+
+  it('C1: an admin-made reset link sets the password but does not verify the email; a mailed one does', async () => {
+    const { ctx, id, email, ip, sent } = await setup({ mail: true });
+    await resetPassword(ctx, { token: (await adminResetLink(ctx, { userId: 'boss' }, id)).split('/reset/')[1], password: PW });
+    expect(await verifiedAt(ctx, id)).toBeNull();
+    await requestPasswordReset(ctx, { email, ip });
+    await new Promise((r) => setTimeout(r, 20));
+    await resetPassword(ctx, { token: linkIn(sent[0], 'reset'), password: 'another fine pass 9' });
+    expect(await verifiedAt(ctx, id)).not.toBeNull();
+  });
 });

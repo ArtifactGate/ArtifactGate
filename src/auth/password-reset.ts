@@ -6,11 +6,14 @@ import { SYSTEM, type Actor, type Ctx } from '@/domain/ctx';
 import { InvalidInput, NotFound } from '@/domain/errors';
 import { requireInstanceAdmin } from '@/domain/users';
 import { sendMail } from './mailer';
-import { checkPasswordPolicy, hashPassword } from './passwords';
+import { checkPasswordPolicy } from './passwords';
+import { hashWithCheckedPepper } from './pepper-check';
 
-type Purpose = 'reset' | 'verify';
-const TTL_MS: Record<Purpose, number> = { reset: 3600e3, verify: 24 * 3600e3 };
-const PREFIX: Record<Purpose, string> = { reset: 'agr_', verify: 'agv_' };
+// admin_reset = a link an instance admin copies by hand: it resets the password but proves nothing about the mailbox.
+type Purpose = 'reset' | 'admin_reset' | 'verify';
+const TTL_MS: Record<Purpose, number> = { reset: 3600e3, admin_reset: 3600e3, verify: 24 * 3600e3 };
+const PREFIX: Record<Purpose, string> = { reset: 'agr_', admin_reset: 'agr_', verify: 'agv_' };
+const KIN: Record<Purpose, Purpose[]> = { reset: ['reset', 'admin_reset'], admin_reset: ['reset', 'admin_reset'], verify: ['verify'] };
 const hash = (v: string) => crypto.createHash('sha256').update(v).digest('hex');
 const iso = (ms = Date.now()) => new Date(ms).toISOString();
 
@@ -18,7 +21,7 @@ const iso = (ms = Date.now()) => new Date(ms).toISOString();
 async function issueToken(ctx: Ctx, userId: string, purpose: Purpose): Promise<string> {
   const token = `${PREFIX[purpose]}${crypto.randomBytes(32).toString('base64url')}`;
   await ctx.db.transaction().execute(async (trx) => {
-    await trx.deleteFrom('auth_tokens').where('user_id', '=', userId).where('purpose', '=', purpose).execute();
+    await trx.deleteFrom('auth_tokens').where('user_id', '=', userId).where('purpose', 'in', KIN[purpose]).execute();
     await trx.insertInto('auth_tokens').values({
       id: crypto.randomUUID(), user_id: userId, purpose, token_hash: hash(token), expires_at: iso(Date.now() + TTL_MS[purpose]), used_at: null, created_at: iso(),
     }).execute();
@@ -29,19 +32,19 @@ async function issueToken(ctx: Ctx, userId: string, purpose: Purpose): Promise<s
 const invalid = () => new InvalidInput('This link is not valid or has expired.', 'token');
 
 /** The live token's user (active only), without using it up. */
-async function peekToken(ctx: Ctx, token: string, purpose: Purpose) {
+async function peekToken(ctx: Ctx, token: string, purposes: Purpose[]) {
   const r = await ctx.db.selectFrom('auth_tokens').innerJoin('users', 'users.id', 'auth_tokens.user_id')
-    .select(['users.id', 'users.email', 'users.status'])
-    .where('auth_tokens.token_hash', '=', hash(token)).where('auth_tokens.purpose', '=', purpose)
+    .select(['users.id', 'users.email', 'users.status', 'auth_tokens.purpose'])
+    .where('auth_tokens.token_hash', '=', hash(token)).where('auth_tokens.purpose', 'in', purposes)
     .where('auth_tokens.used_at', 'is', null).where('auth_tokens.expires_at', '>', iso()).executeTakeFirst();
   if (!r || r.status !== 'active') throw invalid();
   return r;
 }
 
 /** Atomically marks the token used; a concurrent second use loses. */
-async function consumeToken(trx: Transaction<DB>, token: string, purpose: Purpose, userId: string): Promise<void> {
+async function consumeToken(trx: Transaction<DB>, token: string, purposes: Purpose[], userId: string): Promise<void> {
   const r = await trx.updateTable('auth_tokens').set({ used_at: iso() })
-    .where('token_hash', '=', hash(token)).where('purpose', '=', purpose).where('user_id', '=', userId)
+    .where('token_hash', '=', hash(token)).where('purpose', 'in', purposes).where('user_id', '=', userId)
     .where('used_at', 'is', null).where('expires_at', '>', iso()).executeTakeFirst();
   if (Number(r.numUpdatedRows) !== 1) throw invalid();
 }
@@ -79,25 +82,27 @@ export async function adminResetLink(ctx: Ctx, actor: Actor, userId: string): Pr
   await requireInstanceAdmin(ctx, actor);
   const u = await ctx.db.selectFrom('users').select(['id', 'status']).where('id', '=', userId).executeTakeFirst();
   if (!u || u.status !== 'active') throw new NotFound('user');
-  const token = await issueToken(ctx, u.id, 'reset');
+  const token = await issueToken(ctx, u.id, 'admin_reset');
   await recordAudit(ctx, { actor, action: 'password.reset.requested', targetType: 'user', targetId: u.id, metadata: { by: 'admin' } });
   return `${ctx.config.appUrl}/reset/${token}`;
 }
 
-/** Sets a new password from a reset link. Proves the mailbox, so the email counts as verified. Signs out every session. */
+/** Sets a new password from a reset link and signs out every session. Only a mailed link proves the mailbox (email verified). */
 export async function resetPassword(ctx: Ctx, input: { token: string; password: string }): Promise<{ userId: string }> {
-  const u = await peekToken(ctx, input.token, 'reset');
+  const u = await peekToken(ctx, input.token, KIN.reset);
   const problem = checkPasswordPolicy(input.password, u.email);
   if (problem) throw new InvalidInput(problem, 'password'); // before consuming, so a weak first try keeps the link usable
-  const h = await hashPassword(ctx.config, input.password);
+  const h = await hashWithCheckedPepper(ctx, input.password);
   await ctx.db.transaction().execute(async (trx) => {
-    await consumeToken(trx, input.token, 'reset', u.id);
+    await consumeToken(trx, input.token, [u.purpose], u.id);
     const at = iso();
     await trx.insertInto('password_credentials').values({ user_id: u.id, ...h, updated_at: at })
       .onConflict((oc) => oc.column('user_id').doUpdateSet({ hash: h.hash, pepper_version: h.pepper_version, updated_at: at })).execute();
-    await trx.updateTable('users').set({ email_verified_at: at }).where('id', '=', u.id).where('email_verified_at', 'is', null).execute();
+    if (u.purpose === 'reset') {
+      await trx.updateTable('users').set({ email_verified_at: at }).where('id', '=', u.id).where('email_verified_at', 'is', null).execute();
+    }
     await trx.deleteFrom('sessions').where('user_id', '=', u.id).execute();
-    await recordAudit(ctx, { actor: SYSTEM, action: 'password.reset.completed', targetType: 'user', targetId: u.id }, trx);
+    await recordAudit(ctx, { actor: SYSTEM, action: 'password.reset.completed', targetType: 'user', targetId: u.id, metadata: { via: u.purpose } }, trx);
   });
   return { userId: u.id };
 }
@@ -115,9 +120,9 @@ export async function sendVerification(ctx: Ctx, actor: Actor): Promise<boolean>
 }
 
 export async function verifyEmail(ctx: Ctx, token: string): Promise<{ userId: string }> {
-  const u = await peekToken(ctx, token, 'verify');
+  const u = await peekToken(ctx, token, KIN.verify);
   await ctx.db.transaction().execute(async (trx) => {
-    await consumeToken(trx, token, 'verify', u.id);
+    await consumeToken(trx, token, KIN.verify, u.id);
     await trx.updateTable('users').set({ email_verified_at: iso() }).where('id', '=', u.id).where('email_verified_at', 'is', null).execute();
     await recordAudit(ctx, { actor: SYSTEM, action: 'email.verified', targetType: 'user', targetId: u.id }, trx);
   });

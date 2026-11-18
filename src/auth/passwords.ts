@@ -7,8 +7,10 @@ type Cfg = Pick<Config, 'password' | 'bcryptRounds'>;
 
 /** No pepper configured for the version a hash needs: fail closed, never "any password works". */
 export class PepperMissingError extends Error {
-  constructor(public version: number | null) {
-    super(version === null ? 'password login is off: PASSWORD_PEPPER is not set' : `no PASSWORD_PEPPER configured for pepper version ${version}`);
+  constructor(public version: number | null, mismatch = false) {
+    super(version === null ? 'password login is off: PASSWORD_PEPPER is not set'
+      : mismatch ? `PASSWORD_PEPPER does not match the pepper stored for version ${version}: restore the old value, or put it in PASSWORD_PEPPER_PREVIOUS and raise PASSWORD_PEPPER_VERSION`
+      : `no PASSWORD_PEPPER configured for pepper version ${version}`);
     this.name = 'PepperMissingError';
   }
 }
@@ -16,7 +18,7 @@ export class PepperMissingError extends Error {
 // HMAC pre-hash: binds the pepper and keeps any password length within bcrypt's 72-byte input (44 base64 chars, no NULs).
 const prehash = (pepper: string, pw: string) => createHmac('sha256', pepper).update(pw, 'utf8').digest('base64');
 
-function pepperFor(cfg: Cfg, version: number): string {
+export function pepperFor(cfg: Cfg, version: number): string {
   const p = cfg.password;
   if (p?.version === version) return p.pepper;
   if (p?.previous?.version === version) return p.previous.pepper;

@@ -20,6 +20,13 @@ export async function up(db: Kysely<unknown>): Promise<void> {
     .addColumn('used_at', 'text')
     .addColumn('created_at', 'text', (c) => c.notNull())
     .execute();
+  // One fingerprint per pepper version (HMAC of a fixed string), so a changed pepper under an unchanged version is caught.
+  await db.schema.createTable('password_peppers')
+    .addColumn('version', 'integer', (c) => c.primaryKey())
+    .addColumn('fingerprint', 'text', (c) => c.notNull())
+    .addColumn('created_at', 'text', (c) => c.notNull())
+    .execute();
+
   await db.schema.createIndex('auth_tokens_user_idx').on('auth_tokens').columns(['user_id', 'purpose']).execute();
 }
 

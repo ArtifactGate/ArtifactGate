@@ -88,8 +88,18 @@ export async function getUser(ctx: Ctx, actor: Actor, userId: string) {
   return { id: u.id, email: u.email, name: u.name, status: u.status, isInstanceAdmin: Number(u.is_instance_admin) === 1, canCreateTokens: Number(u.can_create_tokens) === 1 };
 }
 
-/** Id of the user with this email (case-insensitive), or null. */
+/**
+ * Id of the user with this email (case-insensitive), or null. A password account whose email isn't verified and that has
+ * no SSO login counts as unknown: anyone holding an invite link could have created it, so "add by email" must not
+ * hand it access (callers then make an invite, which goes to the real address).
+ */
 export async function findUserIdByEmail(ctx: Ctx, email: string): Promise<string | null> {
-  const u = await ctx.db.selectFrom('users').select('id').where('email', '=', email.trim().toLowerCase()).executeTakeFirst();
-  return u?.id ?? null;
+  const u = await ctx.db.selectFrom('users').select(['id', 'email_verified_at']).where('email', '=', email.trim().toLowerCase()).executeTakeFirst();
+  if (!u) return null;
+  if (u.email_verified_at) return u.id;
+  const [pw, idn] = await Promise.all([
+    ctx.db.selectFrom('password_credentials').select('user_id').where('user_id', '=', u.id).executeTakeFirst(),
+    ctx.db.selectFrom('identities').select('id').where('user_id', '=', u.id).executeTakeFirst(),
+  ]);
+  return pw && !idn ? null : u.id;
 }

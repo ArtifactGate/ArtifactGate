@@ -150,3 +150,23 @@ describe('passwordStatus', async () => {
     expect(await passwordStatus(ctx, { userId: id })).toEqual({ hasPassword: true, emailVerifiedAt: '2026-11-18T00:00:00.000Z' });
   });
 });
+
+describe('review fixes', () => {
+  it('I1: a changed pepper under the same version fails closed with an operator error, not just "wrong password"', async () => {
+    const { ctx, id, email, ip } = await setup();
+    await withPassword(ctx, id);
+    expect(await passwordLogin(ctx, { email, password: PW, ip })).toEqual({ userId: id }); // records the pepper fingerprint
+    const errors: string[] = [];
+    const swapped = { ...ctx, config: { ...ctx.config, password: { pepper: 'z'.repeat(32), version: 1 } }, log: { ...ctx.log, error: (_o: unknown, m: string) => errors.push(m), warn: () => {} } } as unknown as Ctx;
+    expect(await passwordLogin(swapped, { email, password: PW, ip: `${ip}7` })).toEqual({ refused: 'invalid' });
+    expect(errors.join()).toMatch(/PASSWORD_PEPPER does not match/);
+  });
+
+  it('I2: setting a password needs a recent sign-in (session younger than 10 minutes)', async () => {
+    const { ctx, id } = await setup();
+    const s = await createSession(ctx, id);
+    const sid = (await getSessionUser(ctx, s.cookieValue))!.sessionId;
+    await ctx.db.updateTable('sessions').set({ created_at: new Date(Date.now() - 11 * 60e3).toISOString() }).where('id', '=', sid).execute();
+    await expect(setPassword(ctx, { userId: id }, { password: PW, keepSessionId: sid })).rejects.toThrow(/sign in again/);
+  });
+});

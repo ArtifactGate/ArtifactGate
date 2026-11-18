@@ -79,9 +79,11 @@ describe('signed-out actions', () => {
 
 describe('signed-in actions', () => {
   it('setPasswordAction then changePasswordAction', async () => {
-    await expect(setPasswordAction(ctx, as(u), form({ password: PW, confirm: 'other' }))).rejects.toThrow(/do not match/);
-    await setPasswordAction(ctx, as(u), form({ password: PW, confirm: PW }));
-    await changePasswordAction(ctx, as(u), form({ current: PW, password: 'another fine pass 9', confirm: 'another fine pass 9' }));
+    const { createSession, getSessionUser } = await import('@/auth/sessions');
+    const me = { ...as(u), sessionId: (await getSessionUser(ctx, (await createSession(ctx, u)).cookieValue))!.sessionId };
+    await expect(setPasswordAction(ctx, me, form({ password: PW, confirm: 'other' }))).rejects.toThrow(/do not match/);
+    await setPasswordAction(ctx, me, form({ password: PW, confirm: PW }));
+    await changePasswordAction(ctx, me, form({ current: PW, password: 'another fine pass 9', confirm: 'another fine pass 9' }));
     const r = await ctx.db.selectFrom('audit_events').select('action').where('action', 'in', ['password.set', 'password.changed']).execute();
     expect(r).toHaveLength(2);
   });

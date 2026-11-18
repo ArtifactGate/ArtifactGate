@@ -46,12 +46,14 @@ Sign-in is OIDC (SSO), email + password, or both. The OIDC callback URL to regis
 
 Off until you set `PASSWORD_PEPPER` (32+ random bytes, e.g. `openssl rand -hex 32`; `PASSWORD_PEPPER_FILE` works too). Then:
 
-- Accounts are still invite-only: an invite link opened while signed out offers "Create an account" (name + password). That proves the email.
+- Accounts are still invite-only: an invite link opened while signed out offers "Create an account" (name + password). That does **not** prove the email (whoever sent the invite also has the link): with SMTP a confirmation link is mailed; until it's used, no SSO login joins that account and "add by email" sends an invite instead.
 - Passwords: 12–128 characters, not a common password, not containing the email's name. Stored as `bcrypt(HMAC-SHA256(pepper, password))`, cost `BCRYPT_ROUNDS` (default 12).
 - 5 wrong passwords per email (and per client IP, if `CLIENT_IP_HEADER` is set) lock sign-in for 15 minutes.
-- Account → Password: set (SSO users) or change a password, confirm the email. Setting, changing or resetting signs out the other browsers.
+- Account → Password: set (SSO users, within 10 minutes of signing in) or change a password, confirm the email. Setting, changing or resetting signs out the other browsers.
+- **Offboarding:** deactivate the user in ArtifactGate too. Removing them at your IdP stops SSO, not a password they set.
+- Changing `PASSWORD_PEPPER` without raising `PASSWORD_PEPPER_VERSION` is detected (a fingerprint per version is stored): password sign-in is refused and the log says why.
 - An SSO login whose verified email matches a password account that has no SSO link yet joins that account, but only if the account's email is confirmed.
-- Forgot password emails a 1-hour link (needs SMTP). Without SMTP, an instance admin makes a reset link on the user's admin page and sends it by hand.
+- Forgot password emails a 1-hour link (needs SMTP); using it also confirms the email. Without SMTP, an instance admin makes a reset link on the user's admin page and sends it by hand (that one doesn't confirm the email).
 
 > **Back up the pepper.** Without it no password can be checked: every password sign-in fails (SSO keeps working). Lost pepper = everyone resets.
 

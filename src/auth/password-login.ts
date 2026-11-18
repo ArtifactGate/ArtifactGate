@@ -1,7 +1,8 @@
 import { recordAudit } from '@/domain/audit';
 import { SYSTEM, type Actor, type Ctx } from '@/domain/ctx';
 import { Conflict, Forbidden, InvalidInput, NotFound } from '@/domain/errors';
-import { checkPasswordPolicy, hashPassword, PepperMissingError, verifyDummy, verifyPassword } from './passwords';
+import { checkPasswordPolicy, PepperMissingError, verifyDummy, verifyPassword } from './passwords';
+import { checkPepper, hashWithCheckedPepper } from './pepper-check';
 
 // ── Throttle (auth-hardening §1): check AND count synchronously, before any await. ──
 const LIMIT = 5;
@@ -55,17 +56,18 @@ export async function passwordLogin(ctx: Ctx, input: { email: string; password: 
   }
   let result;
   try {
+    await checkPepper(ctx, Number(row.pepper_version));
     result = await verifyPassword(ctx.config, input.password, { hash: row.hash, pepper_version: row.pepper_version });
   } catch (e) {
     if (!(e instanceof PepperMissingError)) throw e;
-    ctx.log.error({ userId: row.id, err: e.message }, 'password login refused: pepper missing — set PASSWORD_PEPPER_PREVIOUS(_VERSION)');
+    ctx.log.error({ userId: row.id }, `password login refused: ${e.message}`);
     return fail(row.id);
   }
   if (!result.ok) return fail(row.id);
 
   clearAttempts(keys);
   if (result.needsRehash) {
-    const h = await hashPassword(ctx.config, input.password);
+    const h = await hashWithCheckedPepper(ctx, input.password);
     await ctx.db.updateTable('password_credentials').set({ ...h, updated_at: new Date().toISOString() }).where('user_id', '=', row.id).execute();
   }
   await recordAudit(ctx, { actor: SYSTEM, action: 'password.login.succeeded', targetType: 'user', targetId: row.id, metadata: meta });
@@ -90,11 +92,21 @@ const revokeOthers = (ctx: Ctx, userId: string, keepSessionId: string | null) =>
   return q.execute();
 };
 
-/** Store a password for a user who has none (e.g. SSO user adding one). Other sessions are signed out. */
+const FRESH_MS = 10 * 60e3;
+
+/**
+ * Store a password for a user who has none (e.g. SSO user adding one). Other sessions are signed out.
+ * Needs a sign-in from the last 10 minutes: otherwise an old or stolen session could mint a credential that outlives
+ * the user's removal at their IdP.
+ */
 export async function setPassword(ctx: Ctx, actor: Actor, input: { password: string; keepSessionId: string }): Promise<void> {
   const u = await sessionUser(ctx, actor);
+  const s = await ctx.db.selectFrom('sessions').select('created_at').where('id', '=', input.keepSessionId).where('user_id', '=', u.id).executeTakeFirst();
+  if (!s || Date.now() - Date.parse(s.created_at) > FRESH_MS) {
+    throw new InvalidInput('For your security, sign out and sign in again, then set your password within 10 minutes.', 'password');
+  }
   policy(input.password, u.email);
-  const h = await hashPassword(ctx.config, input.password);
+  const h = await hashWithCheckedPepper(ctx, input.password);
   await ctx.db.transaction().execute(async (trx) => {
     const r = await trx.insertInto('password_credentials').values({ user_id: u.id, ...h, updated_at: new Date().toISOString() })
       .onConflict((oc) => oc.column('user_id').doNothing()).returning('user_id').executeTakeFirst();
@@ -115,7 +127,7 @@ export async function changePassword(ctx: Ctx, actor: Actor, input: { current: s
   if (!ok) throw new InvalidInput('Current password is incorrect.', 'current');
   clearAttempts(keys);
   policy(input.next, u.email);
-  const h = await hashPassword(ctx.config, input.next);
+  const h = await hashWithCheckedPepper(ctx, input.next);
   await ctx.db.transaction().execute(async (trx) => {
     await trx.updateTable('password_credentials').set({ ...h, updated_at: new Date().toISOString() }).where('user_id', '=', u.id).execute();
     await recordAudit(ctx, { actor, action: 'password.changed', targetType: 'user', targetId: u.id }, trx);

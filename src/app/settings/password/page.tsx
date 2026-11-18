@@ -52,7 +52,7 @@ export default async function PasswordPage() {
           </ActionForm>
         </Section>
       ) : (
-        <Section title="Set a password" description="Sign in with your email and a password as well as your linked providers. Other browsers will be signed out.">
+        <Section title="Set a password" description="Sign in with your email and a password as well as your linked providers. For your security this works only within 10 minutes of signing in. Other browsers will be signed out.">
           <ActionForm action={setPasswordForm} className="grid max-w-sm gap-4">
             <NewPasswordFields idPrefix="pw-set" label="Password" />
             <Button type="submit" className="justify-self-start">Set password</Button>
