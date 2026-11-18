@@ -102,3 +102,26 @@ describe('loadConfig password + mail', () => {
     expect(() => loadConfig({ ...base, SMTP_URL: 'smtp://mail' })).toThrow(/SMTP_URL and MAIL_FROM/);
   });
 });
+
+describe('loadConfig google', () => {
+  const SA = JSON.stringify({ client_email: 'sync@proj.iam.gserviceaccount.com', private_key: '-----BEGIN PRIVATE KEY-----\nabc\n-----END PRIVATE KEY-----\n' });
+  it('absent by default; interval 15', () => {
+    const c = loadConfig(base);
+    expect(c.google).toBeUndefined();
+    expect(c.groupSyncIntervalMin).toBe(15);
+  });
+  it('reads SA JSON (+ _FILE) and admin subject', () => {
+    expect(loadConfig({ ...base, GOOGLE_SERVICE_ACCOUNT_JSON: SA, GOOGLE_ADMIN_SUBJECT: 'Admin@Corp.com', GROUP_SYNC_INTERVAL: '5' })).toMatchObject({
+      google: { clientEmail: 'sync@proj.iam.gserviceaccount.com', privateKey: expect.stringContaining('PRIVATE KEY'), adminSubject: 'admin@corp.com' },
+      groupSyncIntervalMin: 5,
+    });
+    const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'ag-')), 'sa.json');
+    fs.writeFileSync(f, SA);
+    expect(loadConfig({ ...base, GOOGLE_SERVICE_ACCOUNT_JSON_FILE: f, GOOGLE_ADMIN_SUBJECT: 'a@corp.com' }).google?.clientEmail).toBe('sync@proj.iam.gserviceaccount.com');
+  });
+  it('rejects bad JSON, missing fields, half config', () => {
+    expect(() => loadConfig({ ...base, GOOGLE_SERVICE_ACCOUNT_JSON: '{nope', GOOGLE_ADMIN_SUBJECT: 'a@corp.com' })).toThrow(/GOOGLE_SERVICE_ACCOUNT_JSON: not valid JSON/);
+    expect(() => loadConfig({ ...base, GOOGLE_SERVICE_ACCOUNT_JSON: '{}', GOOGLE_ADMIN_SUBJECT: 'a@corp.com' })).toThrow(/needs client_email and private_key/);
+    expect(() => loadConfig({ ...base, GOOGLE_SERVICE_ACCOUNT_JSON: SA })).toThrow(/set both or neither/);
+  });
+});

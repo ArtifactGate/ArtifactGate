@@ -44,6 +44,14 @@ export interface PasswordPeppersTable { version: number; fingerprint: string; cr
 export interface PasswordCredentialsTable { user_id: string; hash: string; pepper_version: number; updated_at: string }
 export interface AuthTokensTable { id: string; user_id: string; purpose: 'reset' | 'admin_reset' | 'verify'; token_hash: string; expires_at: string; used_at: string | null; created_at: string }
 
+export type GrantScope = 'entity' | 'project' | 'artifact';
+export interface GroupGrantsTable {
+  id: string; scope: GrantScope; target_id: string; entity_id: string; group_email: string; role: string; created_by: string; created_at: string;
+  last_synced_at: string | null; last_error: string | null; failures: Generated<number>;
+}
+export interface GroupGrantMembersTable { grant_id: string; email: string }
+export interface EntityDomainsTable { entity_id: string; domain: string; created_by: string; created_at: string }
+
 export interface DB {
   users: UsersTable;
   entities: EntitiesTable;
@@ -66,5 +74,8 @@ export interface DB {
   artifact_tags: ArtifactTagsTable;
   password_credentials: PasswordCredentialsTable;
   password_peppers: PasswordPeppersTable;
+  group_grants: GroupGrantsTable;
+  group_grant_members: GroupGrantMembersTable;
+  entity_domains: EntityDomainsTable;
   auth_tokens: AuthTokensTable;
 }

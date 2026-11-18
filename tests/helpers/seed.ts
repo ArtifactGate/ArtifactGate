@@ -17,7 +17,7 @@ export async function testCtx(over: Partial<Config> = {}): Promise<{ ctx: Ctx; c
   const config: Config = {
     appUrl: 'http://localhost:3000', contentDomain: 'content.localhost', appSecret: 'x'.repeat(32),
     db: { dialect, url: dbUrl }, storage: { driver: 'local', path: blobDir },
-    maxUploadBytes: 26214400, auditRetentionDays: 365, bcryptRounds: 4, password: { pepper: 'p'.repeat(32), version: 1 }, ...over,
+    maxUploadBytes: 26214400, auditRetentionDays: 365, bcryptRounds: 4, groupSyncIntervalMin: 15, password: { pepper: 'p'.repeat(32), version: 1 }, ...over,
   };
   const ctx: Ctx = { db, blobs: createBlobStore(config.storage), config, log: pino({ level: 'silent' }) };
   return { ctx, blobDir, cleanup: async () => { await cleanup(); fs.rmSync(blobDir, { recursive: true, force: true }); } };

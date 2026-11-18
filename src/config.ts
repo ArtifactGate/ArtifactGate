@@ -17,6 +17,9 @@ export type Config = {
   mail?: { url: string; from: string };
   /** Header our reverse proxy sets with the client IP (e.g. cf-connecting-ip, x-forwarded-for). Unset → no per-IP limits. */
   clientIpHeader?: string;
+  /** Google Directory API (group sync): service account with domain-wide delegation, impersonating adminSubject. */
+  google?: { clientEmail: string; privateKey: string; adminSubject: string };
+  groupSyncIntervalMin: number;
 };
 
 export class ConfigError extends Error {
@@ -104,6 +107,18 @@ export function loadConfig(env: Env): Config {
   if (!!smtpUrl !== !!mailFrom) problems.push('SMTP_URL and MAIL_FROM: set both or neither');
   if (smtpUrl && !/^smtps?:\/\//.test(smtpUrl)) problems.push('SMTP_URL: must start with smtp:// or smtps://');
 
+  const saRaw = readSecretish(env, 'GOOGLE_SERVICE_ACCOUNT_JSON', problems);
+  const adminSubject = env.GOOGLE_ADMIN_SUBJECT?.trim().toLowerCase();
+  let google: Config['google'];
+  if (!!saRaw !== !!adminSubject) problems.push('GOOGLE_SERVICE_ACCOUNT_JSON and GOOGLE_ADMIN_SUBJECT: set both or neither');
+  else if (saRaw && adminSubject) {
+    let sa: { client_email?: unknown; private_key?: unknown } | undefined;
+    try { sa = JSON.parse(saRaw); } catch { problems.push('GOOGLE_SERVICE_ACCOUNT_JSON: not valid JSON'); }
+    if (sa && (typeof sa.client_email !== 'string' || typeof sa.private_key !== 'string')) problems.push('GOOGLE_SERVICE_ACCOUNT_JSON: needs client_email and private_key');
+    else if (sa) google = { clientEmail: sa.client_email as string, privateKey: sa.private_key as string, adminSubject };
+  }
+  const groupSyncIntervalMin = positiveInt(env, 'GROUP_SYNC_INTERVAL', 15, problems);
+
   if (problems.length) throw new ConfigError(problems);
   return {
     appUrl,
@@ -119,6 +134,8 @@ export function loadConfig(env: Env): Config {
       password: { pepper, version: pepperVersion, ...(prevPepper && prevVersion !== undefined && { previous: { pepper: prevPepper, version: prevVersion } }) },
     }),
     ...(smtpUrl && mailFrom && { mail: { url: smtpUrl, from: mailFrom } }),
+    groupSyncIntervalMin,
+    ...(google && { google }),
     ...(env.CLIENT_IP_HEADER?.trim() && { clientIpHeader: env.CLIENT_IP_HEADER.trim().toLowerCase() }),
     ...(oidcIssuer && oidcClientId && {
       oidc: { issuer: oidcIssuer, clientId: oidcClientId, clientSecret: oidcSecret, name: env.OIDC_NAME?.trim() || undefined },

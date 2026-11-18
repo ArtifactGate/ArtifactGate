@@ -123,3 +123,25 @@ describe('createDb', () => {
     expect(fs.existsSync(path.join(dir, 'x.db'))).toBe(true);
   });
 });
+
+describe('group schema', () => {
+  it('grant unique per (scope,target,group); members cascade with grant; grants + domains cascade with entity', async () => {
+    await seedArtifact('g1');
+    const grant = (id: string) => db.insertInto('group_grants').values({
+      id, scope: 'entity', target_id: 'e1', entity_id: 'e1', group_email: 'eng@x.com', role: 'member', created_by: 'u1', created_at: now(),
+      last_synced_at: null, last_error: null,
+    }).execute();
+    await grant('g1');
+    await expect(grant('g2')).rejects.toThrow(/unique/i);
+    await db.insertInto('group_grant_members').values({ grant_id: 'g1', email: 'a@x.com' }).execute();
+    await db.insertInto('entity_domains').values({ entity_id: 'e1', domain: 'x.com', created_by: 'u1', created_at: now() }).execute();
+    expect(Number((await db.selectFrom('group_grants').select('failures').executeTakeFirstOrThrow()).failures)).toBe(0);
+    await db.deleteFrom('group_grants').where('id', '=', 'g1').execute();
+    expect(await db.selectFrom('group_grant_members').selectAll().execute()).toEqual([]);
+    await grant('g3');
+    await db.deleteFrom('artifacts').execute();
+    await db.deleteFrom('entities').execute();
+    expect(await db.selectFrom('group_grants').selectAll().execute()).toEqual([]);
+    expect(await db.selectFrom('entity_domains').selectAll().execute()).toEqual([]);
+  });
+});
