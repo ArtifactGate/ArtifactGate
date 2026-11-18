@@ -32,16 +32,19 @@ export async function assertGrantAllowed(
 
 type Target = { scope: InviteScope; id: string };
 
-/** Authorizes the actor to manage invites on the target; returns the owning entity id. */
-async function authorize(ctx: Ctx, actor: Actor, t: Target): Promise<string> {
-  if (actor.tokenId) throw new Forbidden('API tokens cannot manage invites');
+/**
+ * Authorizes the actor to manage invites (or group grants: `what`) on the target: entity admins for an entity,
+ * owners for a project / loose artifact. Returns the owning entity id.
+ */
+export async function authorizeTarget(ctx: Ctx, actor: Actor, t: Target, what = 'invites'): Promise<string> {
+  if (actor.tokenId) throw new Forbidden(`API tokens cannot manage ${what}`);
   if (t.scope === 'entity') {
     const e = await ctx.db.selectFrom('entities').select('id').where('id', '=', t.id).executeTakeFirst();
     if (!e) throw new NotFound('entity');
     if (await isInstanceAdmin(ctx, actor.userId)) return t.id;
     const m = await isEntityMember(ctx, actor.userId, t.id);
     if (!m) throw new NotFound('entity');
-    if (m !== 'admin') throw new Forbidden('only entity admins can manage entity invites');
+    if (m !== 'admin') throw new Forbidden(`only entity admins can manage entity ${what}`);
     return t.id;
   }
   await requireRole(ctx, actor, { type: t.scope, id: t.id }, 'owner');
@@ -60,7 +63,7 @@ export async function createInvite(
   if (!/^[^\s@]+@[^\s@]+$/.test(email)) throw new InvalidInput('valid email required', 'email');
   const roles: readonly string[] = input.scope === 'entity' ? ENTITY_ROLES : SHARE_ROLES;
   if (!roles.includes(input.role)) throw new InvalidInput(`role must be one of ${roles.join(', ')}`, 'role');
-  const entityId = await authorize(ctx, actor, { scope: input.scope, id: input.targetId });
+  const entityId = await authorizeTarget(ctx, actor, { scope: input.scope, id: input.targetId });
 
   if (input.scope !== 'entity') {
     const u = await ctx.db.selectFrom('users').select('id').where('email', '=', email).executeTakeFirst();
@@ -90,7 +93,7 @@ export async function createInvite(
 }
 
 export async function listInvites(ctx: Ctx, actor: Actor, target: Target) {
-  await authorize(ctx, actor, target);
+  await authorizeTarget(ctx, actor, target);
   return ctx.db.selectFrom('invites')
     .select(['id', 'email', 'role', 'expires_at', 'accepted_at', 'created_at'])
     .where('scope', '=', target.scope).where('target_id', '=', target.id).orderBy('created_at').execute();
@@ -99,7 +102,7 @@ export async function listInvites(ctx: Ctx, actor: Actor, target: Target) {
 export async function revokeInvite(ctx: Ctx, actor: Actor, id: string): Promise<void> {
   const inv = await ctx.db.selectFrom('invites').selectAll().where('id', '=', id).executeTakeFirst();
   if (!inv) throw new NotFound('invite');
-  const entityId = await authorize(ctx, actor, { scope: inv.scope, id: inv.target_id });
+  const entityId = await authorizeTarget(ctx, actor, { scope: inv.scope, id: inv.target_id });
   if (inv.accepted_at) throw new InvalidInput('invite already accepted');
   await ctx.db.transaction().execute(async (trx) => {
     await trx.deleteFrom('invites').where('id', '=', id).execute();
