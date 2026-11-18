@@ -36,7 +36,7 @@ export async function addEntityMember(ctx: Ctx, actor: AnyActor, entityId: strin
     if (role === 'member') await assertNotLastAdmin(trx, entityId, userId, 'cannot demote the last entity admin');
     await trx.insertInto('entity_members')
       .values({ entity_id: entityId, user_id: userId, role, source: 'direct', created_at: new Date().toISOString() })
-      .onConflict((oc) => oc.columns(['entity_id', 'user_id']).doUpdateSet({ role }))
+      .onConflict((oc) => oc.columns(['entity_id', 'user_id']).doUpdateSet({ role, source: 'direct' }))
       .execute();
     await recordAudit(ctx, { actor, action: 'entity.member_set', targetType: 'user', targetId: userId, entityId, metadata: { role } }, trx);
   });
@@ -123,17 +123,21 @@ export async function removeEntityMember(ctx: Ctx, actor: Actor, entityId: strin
     await assertNotLastAdmin(trx, entityId, userId, 'cannot remove the last entity admin');
     await trx.deleteFrom('entity_members').where('entity_id', '=', entityId).where('user_id', '=', userId).execute();
     await recordAudit(ctx, { actor, action: 'entity.member_removed', targetType: 'user', targetId: userId, entityId }, trx);
-    // A non-member can't stay owner of the entity's projects / loose artifacts (external collaborators can't be owner).
-    const r = await trx.updateTable('share_members').set({ role: 'editor' })
-      .where('user_id', '=', userId).where('role', '=', 'owner')
-      .where((eb) => eb.or([
-        eb.and([eb('target_type', '=', 'project'), eb('target_id', 'in', eb.selectFrom('projects').select('id').where('entity_id', '=', entityId))]),
-        eb.and([eb('target_type', '=', 'artifact'), eb('target_id', 'in', eb.selectFrom('artifacts').select('id').where('entity_id', '=', entityId))]),
-      ]))
-      .executeTakeFirst();
-    const n = Number(r.numUpdatedRows);
-    if (n) await recordAudit(ctx, { actor, action: 'share.owner_downgraded', targetType: 'user', targetId: userId, entityId, metadata: { count: n, role: 'editor' } }, trx);
+    await downgradeOwnerShares(ctx, trx, actor, entityId, userId);
   });
+}
+
+/** A non-member can't stay owner of the entity's projects / loose artifacts (external collaborators can't be owner): owner → editor. */
+export async function downgradeOwnerShares(ctx: Ctx, trx: Transaction<DB>, actor: AnyActor, entityId: string, userId: string): Promise<void> {
+  const r = await trx.updateTable('share_members').set({ role: 'editor' })
+    .where('user_id', '=', userId).where('role', '=', 'owner')
+    .where((eb) => eb.or([
+      eb.and([eb('target_type', '=', 'project'), eb('target_id', 'in', eb.selectFrom('projects').select('id').where('entity_id', '=', entityId))]),
+      eb.and([eb('target_type', '=', 'artifact'), eb('target_id', 'in', eb.selectFrom('artifacts').select('id').where('entity_id', '=', entityId))]),
+    ]))
+    .executeTakeFirst();
+  const n = Number(r.numUpdatedRows);
+  if (n) await recordAudit(ctx, { actor, action: 'share.owner_downgraded', targetType: 'user', targetId: userId, entityId, metadata: { count: n, role: 'editor' } }, trx);
 }
 
 export async function updateEntitySettings(

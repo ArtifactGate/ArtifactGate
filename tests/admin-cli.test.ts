@@ -56,3 +56,14 @@ describe('admin cli gc', () => {
     await done();
   });
 });
+
+describe('group-sync command', () => {
+  it('reports not configured, then runs every grant', async () => {
+    expect(await run(['group-sync'], ctx, io)).toBe(1);
+    expect(out.at(-1)).toMatch(/not configured/);
+    const { fakeDirectory } = await import('./helpers/fake-directory');
+    const c = { ...ctx, config: { ...ctx.config, google: { clientEmail: 'a', privateKey: 'k', adminSubject: 's' } }, directory: fakeDirectory({}) };
+    expect(await run(['group-sync'], c, io)).toBe(0);
+    expect(out.at(-1)).toBe('group sync: 0 grant(s), 0 failed');
+  });
+});

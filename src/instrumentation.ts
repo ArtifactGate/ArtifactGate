@@ -16,4 +16,24 @@ export async function register() {
   };
   setTimeout(gc, 5 * 60_000).unref(); // also shortly after boot, so frequently redeployed servers still collect
   setInterval(gc, DAY).unref();
+
+  // Google group sync. ponytail: same single-replica in-process timer as gc; leader lock if scaled out.
+  const ctx = await getCtx().catch(() => null);
+  if (ctx?.config.google) {
+    const { runGroupSync } = await import('./jobs/group-sync');
+    let running = false;
+    const sync = async () => {
+      if (running) return; // a slow run never overlaps the next tick
+      running = true;
+      try {
+        ctx.log.info(await runGroupSync(ctx), 'group sync finished');
+      } catch (err) {
+        ctx.log.error({ err: String(err) }, 'group sync crashed');
+      } finally {
+        running = false;
+      }
+    };
+    setTimeout(sync, 60_000).unref();
+    setInterval(sync, ctx.config.groupSyncIntervalMin * 60_000).unref();
+  }
 }

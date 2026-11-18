@@ -9,11 +9,13 @@ import { SYSTEM, type Ctx } from '@/domain/ctx';
 import { addEntityMember, createEntity } from '@/domain/entities';
 import { DomainError } from '@/domain/errors';
 import { runGc } from '@/jobs/gc';
+import { runGroupSync } from '@/jobs/group-sync';
 import { ensureUser, normalizeEmail } from '@/domain/users';
 
 const USAGE = `usage: pnpm admin <command>
   migrate
   gc            (purge artifacts deleted >30 days ago and unreferenced files)
+  group-sync    (resolve every Google group grant now)
   create-admin  --email <e> [--name <n>]
   create-entity --slug <s> --name <n> --admin-email <e>
   create-token  --email <e> --name <n> [--scope read|write] [--entity <slug>]`;
@@ -41,6 +43,12 @@ export async function run(argv: string[], ctx: Ctx, io: IO = { log: console.log 
         const r = await runGc(ctx);
         io.log(`gc: purged ${r.purgedArtifacts} artifact(s), deleted ${r.deletedBlobs} file(s), pruned ${r.prunedAuditEvents} audit event(s)`);
         return 0;
+      }
+      case 'group-sync': {
+        if (!ctx.config.google) throw new DomainError('invalid_input', 'Google group sync is not configured (GOOGLE_SERVICE_ACCOUNT_JSON, GOOGLE_ADMIN_SUBJECT)');
+        const r = await runGroupSync(ctx);
+        io.log(`group sync: ${r.grants} grant(s), ${r.failed} failed`);
+        return r.failed ? 1 : 0;
       }
       case 'create-admin': {
         const u = await ensureUser(ctx, SYSTEM, { email: need('email'), name: str('name'), instanceAdmin: true });
