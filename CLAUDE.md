@@ -47,6 +47,14 @@ Next.js (App Router) + TypeScript, Tailwind v4 + shadcn/ui (Radix base, zinc neu
 - Slug→id lookups (`projectIdBySlug`/`artifactIdBySlug`) are unchecked: always `requireUser` first, then load through `getProject`/`getArtifact` (same NotFound for missing and hidden).
 - Old `/p/<id>`, `/a/<id>[/diff]`, `/share/<type>/<id>` only redirect (after the access check). Keep them: agents and people have those links.
 
+## Google groups + linked domains
+- Directory API client: `src/google/directory.ts` (service-account JWT via `jose`, plain `fetch`, 5 MB body cap, retries only network/429/5xx). Never the Cloud Identity transitive APIs (paid). Tests inject `ctx.directory` (`tests/helpers/fake-directory.ts`).
+- Grants: `src/domain/group-grants.ts` (same authorization as invites: `authorizeTarget`). New grants start at the lowest role; `setGroupGrantRole` raises it; never owner.
+- `group_grant_members` = last successful resolution per grant. `reconcileTarget` (`src/jobs/group-sync.ts`) is the only writer of `source = 'group:<id>'` rows and never touches direct / invite / domain rows. A failed resolution changes nothing but the grant's `failures`/`last_error` — never revoke on error.
+- Only users with a Google identity (`identities.issuer = https://accounts.google.com`) matched on that identity's email get group access. Linked domains need the `hd` claim (consumer accounts have none); only instance admins link domains (`src/domain/entity-domains.ts`).
+- Login: callback runs `checkGoogleAccess` (network, before admission's transaction) → `admitLogin` (rule 5b) → `applyGoogleAccess`. Sync: in-process timer in `src/instrumentation.ts`, single replica; `pnpm admin group-sync`.
+- An admin's explicit role change makes a membership `direct` (sync then leaves it alone).
+
 ## Viewer / content host
 - `src/proxy.ts` routes by Host: `v-<versionId>.<CONTENT_DOMAIN>` serves only `/t/<token>/<path>` (rewritten to `src/app/content/…`); the app host 404s `/content`. `skipTrailingSlashRedirect` is on — content entry URLs need their trailing slash; the proxy redirects app paths itself.
 - Content responses never set/read cookies; access is re-checked per request (`src/content/serve.ts`). Viewer iframe sandbox never gets `allow-same-origin`. Sandbox (iframe + CSP) = `allow-scripts allow-popups allow-popups-to-escape-sandbox allow-modals`; `allow-modals` exists only so print() works.
