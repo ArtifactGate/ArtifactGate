@@ -118,6 +118,36 @@ describe('admitLogin', () => {
     expect(await identities(ctx)).toHaveLength(1);
   });
 
+  it('rule 4: password account with a verified email (no SSO yet) binds; unverified -> link_required', async () => {
+    const { ctx, s } = await setup();
+    await s.user('bob');
+    await ctx.db.insertInto('password_credentials').values({ user_id: 'bob', hash: 'h', pepper_version: 1, updated_at: new Date().toISOString() }).execute();
+    await s.member('acme', 'bob'); // would count as pre-provisioned, but a password account also needs a proven email
+    expect(await admitLogin(ctx, { idpId: 'idp1', claims: claims() })).toEqual({ refused: 'link_required' });
+    await ctx.db.updateTable('users').set({ email_verified_at: new Date().toISOString() }).where('id', '=', 'bob').execute();
+    expect(await admitLogin(ctx, { idpId: 'idp1', claims: claims() })).toEqual({ userId: 'bob' });
+    expect(await identities(ctx)).toMatchObject([{ user_id: 'bob' }]);
+  });
+
+  it('rule 4: verified password account that is not otherwise pre-provisioned still binds', async () => {
+    const { ctx, s } = await setup();
+    await s.user('bob');
+    await ctx.db.updateTable('users').set({ email_verified_at: new Date().toISOString() }).where('id', '=', 'bob').execute();
+    await ctx.db.insertInto('password_credentials').values({ user_id: 'bob', hash: 'h', pepper_version: 1, updated_at: new Date().toISOString() }).execute();
+    expect(await admitLogin(ctx, { idpId: 'idp1', claims: claims() })).toEqual({ userId: 'bob' });
+  });
+
+  it('SSO login with a verified matching email marks the user verified; other emails do not', async () => {
+    const { ctx, s } = await setup();
+    await s.user('bob');
+    await bind(ctx, 'bob');
+    await admitLogin(ctx, { idpId: 'idp1', claims: claims({ email: 'someone-else@x.com' }) });
+    const at = async () => (await ctx.db.selectFrom('users').select('email_verified_at').where('id', '=', 'bob').executeTakeFirstOrThrow()).email_verified_at;
+    expect(await at()).toBeNull();
+    await admitLogin(ctx, { idpId: 'idp1', claims: claims({ email: 'BOB@x.com' }) });
+    expect(await at()).not.toBeNull();
+  });
+
   it('rule 5: pending invite -> user + identity + accepted invites, atomically', async () => {
     const { ctx } = await setup();
     await invite(ctx);

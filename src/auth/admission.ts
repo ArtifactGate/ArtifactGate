@@ -29,6 +29,11 @@ export async function admitLogin(ctx: Ctx, input: { idpId: string; claims: Login
     try {
       const { userId, rule } = await ctx.db.transaction().execute(async (trx) => {
         const r = await decide(ctx, trx, input, email);
+        // The IdP vouches for this address: the account's own email is now proven.
+        if (input.claims.emailVerified && email) {
+          await trx.updateTable('users').set({ email_verified_at: new Date().toISOString() })
+            .where('id', '=', r.userId).where('email', '=', email).where('email_verified_at', 'is', null).execute();
+        }
         await recordAudit(ctx, { actor: SYSTEM, action: 'login.succeeded', targetType: 'user', targetId: r.userId, metadata: { ...meta, rule: r.rule } }, trx);
         return r;
       });
@@ -77,7 +82,7 @@ async function decide(
 
   // 3–4. Email admission needs a verified email that no account owns yet.
   if (!claims.emailVerified || !email) throw new Refuse('denied');
-  const existing = await trx.selectFrom('users').select(['id', 'status', 'is_instance_admin']).where('email', '=', email).executeTakeFirst();
+  const existing = await trx.selectFrom('users').select(['id', 'status', 'is_instance_admin', 'email_verified_at']).where('email', '=', email).executeTakeFirst();
   if (existing) {
     if (!(await isPreProvisioned(trx, existing, email))) throw new Refuse('link_required');
     if (existing.status !== 'active') throw new Refuse('inactive');
@@ -116,9 +121,12 @@ async function decide(
 /**
  * A user created ahead of their first login (CLI create-admin / create-entity, or invited after being created):
  * no identity yet, and a reason to exist — instance admin, entity member, or a pending invite.
+ * A password account (no SSO identity yet) counts exactly when its email is verified.
  */
-async function isPreProvisioned(trx: Transaction<DB>, u: { id: string; is_instance_admin: number }, email: string): Promise<boolean> {
+async function isPreProvisioned(trx: Transaction<DB>, u: { id: string; is_instance_admin: number; email_verified_at: string | null }, email: string): Promise<boolean> {
   if (await trx.selectFrom('identities').select('id').where('user_id', '=', u.id).executeTakeFirst()) return false;
+  // A password account binds only once its email is proven (invite, verify/reset link) — and then always.
+  if (await trx.selectFrom('password_credentials').select('user_id').where('user_id', '=', u.id).executeTakeFirst()) return !!u.email_verified_at;
   if (Number(u.is_instance_admin) === 1) return true;
   if (await trx.selectFrom('entity_members').select('user_id').where('user_id', '=', u.id).executeTakeFirst()) return true;
   return !!(await trx.selectFrom('invites').select('id')

@@ -1,0 +1,41 @@
+import crypto from 'node:crypto';
+import { recordAudit } from '@/domain/audit';
+import { SYSTEM, type Ctx } from '@/domain/ctx';
+import { InvalidInput } from '@/domain/errors';
+import { acceptInvitesForEmail } from '@/domain/invites';
+import { ensureUser } from '@/domain/users';
+import { checkPasswordPolicy, hashPassword } from './passwords';
+
+const hash = (v: string) => crypto.createHash('sha256').update(v).digest('hex');
+
+/**
+ * The only way a password account is born: from a live invite, signed out. The link went to that address (or the
+ * inviter vouched), so the email counts as verified. Existing accounts must sign in to accept instead.
+ */
+export async function createAccountFromInvite(ctx: Ctx, input: { token: string; name: string; password: string }): Promise<{ userId: string }> {
+  if (!ctx.config.password) throw new InvalidInput('Password sign-in is not enabled on this server.');
+  const notValid = () => new InvalidInput('This invite link is not valid or has expired.', 'token');
+  const inv = await ctx.db.selectFrom('invites').select(['email', 'accepted_at', 'expires_at']).where('token_hash', '=', hash(input.token)).executeTakeFirst();
+  if (!inv || inv.accepted_at || Date.parse(inv.expires_at) <= Date.now()) throw notValid();
+  if (await ctx.db.selectFrom('users').select('id').where('email', '=', inv.email).executeTakeFirst()) {
+    throw new InvalidInput('This email already has an account. Sign in to accept the invite.', 'email');
+  }
+  const name = input.name.trim().slice(0, 200);
+  const problem = checkPasswordPolicy(input.password, inv.email);
+  if (problem) throw new InvalidInput(problem, 'password');
+  const h = await hashPassword(ctx.config, input.password);
+
+  return ctx.db.transaction().execute(async (trx) => {
+    const u = await ensureUser(ctx, SYSTEM, { email: inv.email, name: name || undefined }, trx);
+    if (!u.created) throw new InvalidInput('This email already has an account. Sign in to accept the invite.', 'email');
+    const at = new Date().toISOString();
+    await trx.insertInto('password_credentials').values({ user_id: u.id, ...h, updated_at: at }).execute();
+    await trx.updateTable('users').set({ email_verified_at: at }).where('id', '=', u.id).execute();
+    // Re-read under the transaction: the invite may have been used or revoked meanwhile.
+    const live = await trx.selectFrom('invites').select('id').where('token_hash', '=', hash(input.token))
+      .where('accepted_at', 'is', null).where('expires_at', '>', at).executeTakeFirst();
+    if (!live || (await acceptInvitesForEmail(ctx, trx, u.id, inv.email)) === 0) throw notValid();
+    await recordAudit(ctx, { actor: { userId: u.id }, action: 'password.set', targetType: 'user', targetId: u.id, metadata: { via: 'invite' } }, trx);
+    return { userId: u.id };
+  });
+}

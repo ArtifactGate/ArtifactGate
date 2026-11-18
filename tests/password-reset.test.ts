@@ -145,3 +145,47 @@ describe('invites by email', () => {
     expect(r).toMatchObject({ emailed: false, url: expect.stringContaining('/invite/agi_') });
   });
 });
+
+describe('createAccountFromInvite', async () => {
+  const { createAccountFromInvite } = await import('@/auth/password-account');
+  const ready = async () => {
+    const t = await setup();
+    await t.s.entity('acme', 'boss');
+    await t.s.member('acme', 'boss', 'admin');
+    const inv = await createInvite(t.ctx, { userId: 'boss' }, { email: 'New.Person@x.com', scope: 'entity', targetId: 'acme', role: 'member' });
+    return { ...t, token: inv.url.split('/invite/')[1] };
+  };
+
+  it('creates a verified password account, accepts the invite, can then sign in', async () => {
+    const { ctx, token, ip } = await ready();
+    const { userId } = await createAccountFromInvite(ctx, { token, name: 'New Person', password: PW });
+    const u = await ctx.db.selectFrom('users').selectAll().where('id', '=', userId).executeTakeFirstOrThrow();
+    expect(u).toMatchObject({ email: 'new.person@x.com', name: 'New Person' });
+    expect(u.email_verified_at).not.toBeNull();
+    expect(await ctx.db.selectFrom('entity_members').select('role').where('user_id', '=', userId).execute()).toEqual([{ role: 'member' }]);
+    expect(await passwordLogin(ctx, { email: 'new.person@x.com', password: PW, ip })).toEqual({ userId });
+    await expect(createAccountFromInvite(ctx, { token, name: 'X', password: PW })).rejects.toThrow(/not valid/);
+  });
+
+  it('weak password → error and nothing created', async () => {
+    const { ctx, token } = await ready();
+    await expect(createAccountFromInvite(ctx, { token, name: 'N', password: 'new.person-123456' })).rejects.toThrow(/email name/);
+    expect(await ctx.db.selectFrom('users').select('id').where('email', '=', 'new.person@x.com').execute()).toEqual([]);
+  });
+
+  it('email that already has an account → must sign in instead (no takeover)', async () => {
+    const { ctx, token } = await ready();
+    await ctx.db.insertInto('users').values({ id: 'np', email: 'new.person@x.com', name: 'np', status: 'active', is_instance_admin: 0, created_at: new Date().toISOString() }).execute();
+    await expect(createAccountFromInvite(ctx, { token, name: 'X', password: PW })).rejects.toThrow(/already has an account/);
+    expect(await ctx.db.selectFrom('password_credentials').selectAll().execute()).toEqual([]);
+  });
+
+  it('bad, expired or used token → not valid; password login off → refused', async () => {
+    const { ctx, token } = await ready();
+    await expect(createAccountFromInvite(ctx, { token: 'agi_nope', name: 'X', password: PW })).rejects.toThrow(/not valid/);
+    await ctx.db.updateTable('invites').set({ expires_at: new Date(Date.now() - 1000).toISOString() }).execute();
+    await expect(createAccountFromInvite(ctx, { token, name: 'X', password: PW })).rejects.toThrow(/not valid/);
+    await expect(createAccountFromInvite({ ...ctx, config: { ...ctx.config, password: undefined } }, { token, name: 'X', password: PW })).rejects.toThrow(/not enabled/);
+  });
+
+});
