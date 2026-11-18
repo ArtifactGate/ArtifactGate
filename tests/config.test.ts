@@ -78,3 +78,27 @@ describe('loadConfig oidc', () => {
     expect(() => loadConfig({ ...base, OIDC_CLIENT_ID: 'c' })).toThrow(ConfigError);
   });
 });
+
+describe('loadConfig password + mail', () => {
+  const P = 'p'.repeat(32);
+  it('password login off without a pepper; bcrypt rounds default 12', () => {
+    const c = loadConfig(base);
+    expect(c.password).toBeUndefined();
+    expect(c.bcryptRounds).toBe(12);
+    expect(c.mail).toBeUndefined();
+  });
+  it('reads pepper, version and previous pepper', () => {
+    const c = loadConfig({ ...base, PASSWORD_PEPPER: P, PASSWORD_PEPPER_VERSION: '2', PASSWORD_PEPPER_PREVIOUS: 'q'.repeat(32), PASSWORD_PEPPER_PREVIOUS_VERSION: '1', BCRYPT_ROUNDS: '4' });
+    expect(c.password).toEqual({ pepper: P, version: 2, previous: { pepper: 'q'.repeat(32), version: 1 } });
+    expect(c.bcryptRounds).toBe(4);
+  });
+  it('rejects a short pepper and a previous pepper without its version', () => {
+    expect(() => loadConfig({ ...base, PASSWORD_PEPPER: 'short' })).toThrow(/PASSWORD_PEPPER: must be at least 32 bytes/);
+    expect(() => loadConfig({ ...base, PASSWORD_PEPPER: P, PASSWORD_PEPPER_PREVIOUS: 'q'.repeat(32) })).toThrow(/PASSWORD_PEPPER_PREVIOUS_VERSION/);
+    expect(() => loadConfig({ ...base, PASSWORD_PEPPER: P, PASSWORD_PEPPER_PREVIOUS: 'q'.repeat(32), PASSWORD_PEPPER_PREVIOUS_VERSION: '1' })).toThrow(/must differ/);
+  });
+  it('reads SMTP_URL + MAIL_FROM (both or neither)', () => {
+    expect(loadConfig({ ...base, SMTP_URL: 'smtp://u:p@mail:587', MAIL_FROM: 'AG <ag@x.com>' }).mail).toEqual({ url: 'smtp://u:p@mail:587', from: 'AG <ag@x.com>' });
+    expect(() => loadConfig({ ...base, SMTP_URL: 'smtp://mail' })).toThrow(/SMTP_URL and MAIL_FROM/);
+  });
+});

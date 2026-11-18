@@ -10,6 +10,11 @@ export type Config = {
   maxUploadBytes: number;
   auditRetentionDays: number;
   oidc?: { issuer: string; clientId: string; clientSecret?: string; name?: string };
+  /** Password login is on only when a pepper is configured. */
+  password?: { pepper: string; version: number; previous?: { pepper: string; version: number } };
+  bcryptRounds: number;
+  /** Outgoing mail; unset → links are copied by hand. */
+  mail?: { url: string; from: string };
 };
 
 export class ConfigError extends Error {
@@ -81,6 +86,22 @@ export function loadConfig(env: Env): Config {
   const oidcSecret = readSecretish(env, 'OIDC_CLIENT_SECRET', problems);
   if (!!oidcIssuer !== !!oidcClientId) problems.push('OIDC_ISSUER and OIDC_CLIENT_ID: set both or neither');
 
+  const pepper = readSecretish(env, 'PASSWORD_PEPPER', problems);
+  const pepperVersion = positiveInt(env, 'PASSWORD_PEPPER_VERSION', 1, problems);
+  const prevPepper = readSecretish(env, 'PASSWORD_PEPPER_PREVIOUS', problems);
+  const prevVersion = env.PASSWORD_PEPPER_PREVIOUS_VERSION ? positiveInt(env, 'PASSWORD_PEPPER_PREVIOUS_VERSION', 0, problems) : undefined;
+  if (pepper && Buffer.byteLength(pepper) < 32) problems.push('PASSWORD_PEPPER: must be at least 32 bytes');
+  if (prevPepper && !pepper) problems.push('PASSWORD_PEPPER_PREVIOUS: needs PASSWORD_PEPPER');
+  if (prevPepper && prevVersion === undefined) problems.push('PASSWORD_PEPPER_PREVIOUS_VERSION: required with PASSWORD_PEPPER_PREVIOUS');
+  if (prevPepper && prevVersion === pepperVersion) problems.push('PASSWORD_PEPPER_PREVIOUS_VERSION: must differ from PASSWORD_PEPPER_VERSION');
+  const bcryptRounds = positiveInt(env, 'BCRYPT_ROUNDS', 12, problems);
+  if (bcryptRounds < 4 || bcryptRounds > 15) problems.push('BCRYPT_ROUNDS: must be between 4 and 15');
+
+  const smtpUrl = readSecretish(env, 'SMTP_URL', problems);
+  const mailFrom = env.MAIL_FROM?.trim();
+  if (!!smtpUrl !== !!mailFrom) problems.push('SMTP_URL and MAIL_FROM: set both or neither');
+  if (smtpUrl && !/^smtps?:\/\//.test(smtpUrl)) problems.push('SMTP_URL: must start with smtp:// or smtps://');
+
   if (problems.length) throw new ConfigError(problems);
   return {
     appUrl,
@@ -91,6 +112,11 @@ export function loadConfig(env: Env): Config {
     bootstrapAdminEmail: env.BOOTSTRAP_ADMIN_EMAIL?.trim().toLowerCase() || undefined,
     maxUploadBytes,
     auditRetentionDays,
+    bcryptRounds,
+    ...(pepper && {
+      password: { pepper, version: pepperVersion, ...(prevPepper && prevVersion !== undefined && { previous: { pepper: prevPepper, version: prevVersion } }) },
+    }),
+    ...(smtpUrl && mailFrom && { mail: { url: smtpUrl, from: mailFrom } }),
     ...(oidcIssuer && oidcClientId && {
       oidc: { issuer: oidcIssuer, clientId: oidcClientId, clientSecret: oidcSecret, name: env.OIDC_NAME?.trim() || undefined },
     }),
