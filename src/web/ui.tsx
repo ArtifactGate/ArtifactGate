@@ -4,6 +4,7 @@ import { useActionState, useEffect, useRef, useState, type ReactNode } from 'rea
 import { useRouter } from 'next/navigation';
 import { CheckIcon, CopyIcon } from 'lucide-react';
 import { toast } from 'sonner';
+import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
@@ -118,6 +119,21 @@ function Secrets({ state }: { state: NonNullable<ActionState> }) {
         </div>
       ))}
     </div>
+  );
+}
+
+/**
+ * Sign-in style form: the result shows inline above the fields (no toast), so the message stays put on a
+ * single-card page. Inputs reset after each submission (React form actions), so passwords never linger.
+ */
+export function AuthForm({ action, children, className }: { action: ServerAction; children: ReactNode; className?: string }) {
+  const [state, formAction, pending] = useActionState(action, null);
+  return (
+    <form action={formAction} className={cn('grid gap-3', className)} aria-busy={pending}>
+      {state?.error && <Alert variant="destructive" role="alert"><AlertDescription>{state.error}</AlertDescription></Alert>}
+      {state?.ok && <Alert role="status"><AlertDescription>{state.ok}</AlertDescription></Alert>}
+      <fieldset disabled={pending} className="contents">{children}</fieldset>
+    </form>
   );
 }
 

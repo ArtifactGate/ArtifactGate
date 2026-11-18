@@ -7,7 +7,12 @@ import type { Ctx } from '@/domain/ctx';
 import { getCtx } from '@/runtime';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
-import { AuthCard } from '@/web/page';
+import { Input } from '@/components/ui/input';
+import { Separator } from '@/components/ui/separator';
+import { inviteAccountForm } from '@/web/auth-actions';
+import { AuthCard, Field } from '@/web/page';
+import { NewPasswordFields } from '@/web/password-fields';
+import { AuthForm } from '@/web/ui';
 import { optionalUser } from '@/web/session';
 
 export const metadata: Metadata = { title: 'Invitation' };
@@ -68,12 +73,14 @@ export default async function InvitePage({ params, searchParams }: PageProps<'/i
     if (to) redirect(to);
   }
 
-  const idps = user ? [] : await listIdps(await getCtx(), { enabledOnly: true });
+  const ctx = await getCtx();
+  const idps = user ? [] : await listIdps(ctx, { enabledOnly: true });
+  const passwords = !user && !!ctx.config.password;
   const returnTo = encodeURIComponent(`/invite/${token}`);
   return (
     <AuthCard
       title="You’ve been invited"
-      description={user ? <>Accept to get access as <strong className="text-foreground">{user.email}</strong>.</> : 'Sign in with the account this invite was sent to.'}
+      description={user ? <>Accept to get access as <strong className="text-foreground">{user.email}</strong>.</> : 'Sign in with the account this invite was sent to, or create one.'}
     >
       {message && <Alert variant="destructive"><AlertDescription>{message}</AlertDescription></Alert>}
       {user ? (
@@ -81,12 +88,27 @@ export default async function InvitePage({ params, searchParams }: PageProps<'/i
           <form action={accept}><Button className="w-full" type="submit">Accept invite</Button></form>
           <form action="/auth/logout" method="post"><Button variant="ghost" size="sm" className="w-full" type="submit">Not you? Sign out</Button></form>
         </>
-      ) : idps.length ? idps.map((i) => (
-        <Button key={i.id} variant="outline" className="w-full" asChild>
-          <a href={`/auth/login/${i.id}?returnTo=${returnTo}`}>Continue with {i.name}</a>
-        </Button>
-      )) : (
-        <Alert variant="destructive"><AlertDescription>No sign-in provider is configured yet.</AlertDescription></Alert>
+      ) : (
+        <>
+          {idps.map((i) => (
+            <Button key={i.id} variant="outline" className="w-full" asChild>
+              <a href={`/auth/login/${i.id}?returnTo=${returnTo}`}>Continue with {i.name}</a>
+            </Button>
+          ))}
+          {passwords && (
+            <>
+              <Button variant="outline" className="w-full" asChild><a href={`/login?returnTo=${returnTo}`}>Sign in with a password</a></Button>
+              <div className="flex items-center gap-3 text-xs text-muted-foreground"><Separator className="flex-1" />or create an account<Separator className="flex-1" /></div>
+              <AuthForm action={inviteAccountForm}>
+                <input type="hidden" name="token" value={token} />
+                <Field label="Your name" htmlFor="invite-name"><Input id="invite-name" name="name" required maxLength={200} autoComplete="name" /></Field>
+                <NewPasswordFields idPrefix="invite" label="Password" />
+                <Button type="submit" className="w-full">Create account and accept</Button>
+              </AuthForm>
+            </>
+          )}
+          {!idps.length && !passwords && <Alert variant="destructive"><AlertDescription>No way to sign in is configured yet.</AlertDescription></Alert>}
+        </>
       )}
     </AuthCard>
   );

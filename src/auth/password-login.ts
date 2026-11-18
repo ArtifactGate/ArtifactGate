@@ -30,10 +30,11 @@ export const clearAttempts = (keys: string[]) => keys.forEach((k) => fails.delet
 export type PasswordLoginResult = { userId: string } | { refused: 'invalid' | 'locked' | 'disabled' };
 
 /** Email + password sign-in. One generic refusal for every "no" so nothing reveals whether an account exists. */
-export async function passwordLogin(ctx: Ctx, input: { email: string; password: string; ip: string }): Promise<PasswordLoginResult> {
+/** `ip` null = no trusted proxy header configured: the per-IP key is skipped (one shared bucket would let anyone lock everyone out). */
+export async function passwordLogin(ctx: Ctx, input: { email: string; password: string; ip: string | null }): Promise<PasswordLoginResult> {
   if (!ctx.config.password) return { refused: 'disabled' };
   const email = input.email.trim().toLowerCase();
-  const keys = [`email:${email}`, `ip:${input.ip}`];
+  const keys = input.ip ? [`email:${email}`, `ip:${input.ip}`] : [`email:${email}`];
   const meta = { email, ip: input.ip };
   if (!tryAttempt(keys)) {
     await recordAudit(ctx, { actor: SYSTEM, action: 'password.login.locked', metadata: meta });
@@ -120,4 +121,12 @@ export async function changePassword(ctx: Ctx, actor: Actor, input: { current: s
     await recordAudit(ctx, { actor, action: 'password.changed', targetType: 'user', targetId: u.id }, trx);
   });
   await revokeOthers(ctx, u.id, input.keepSessionId);
+}
+
+/** For the account Password tab. */
+export async function passwordStatus(ctx: Ctx, actor: Actor): Promise<{ hasPassword: boolean; emailVerifiedAt: string | null }> {
+  const u = await ctx.db.selectFrom('users').leftJoin('password_credentials', 'password_credentials.user_id', 'users.id')
+    .select(['users.email_verified_at', 'password_credentials.user_id as pw']).where('users.id', '=', actor.userId).executeTakeFirst();
+  if (!u) throw new NotFound('user');
+  return { hasPassword: !!u.pw, emailVerifiedAt: u.email_verified_at };
 }

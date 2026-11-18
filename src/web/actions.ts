@@ -4,6 +4,8 @@ import { redirect } from 'next/navigation';
 import { createIdp, updateIdp } from '@/auth/idps';
 import { revokeUserSessions, SESSION_COOKIE, type SessionUser } from '@/auth/sessions';
 import { createApiToken, revokeApiToken, setTokenPermission } from '@/auth/tokens';
+import { changePassword, setPassword } from '@/auth/password-login';
+import { adminResetLink, sendVerification } from '@/auth/password-reset';
 import { requireRole, type Target } from '@/domain/access';
 import type { Ctx } from '@/domain/ctx';
 import { addEntityMember, createEntity, removeEntityMember, requireEntityAdmin, updateEntitySettings } from '@/domain/entities';
@@ -57,6 +59,13 @@ const entityRole = (fd: FormData) => {
   if (r !== 'admin' && r !== 'member') throw new InvalidInput('role must be admin or member', 'role');
   return r;
 };
+
+const invited = (r: { url: string; emailed: boolean }) => ({ inviteUrl: r.url, emailed: r.emailed });
+/** Invite result: say whether the link was emailed; the link is always shown so it can be sent by hand too. */
+const inviteView = (r: { inviteUrl?: string; emailed?: boolean }, lead: string): ActionState => ({
+  ok: r.emailed ? `${lead} We emailed them an invite (valid 14 days); the link is below too.` : `${lead} Send them the invite link below (valid 14 days).`,
+  secret: { label: 'Invite link', value: r.inviteUrl! },
+});
 
 async function run<T>(core: Core<T>, fd: FormData, view: (r: T) => ActionState): Promise<ActionState> {
   const ctx = await getCtx();
@@ -193,7 +202,7 @@ export async function resolveCommentForm(_: ActionState, fd: FormData) {
 // ── Sharing ─────────────────────────────────────────────────────────────────
 
 /** Existing user → gets the role now; unknown email → invite link (shown once). */
-export const shareAction: Core<{ inviteUrl?: string }> = async (ctx, user, fd) => {
+export const shareAction: Core<{ inviteUrl?: string; emailed?: boolean }> = async (ctx, user, fd) => {
   const t = target(fd);
   const email = req(fd, 'email');
   const role = req(fd, 'role');
@@ -204,12 +213,12 @@ export const shareAction: Core<{ inviteUrl?: string }> = async (ctx, user, fd) =
     await setShareMember(ctx, currentActor(user), t, userId, role);
     return {};
   }
-  return { inviteUrl: (await createInvite(ctx, currentActor(user), { email, scope: t.type, targetId: t.id, role })).url };
+  return invited(await createInvite(ctx, currentActor(user), { email, scope: t.type, targetId: t.id, role }));
 };
 export async function shareForm(_: ActionState, fd: FormData) {
   'use server';
   return run(shareAction, fd, (r) => r.inviteUrl
-    ? { ok: 'No account with that email yet. Send them the invite link below (valid 14 days).', secret: { label: 'Invite link', value: r.inviteUrl } }
+    ? inviteView(r, 'No account with that email yet.')
     : { ok: 'Access updated.' });
 }
 
@@ -241,7 +250,7 @@ export async function removeMemberForm(_: ActionState, fd: FormData) {
 }
 
 /** Existing user → added now; unknown email → invite link. */
-export const inviteMemberAction: Core<{ inviteUrl?: string }> = async (ctx, user, fd) => {
+export const inviteMemberAction: Core<{ inviteUrl?: string; emailed?: boolean }> = async (ctx, user, fd) => {
   const entityId = req(fd, 'entityId');
   const email = req(fd, 'email');
   const role = entityRole(fd);
@@ -252,12 +261,12 @@ export const inviteMemberAction: Core<{ inviteUrl?: string }> = async (ctx, user
     await addEntityMember(ctx, currentActor(user), entityId, userId, role);
     return {};
   }
-  return { inviteUrl: (await createInvite(ctx, currentActor(user), { email, scope: 'entity', targetId: entityId, role })).url };
+  return invited(await createInvite(ctx, currentActor(user), { email, scope: 'entity', targetId: entityId, role }));
 };
 export async function inviteMemberForm(_: ActionState, fd: FormData) {
   'use server';
   return run(inviteMemberAction, fd, (r) => r.inviteUrl
-    ? { ok: 'No account with that email yet. Send them the invite link below (valid 14 days).', secret: { label: 'Invite link', value: r.inviteUrl } }
+    ? inviteView(r, 'No account with that email yet.')
     : { ok: 'Member added.' });
 }
 
@@ -329,7 +338,7 @@ export async function updateIdpForm(_: ActionState, fd: FormData) {
 }
 
 /** Creates the entity; its first admin is added now if they have an account, else gets an invite link. */
-export const createEntityAction: Core<{ inviteUrl?: string }> = async (ctx, user, fd) => {
+export const createEntityAction: Core<{ inviteUrl?: string; emailed?: boolean }> = async (ctx, user, fd) => {
   const actor = currentActor(user);
   const email = normalizeEmail(req(fd, 'adminEmail')); // before createEntity: a bad email must not leave an admin-less entity
   const { id } = await createEntity(ctx, actor, { slug: str(fd, 'slug'), name: str(fd, 'name') });
@@ -338,12 +347,12 @@ export const createEntityAction: Core<{ inviteUrl?: string }> = async (ctx, user
     await addEntityMember(ctx, actor, id, userId, 'admin');
     return {};
   }
-  return { inviteUrl: (await createInvite(ctx, actor, { email, scope: 'entity', targetId: id, role: 'admin' })).url };
+  return invited(await createInvite(ctx, actor, { email, scope: 'entity', targetId: id, role: 'admin' }));
 };
 export async function createEntityForm(_: ActionState, fd: FormData) {
   'use server';
   return run(createEntityAction, fd, (r) => r.inviteUrl
-    ? { ok: 'Entity created. Its admin has no account yet, so send them the invite link below.', secret: { label: 'Invite link', value: r.inviteUrl } }
+    ? inviteView(r, 'Entity created. Its admin has no account yet.')
     : { ok: 'Entity created.' });
 }
 
@@ -370,4 +379,39 @@ export async function signOutEverywhere() {
   await revokeUserSessions(ctx, user.userId, currentActor(user));
   (await cookies()).delete(SESSION_COOKIE);
   redirect('/login');
+}
+
+// ── Password (signed in) ────────────────────────────────────────────────────
+
+/** `password` + `confirm` must match; returns the password. */
+export const confirmedPassword = (fd: FormData) => {
+  const pw = String(fd.get('password') ?? '');
+  if (pw !== String(fd.get('confirm') ?? '')) throw new InvalidInput('Passwords do not match.', 'confirm');
+  return pw;
+};
+
+export const setPasswordAction: Core<void> = async (ctx, user, fd) =>
+  setPassword(ctx, currentActor(user), { password: confirmedPassword(fd), keepSessionId: user.sessionId });
+export async function setPasswordForm(_: ActionState, fd: FormData) {
+  'use server';
+  return run(setPasswordAction, fd, () => ({ ok: 'Password set. Other browsers were signed out.' }));
+}
+
+export const changePasswordAction: Core<void> = async (ctx, user, fd) =>
+  changePassword(ctx, currentActor(user), { current: String(fd.get('current') ?? ''), next: confirmedPassword(fd), keepSessionId: user.sessionId });
+export async function changePasswordForm(_: ActionState, fd: FormData) {
+  'use server';
+  return run(changePasswordAction, fd, () => ({ ok: 'Password changed. Other browsers were signed out.' }));
+}
+
+export const sendVerificationAction: Core<boolean> = (ctx, user) => sendVerification(ctx, currentActor(user));
+export async function sendVerificationForm(_: ActionState, fd: FormData) {
+  'use server';
+  return run(sendVerificationAction, fd, (sent) => sent ? { ok: 'Check your inbox for the confirmation link.' } : { error: 'Couldn’t send the email. Ask an administrator.' });
+}
+
+export const adminResetLinkAction: Core<string> = (ctx, user, fd) => adminResetLink(ctx, currentActor(user), req(fd, 'userId'));
+export async function adminResetLinkForm(_: ActionState, fd: FormData) {
+  'use server';
+  return run(adminResetLinkAction, fd, (url) => ({ ok: 'Send this link to the user. It works once, for 1 hour.', secret: { label: 'Password reset link', value: url } }));
 }

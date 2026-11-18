@@ -28,6 +28,14 @@ export default async function IdpsPage() {
         description="OpenID Connect providers people can sign in with. Client secrets are write-only."
       />
 
+      <Section title="Email and password">
+        <p className="text-sm text-muted-foreground">
+          {ctx.config.password
+            ? `On. People create a password from an invite link.${ctx.config.mail ? ' Reset and confirmation emails are sent by SMTP.' : ' SMTP isn’t set: hand out reset links from a user’s admin page.'}`
+            : 'Off. Set PASSWORD_PEPPER (32+ random bytes, kept secret and backed up) and restart to turn it on.'}
+        </p>
+      </Section>
+
       <Section title="Redirect URI" description="Paste this into the provider’s client configuration.">
         <div className="flex items-center gap-2 rounded-md border bg-muted/50 p-2">
           <code className="min-w-0 flex-1 truncate font-mono text-sm">{callback}</code>

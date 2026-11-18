@@ -139,3 +139,14 @@ describe('setPassword / changePassword', () => {
     expect(await audits(ctx, 'password.changed')).toHaveLength(1);
   });
 });
+
+describe('passwordStatus', async () => {
+  const { passwordStatus } = await import('@/auth/password-login');
+  it('reports whether a password is set and when the email was verified', async () => {
+    const { ctx, id } = await setup();
+    expect(await passwordStatus(ctx, { userId: id })).toEqual({ hasPassword: false, emailVerifiedAt: null });
+    await withPassword(ctx, id);
+    await ctx.db.updateTable('users').set({ email_verified_at: '2026-11-18T00:00:00.000Z' }).where('id', '=', id).execute();
+    expect(await passwordStatus(ctx, { userId: id })).toEqual({ hasPassword: true, emailVerifiedAt: '2026-11-18T00:00:00.000Z' });
+  });
+});

@@ -57,11 +57,11 @@ function allow(key: string, limit: number, now = Date.now()): boolean {
 }
 
 /** "Forgot password". Always resolves the same way; mails a link only to an active account, in the background. */
-export async function requestPasswordReset(ctx: Ctx, input: { email: string; ip: string }): Promise<void> {
+export async function requestPasswordReset(ctx: Ctx, input: { email: string; ip: string | null }): Promise<void> {
   const email = input.email.trim().toLowerCase();
   // Both counters advance before deciding (no short-circuit), so one key can't be probed through the other.
   const okEmail = allow(`email:${email}`, 3);
-  const okIp = allow(`ip:${input.ip}`, 10);
+  const okIp = input.ip ? allow(`ip:${input.ip}`, 10) : true;
   if (!okEmail || !okIp || !ctx.config.password) return;
   const u = await ctx.db.selectFrom('users').select(['id', 'status']).where('email', '=', email).executeTakeFirst();
   if (!u || u.status !== 'active') return;

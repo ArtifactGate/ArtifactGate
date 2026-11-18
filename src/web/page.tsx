@@ -122,13 +122,17 @@ export function LinkTabs({ items, active, label }: { items: { key: string; href:
   );
 }
 
-export function AccountSettingsHeader({ active, user }: { active: 'accounts' | 'tokens'; user: { name: string; email: string } }) {
+export function AccountSettingsHeader({ active, user }: { active: 'accounts' | 'password' | 'tokens'; user: { name: string; email: string } }) {
   return (
     <PageHeader title="Account settings" description={`Signed in as ${user.name} (${user.email}).`}>
       <LinkTabs
         label="Account settings"
         active={active}
-        items={[{ key: 'accounts', href: '/settings/accounts', label: 'Linked accounts' }, { key: 'tokens', href: '/settings/tokens', label: 'API tokens' }]}
+        items={[
+          { key: 'accounts', href: '/settings/accounts', label: 'Linked accounts' },
+          { key: 'password', href: '/settings/password', label: 'Password' },
+          { key: 'tokens', href: '/settings/tokens', label: 'API tokens' },
+        ]}
       />
     </PageHeader>
   );

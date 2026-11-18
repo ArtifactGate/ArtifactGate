@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button';
 import { listApiTokens } from '@/auth/tokens';
 import { getUser } from '@/domain/users';
 import { getCtx } from '@/runtime';
-import { setTokenPermissionForm } from '@/web/actions';
+import { adminResetLinkForm, setTokenPermissionForm } from '@/web/actions';
 import { Page, PageHeader, Section } from '@/web/page';
 import { currentActor, orNotFound, requireUser } from '@/web/session';
 import { TokenTable } from '@/web/token-table';
@@ -35,6 +35,18 @@ export default async function AdminUserPage({ params }: PageProps<'/admin/users/
           </span>
         )}
       />
+
+      {ctx.config.password && u.status === 'active' && (
+        <Section
+          title="Password"
+          description="Make a one-time link (valid 1 hour) that lets this user set a new password. Send it to them yourself. Using it signs them out everywhere."
+        >
+          <ActionForm action={adminResetLinkForm}>
+            <input type="hidden" name="userId" value={u.id} />
+            <Button variant="outline" size="sm" type="submit">Create reset link</Button>
+          </ActionForm>
+        </Section>
+      )}
 
       <Section
         title="API tokens"

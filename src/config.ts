@@ -15,6 +15,8 @@ export type Config = {
   bcryptRounds: number;
   /** Outgoing mail; unset → links are copied by hand. */
   mail?: { url: string; from: string };
+  /** Header our reverse proxy sets with the client IP (e.g. cf-connecting-ip, x-forwarded-for). Unset → no per-IP limits. */
+  clientIpHeader?: string;
 };
 
 export class ConfigError extends Error {
@@ -117,6 +119,7 @@ export function loadConfig(env: Env): Config {
       password: { pepper, version: pepperVersion, ...(prevPepper && prevVersion !== undefined && { previous: { pepper: prevPepper, version: prevVersion } }) },
     }),
     ...(smtpUrl && mailFrom && { mail: { url: smtpUrl, from: mailFrom } }),
+    ...(env.CLIENT_IP_HEADER?.trim() && { clientIpHeader: env.CLIENT_IP_HEADER.trim().toLowerCase() }),
     ...(oidcIssuer && oidcClientId && {
       oidc: { issuer: oidcIssuer, clientId: oidcClientId, clientSecret: oidcSecret, name: env.OIDC_NAME?.trim() || undefined },
     }),
