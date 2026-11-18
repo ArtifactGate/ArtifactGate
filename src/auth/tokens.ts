@@ -2,6 +2,8 @@ import crypto from 'node:crypto';
 import { recordAudit } from '@/domain/audit';
 import { isSystem, type Actor, type AnyActor, type Ctx } from '@/domain/ctx';
 import { isInstanceAdmin } from '@/domain/access';
+import { listEntities } from '@/domain/entities';
+import { getProject } from '@/domain/projects';
 import { Forbidden, InvalidInput, NotFound } from '@/domain/errors';
 import { requireInstanceAdmin } from '@/domain/users';
 
@@ -23,6 +25,12 @@ export async function createApiToken(
   if (!input.name.trim()) throw new InvalidInput('name required', 'name');
   if (input.scope !== 'read' && input.scope !== 'write') throw new InvalidInput('scope must be read or write', 'scope');
   if (input.expiresAt && Number.isNaN(Date.parse(input.expiresAt))) throw new InvalidInput('expiresAt must be ISO-8601', 'expiresAt');
+  // Narrowing must name places the user can see: entity_id lands on the audit event, so an unchecked one writes into another tenant's log.
+  if (!isSystem(actor) && input.entityId && !(await listEntities(ctx, actor)).some((e) => e.id === input.entityId)) throw new NotFound('entity');
+  if (!isSystem(actor) && input.projectId) {
+    const p = await getProject(ctx, actor, input.projectId);
+    if (input.entityId && p.entity_id !== input.entityId) throw new NotFound('project');
+  }
 
   const token = `ag_${crypto.randomBytes(32).toString('base64url')}`;
   const id = crypto.randomUUID();

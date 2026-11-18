@@ -12,6 +12,7 @@ beforeEach(async () => {
   await s.user('u');
   await s.user('other');
   await s.entity('e1', 'u');
+  await s.member('e1', 'u', 'admin');
 });
 afterEach(async () => cleanup());
 
@@ -95,5 +96,23 @@ describe('api tokens', () => {
 
   it('listApiTokens refuses token actors', async () => {
     await expect(listApiTokens(ctx, { userId: 'u', tokenId: 't' })).rejects.toThrow('tokens');
+  });
+});
+
+describe('audit: token narrowing is checked', () => {
+  it('a non-member cannot narrow a token to an entity (no token, no audit row in that entity)', async () => {
+    await expect(createApiToken(ctx, { userId: 'other' }, { name: 'x', scope: 'read', entityId: 'e1' })).rejects.toThrow(/not found/i);
+    expect(await ctx.db.selectFrom('api_tokens').select('id').execute()).toEqual([]);
+    expect(await ctx.db.selectFrom('audit_events').select('id').where('entity_id', '=', 'e1').where('action', '=', 'token.created').execute()).toEqual([]);
+  });
+  it('projectId must be readable and inside entityId', async () => {
+    const s = seed(ctx.db);
+    await s.entity('e2', 'other');
+    await s.project('p2', 'e2', 'other');
+    await expect(createApiToken(ctx, { userId: 'u' }, { name: 'x', scope: 'read', projectId: 'p2' })).rejects.toThrow(/not found/i);
+    await s.project('p1', 'e1', 'u');
+    await expect(createApiToken(ctx, { userId: 'u' }, { name: 'x', scope: 'read', entityId: 'e1', projectId: 'p1' })).resolves.toBeTruthy();
+    await s.share('project', 'p2', 'u', 'viewer');
+    await expect(createApiToken(ctx, { userId: 'u' }, { name: 'x', scope: 'read', entityId: 'e1', projectId: 'p2' })).rejects.toThrow(/not found/i);
   });
 });
