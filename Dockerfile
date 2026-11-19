@@ -1,22 +1,30 @@
 # syntax=docker/dockerfile:1
 # One image for every host (amd64 + arm64). Node 26 LTS, base pinned by multi-arch index digest (Dependabot bumps it).
-FROM node:26.13.1-alpine@sha256:6bd9ab43c0ec0190ca7b2d193906cb8b7edf6e7f4afa43ddeccd6452710bffb5 AS base
+# deps/build run on the build machine's own architecture ($BUILDPLATFORM): the output is plain JS, so a multi-arch
+# build never runs `next build` under emulation. Only the small final stage is per target architecture.
+ARG NODE_IMAGE=node:26.13.1-alpine@sha256:6bd9ab43c0ec0190ca7b2d193906cb8b7edf6e7f4afa43ddeccd6452710bffb5
+
+FROM --platform=$BUILDPLATFORM ${NODE_IMAGE} AS deps
 ENV NEXT_TELEMETRY_DISABLED=1
 WORKDIR /app
-
-FROM base AS deps
 # Node 25+ ships without corepack: install the pnpm version package.json pins.
 RUN npm install -g pnpm@9.5.0
 COPY package.json pnpm-lock.yaml ./
-RUN pnpm install --frozen-lockfile
+RUN --mount=type=cache,id=pnpm-store,target=/root/.local/share/pnpm/store pnpm install --frozen-lockfile
 
 FROM deps AS build
 COPY . .
-RUN pnpm build && pnpm build:admin
+# better-sqlite3's traced prebuilds are for the build machine (every OS): drop them; the run stage adds the target's one.
+RUN --mount=type=cache,id=next-cache,target=/app/.next/cache pnpm build && pnpm build:admin \
+ && rm -rf .next/standalone/node_modules/.pnpm/better-sqlite3@*/node_modules/better-sqlite3/prebuilds
 
-FROM base AS run
-ENV NODE_ENV=production PORT=3000 HOSTNAME=0.0.0.0 \
+FROM ${NODE_IMAGE} AS run
+ARG TARGETARCH
+ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 PORT=3000 HOSTNAME=0.0.0.0 \
     DB_DIALECT=sqlite DATABASE_URL=file:/data/artifactgate.db STORAGE_PATH=/data/blobs
+WORKDIR /app
+# npm isn't used at runtime. Removing it doesn't shrink the image (it's in the base layer), but it's gone from what runs and what scanners see.
+RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx
 COPY --from=build --chown=node:node /app/.next/standalone ./
 COPY --from=build --chown=node:node /app/.next/static ./.next/static
 COPY --from=build /app/public ./public
@@ -27,9 +35,13 @@ COPY --from=build /app/cli/ag.mjs ./cli/ag.mjs
 COPY --from=build /app/skills/artifactgate ./skills/artifactgate
 COPY --from=build /app/node_modules/mermaid/dist/mermaid.min.js ./node_modules/mermaid/dist/mermaid.min.js
 COPY --from=build /app/dist/admin.mjs ./admin.mjs
-# The standalone tree keeps better-sqlite3 under .pnpm only; the bundled admin CLI imports it by name.
-RUN cd node_modules && ln -s "$(ls -d .pnpm/better-sqlite3@*/node_modules/better-sqlite3)" better-sqlite3 && cd .. \
- && mkdir /data && chown node:node /data
+# better-sqlite3: only the musl prebuild for this image's architecture (amd64 → x64), linked at the top level for admin.mjs.
+COPY --from=build /app/node_modules/better-sqlite3/prebuilds /tmp/prebuilds
+RUN set -e; arch=$([ "$TARGETARCH" = amd64 ] && echo x64 || echo "$TARGETARCH"); \
+    dir=$(ls -d node_modules/.pnpm/better-sqlite3@*/node_modules/better-sqlite3); \
+    mkdir -p "$dir/prebuilds" && cp "/tmp/prebuilds/linuxmusl-$arch.node" "$dir/prebuilds/" && rm -rf /tmp/prebuilds; \
+    ln -s "${dir#node_modules/}" node_modules/better-sqlite3; \
+    mkdir /data && chown node:node /data
 USER node
 VOLUME /data
 EXPOSE 3000

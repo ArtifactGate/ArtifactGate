@@ -31,6 +31,7 @@ Next.js (App Router) + TypeScript, Tailwind v4 + shadcn/ui (Radix base, zinc neu
 
 ## Ship
 - Node 26 LTS (`.nvmrc`). Image: `Dockerfile` (Next standalone, non-root, `/data`, HEALTHCHECK on `/healthz`); it copies docs/user, docs/admin, cli/ag.mjs, skills/, the mermaid bundle and `dist/admin.mjs` (`pnpm build:admin`, esbuild; run with `node admin.mjs …` in the container). `.dockerignore` keeps internal docs, tests and `.env*` out.
+- Image size: `images.unoptimized` + `outputFileTracingExcludes` (sharp, mermaid) in next.config; deps/build stages run on `$BUILDPLATFORM`, the run stage copies the target arch's better-sqlite3 musl prebuild (build stage drops the traced ones). Verify both arches: `docker build --platform linux/amd64`.
 - `pnpm.neverBuiltDependencies: [better-sqlite3]`: it loads its bundled Node-API prebuilds; the node-gyp rebuild only fails on Alpine.
 - Cache Components prerenders GET route handlers at build until they touch the request/DB/`connection()`: a handler that needs `getCtx()` must touch the request first (`void req.url`) or `await connection()`, else `next build` needs runtime config. `pnpm build` must work with no env (CI checks it).
 - `/healthz` (static), `/readyz` (DB + storage) pass the proxy on any Host but the content host.
