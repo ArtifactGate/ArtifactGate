@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -24,9 +25,14 @@ export async function SharePage({ type, id, user }: { type: 'project' | 'artifac
   const actor = currentActor(user);
   const target = { type, id } as const;
   const members = await orNotFound(listShareMembers(ctx, actor, target));
-  const { title, back } = type === 'project'
-    ? await getProject(ctx, actor, id).then((p) => ({ title: p.name, back: projectPath(p.entity_slug, p.slug) }))
-    : await getArtifact(ctx, actor, { artifactId: id }).then(async ({ artifact: a }) => ({ title: a.title, back: await artifactPathById(ctx, a.id) }));
+  const { title, back, project } = type === 'project'
+    ? await getProject(ctx, actor, id).then((p) => ({ title: p.name, back: projectPath(p.entity_slug, p.slug), project: null }))
+    : await getArtifact(ctx, actor, { artifactId: id }).then(async ({ artifact: a }) => ({
+      title: a.title,
+      back: await artifactPathById(ctx, a.id),
+      // project_id is null when the actor can't see the project, so the note never names a hidden project.
+      project: a.project_id ? await getProject(ctx, actor, a.project_id) : null,
+    }));
   // Only owners (and entity/instance admins) may manage; everyone else gets a read-only list.
   const invites = await listInvites(ctx, actor, { scope: type, id }).catch((e) => {
     if (e instanceof Forbidden) return null;
@@ -41,7 +47,9 @@ export async function SharePage({ type, id, user }: { type: 'project' | 'artifac
       <PageHeader
         crumbs={[{ href: '/', label: 'Home' }, { href: back, label: title }, { label: 'Sharing' }]}
         title={<>Share “{title}”</>}
-        description={type === 'project' ? 'Access applies to every artifact in this project.' : 'Access to this artifact only.'}
+        description={type === 'project' ? 'Access applies to every artifact in this project.' : project ? (
+          <>Access to this artifact only. Members of <Link className="underline" href={`${projectPath(project.entity_slug, project.slug)}/share`}>{project.name}</Link> also have access.</>
+        ) : 'Access to this artifact only.'}
       />
 
       <Section title="People with access" flush>

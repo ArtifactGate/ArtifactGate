@@ -23,6 +23,8 @@ Roles on a project or artifact: **viewer** (read), **commenter** (+ comment), **
 
 On a project or artifact, **Share** → add people by email. Someone without an account gets an invite (link shown to copy; also emailed if mail is set up). If your instance admin has connected Google Workspace, you can also give a Google group access from the same page.
 
+An artifact inside a project can also be shared on its own: owners of the artifact or the project use **Share** on the artifact. Someone's role on it is the higher of their project role and their artifact role. People who only have the artifact share see just that artifact — the project, its name and its other artifacts stay hidden from them; for them it appears under **Library → Shared with me** like an artifact with no project. Moving an artifact keeps its own sharing; taking it out of a project needs owner on that project.
+
 ## Markdown artifacts
 
 Markdown renders GitHub-style (headings, lists, tables, code). Raw HTML in Markdown is shown as text. A fenced block marked `mermaid` becomes a diagram:

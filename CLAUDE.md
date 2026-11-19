@@ -27,7 +27,7 @@ Next.js (App Router) + TypeScript, Tailwind v4 + shadcn/ui (Radix base, zinc neu
 - New env var in `src/config.ts` → row in `docs/admin/configuration.md`.
 
 ## Built-in docs
-- `src/jobs/builtin-docs.ts` (startup via `src/instrumentation.ts`, `pnpm admin seed-docs`): built-in entity "ArtifactGate", project "How to use" (User guide, viewer share `source='builtin'` for every user) and project "Admin guide" (no shares → instance admins only). Guides must be separate projects: access inside a project comes from the project's shares.
+- `src/jobs/builtin-docs.ts` (startup via `src/instrumentation.ts`, `pnpm admin seed-docs`): built-in entity "ArtifactGate", project "How to use" (User guide, viewer share `source='builtin'` for every user) and project "Admin guide" (no shares → instance admins only). Guides must be separate projects: access inside a project comes from the project's shares (plus any per-artifact shares).
 - Owner is a system user `docs@artifactgate.invalid` (no identity/password). State in `instance_settings` (`DOCS_KEYS` in `src/domain/builtin-docs.ts`): steps resume after a crash; a deleted guide is never recreated or updated.
 - New users get the share inside `ensureUser` (`shareUserGuide`), the only user-creating function.
 - `/downloads/ag.mjs`, `/downloads/SKILL.md` (`src/content/downloads.ts`, fixed allowlist, session only). Absolute links in Markdown artifacts get `target="_blank"`.
@@ -80,7 +80,7 @@ Next.js (App Router) + TypeScript, Tailwind v4 + shadcn/ui (Radix base, zinc neu
 - Group access is matched on the Google **account id** (Directory member `id` = OIDC `sub` = `identities.subject` with issuer `https://accounts.google.com`), never on email (unverified links, recycled addresses). Cache rows carry `member` + `checked_at`; a sync keeps rows a sign-in wrote after its fetch began. Sign-in checks run in parallel, one attempt each, under a 5 s deadline, falling back to the cache. Linked domains need the `hd` claim (consumer accounts have none); only instance admins link domains (`src/domain/entity-domains.ts`).
 - Login: callback runs `checkGoogleAccess` (network, before admission's transaction) → `admitLogin` (rule 5b) → `applyGoogleAccess`. Sync: in-process timer in `src/instrumentation.ts`, single replica; `pnpm admin group-sync`.
 - An admin's explicit role change makes a membership `direct` (sync then leaves it alone).
-- Removing a group- or domain-sourced member by hand is refused (`refuseManagedRemoval`) — it would come back. A sync never leaves an entity without an admin. Moving a loose artifact into a project, or purging it, deletes its grants.
+- Removing a group- or domain-sourced member by hand is refused (`refuseManagedRemoval`) — it would come back. A sync never leaves an entity without an admin. Purging an artifact deletes its grants; moving keeps them.
 
 ## Viewer / content host
 - `src/proxy.ts` routes by Host: `v-<versionId>.<CONTENT_DOMAIN>` serves only `/t/<token>/<path>` (rewritten to `src/app/content/…`); the app host 404s `/content`. `skipTrailingSlashRedirect` is on — content entry URLs need their trailing slash; the proxy redirects app paths itself.
@@ -104,6 +104,11 @@ Next.js (App Router) + TypeScript, Tailwind v4 + shadcn/ui (Radix base, zinc neu
 - Write with `recordAudit` (`src/domain/audit.ts`) in the same transaction as the change. Read via `src/domain/audit-log.ts` only (`listAudit`, `exportAuditCsv`): instance admins see all (`/admin/audit`), entity admins only `entity_id` = theirs (`/e/<slug>/settings/activity`, no IPs). Never through API tokens.
 - New actions: add a label in `LABELS` and make sure the prefix is in an `AUDIT_GROUPS` group. New target types: resolve the name in `enrich` (batched via `inChunks`, never per row).
 - CSV cells go through `csvCell` (formula-injection safe). Exports are themselves audited. `runGc` prunes events older than `AUDIT_RETENTION_DAYS` and records `audit.pruned`.
+
+## Artifact shares inside projects
+- Any artifact (loose or in a project) has its own share list / invites / group grants; `effectiveRole` takes the higher of project and artifact role (`locate` returns both share targets).
+- Someone with no role on the project must never learn it exists: `getArtifact` and `listArtifacts` pass `project_id` through `visibleProjectId` (null when hidden), and `listArtifacts({ projectId })` on a hidden project returns `[]`. Build UI/MCP project info from those, never from a raw `artifacts.project_id` read.
+- Last-owner protection only for projects and loose artifacts. Moving out of a project needs owner on that project (`ViewerData.canMove`).
 
 ## Comments
 - Domain: `src/domain/comments.ts` (threads one level deep; commenter+ writes; author edits; author/owner deletes; root with replies is blanked, not removed). Bodies render via `src/content/comment-markdown.ts` (no raw HTML, no images, unsafe links dropped) and are the only `dangerouslySetInnerHTML` in the app.

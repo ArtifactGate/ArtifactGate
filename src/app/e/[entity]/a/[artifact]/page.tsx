@@ -84,7 +84,7 @@ export default async function ArtifactPage({ params, searchParams }: PageProps<'
             <CopyButton text={link} label="Copy link" />
             <PrintButton />
             <PresentButton />
-            {isOwner && !artifact.project_id && (
+            {isOwner && (
               <Button size="sm" asChild><Link href={`${self}/share`}><Share2Icon />Share</Link></Button>
             )}
             {isOwner && (
@@ -93,9 +93,9 @@ export default async function ArtifactPage({ params, searchParams }: PageProps<'
                   <Button variant="outline" size="sm"><SettingsIcon />Manage</Button>
                 </PopoverTrigger>
                 <PopoverContent align="end" className="grid w-80 gap-4">
-                  <ActionForm action={moveArtifactForm} className="grid gap-3">
+                  {v.canMove && <><ActionForm action={moveArtifactForm} className="grid gap-3">
                     <input type="hidden" name="artifactId" value={artifact.id} />
-                    <Field label="Move to" htmlFor="move-to" hint="Moving into a project replaces this artifact's own sharing with the project's.">
+                    <Field label="Move to" htmlFor="move-to" hint="The artifact keeps its own sharing; in a project, the project's members get access too.">
                       <FormSelect
                         id="move-to"
                         name="toProjectId"
@@ -105,7 +105,7 @@ export default async function ArtifactPage({ params, searchParams }: PageProps<'
                     </Field>
                     <div><Button variant="outline" size="sm" type="submit">Move</Button></div>
                   </ActionForm>
-                  <Separator />
+                  <Separator /></>}
                   <ActionForm
                     action={deleteArtifactForm}
                     confirm={{ title: `Delete “${artifact.title}”?`, description: 'It can be restored for 30 days from the entity page.', action: 'Delete' }}

@@ -48,6 +48,7 @@ Priority: **P1** = needed to run it for real / users will hit it soon · **P2** 
 - [ ] P3 Light/dark toggle (we follow the OS only)
 
 ### Sharing / auth / organisation
+- [x] P2 Share a single artifact inside a project (role = max of project/artifact; project hidden from artifact-only users) — done 2026-11-19 (branch feat/artifact-shares-in-projects)
 - [ ] P2 Project rename, archive/unarchive
 - [ ] P2 Browse: filter "has open comments", sort by latest comment
 - [ ] P2 Service accounts (API keys not tied to a person), key rotate; tokens narrowed to one project in the UI

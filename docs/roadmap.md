@@ -20,6 +20,7 @@ Spec: [`2026-11-16-artifactgate-design.md`](specs/2026-11-16-artifactgate-design
 - [x] **Links between artifacts** ([`2026-11-19-artifact-links-plan.md`](plans/2026-11-19-artifact-links-plan.md), design [`2026-11-19-artifact-links-design.md`](specs/2026-11-19-artifact-links-design.md), merged 2026-11-19): same-project links by slug, handed from the content bridge to the viewer.
 - [x] **Fix: group-sync timestamp tie** (merged 2026-11-19, `28c54f0`): sync start strictly after stored rows; flaky group-sync tests fixed.
 - [x] **Fix: Postgres READ COMMITTED login admission race** (2026-11-20): row-lock pre-provisioned users in rule 4 and retry on mid-transaction identity/user commits; deterministic interleaving tests.
+- [x] **Artifact shares inside projects** ([`2026-11-19-artifact-shares-in-projects-plan.md`](plans/2026-11-19-artifact-shares-in-projects-plan.md), design [`2026-11-19-artifact-shares-in-projects-design.md`](specs/2026-11-19-artifact-shares-in-projects-design.md), built 2026-11-19 on `feat/artifact-shares-in-projects`): Share on every artifact; role = max(project, artifact); project hidden from artifact-only users; moves keep shares. Comments panel stays closed when there are no comments.
 
 ### Next (agreed order, details in [`backlog.md`](backlog.md))
 - [ ] Send comment feedback to the agent (dispatch queue the agent picks up)

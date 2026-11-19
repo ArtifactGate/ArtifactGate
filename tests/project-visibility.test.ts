@@ -40,6 +40,12 @@ describe('project hidden from artifact-only users', () => {
     expect((await loadViewer(ctx, m, { artifactId: a1 })).breadcrumb.project?.slug).toBe('p1');
   });
 
+  it('artifact-level owner of an in-project artifact cannot move it; project owner can', async () => {
+    await ctx.db.updateTable('share_members').set({ role: 'owner' }).where('user_id', '=', 'ext').execute();
+    expect((await loadViewer(ctx, ext, { artifactId: a1 })).canMove).toBe(false);
+    expect((await loadViewer(ctx, m, { artifactId: a1 })).canMove).toBe(true);
+  });
+
   it('listArtifacts: project_id redacted; filtering by the hidden project returns nothing', async () => {
     expect((await listArtifacts(ctx, ext, { entityId: 'e1' })).map((a) => [a.id, a.project_id])).toEqual([[a1, null]]);
     expect(await listArtifacts(ctx, ext, { entityId: 'e1', projectId: 'p1' })).toEqual([]);

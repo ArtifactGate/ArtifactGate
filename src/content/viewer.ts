@@ -10,6 +10,8 @@ export type ViewerData = {
   breadcrumb: { entity: { slug: string; name: string }; project?: { id: string; slug: string; name: string } };
   frameSrc: string;
   role: Role;
+  /** Owner of the artifact and, if it sits in a project, owner of that project too (see moveArtifact). */
+  canMove: boolean;
 };
 
 /** Everything the viewer page needs; mints a content token for this user and version. NotFound when not visible. */
@@ -23,6 +25,8 @@ export async function loadViewer(ctx: Ctx, actor: Actor, input: { artifactId: st
   const project = artifact.project_id
     ? await ctx.db.selectFrom('projects').select(['id', 'slug', 'name']).where('id', '=', artifact.project_id).executeTakeFirstOrThrow()
     : undefined;
+  const realProject = (await ctx.db.selectFrom('artifacts').select('project_id').where('id', '=', artifact.id).executeTakeFirstOrThrow()).project_id;
+  const canMove = role === 'owner' && (!realProject || (await effectiveRole(ctx, actor, { type: 'project', id: realProject })) === 'owner');
   const token = mintContentToken(ctx.config.appSecret, { versionId: version.id, userId: actor.userId });
   return {
     artifact,
@@ -31,5 +35,6 @@ export async function loadViewer(ctx: Ctx, actor: Actor, input: { artifactId: st
     breadcrumb: { entity, ...(project && { project }) },
     frameSrc: contentUrl(ctx.config, { versionId: version.id, token, path: '' }),
     role,
+    canMove,
   };
 }
