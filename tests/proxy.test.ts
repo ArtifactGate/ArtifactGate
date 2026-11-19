@@ -63,6 +63,12 @@ describe('proxy', () => {
     expect(res.status).toBe(200);
   });
 
+  it.each(['/_next/hmr', '/_next/static/chunks/app.css'])('app host %s passes through', (p) => {
+    const res = proxy(req(`http://localhost:3000${p}`, 'localhost:3000'));
+    expect(isRewrite(res)).toBe(false);
+    expect(res.status).toBe(200);
+  });
+
   it('unknown host with trailing slash → 404 in production (no redirect to the foreign host)', () => {
     (process.env as Record<string, string>).NODE_ENV = 'production';
     const res = proxy(req('http://evil.com/login/', 'evil.com'));

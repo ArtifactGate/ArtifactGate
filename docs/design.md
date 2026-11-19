@@ -212,7 +212,7 @@ All icons come from **Lucide** (`lucide-react`, the shadcn/ui default already in
 ## 8. Accessibility & Keyboard Shortcuts
 
 * **Keyboard Navigation:**
-  * `⌘K` / `Ctrl+K` — Open global Omni-Search (`src/web/omni-search.tsx`) across accessible titles and artifact content, prioritizing title matches first (`↑↓` to select, `Enter` to open, `Esc` to close).
+  * `⌘K` / `Ctrl+K` — Open global Omni-Search (`src/web/omni-search.tsx`) anchored below the topbar Search button across accessible titles and artifact content, prioritizing title matches first (`↑↓` to select, `Enter` to open, `Esc` to close).
   * `c` — Copy artifact share link (shows toast notification).
   * `s` — Toggle between **Preview** and **Source** view.
   * `f` — Toggle fullscreen / Minimal Mode (`Esc` to exit).

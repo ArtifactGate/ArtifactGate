@@ -1,4 +1,5 @@
 import { entityTitle } from '@/web/titles';
+import Form from 'next/form';
 import Link from 'next/link';
 import { PlusIcon, SearchIcon, SettingsIcon, Share2Icon, XIcon } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
@@ -100,14 +101,14 @@ export default async function EntityPage({ params, searchParams }: PageProps<'/e
         )}
       >
         <div className="grid gap-3 border-b px-(--card-spacing) py-3">
-          <form method="get" action={`/e/${e.slug}`} role="search" className="flex gap-2">
+          <Form action={`/e/${e.slug}`} role="search" className="flex gap-2">
             {view.tags.map((t) => <input key={t} type="hidden" name="tag" value={t} />)}
             {view.tags.length > 0 && view.match === 'any' && <input type="hidden" name="match" value="any" />}
             {view.tags.length > 0 && view.deep && <input type="hidden" name="deep" value="1" />}
             {view.sort === 'name' && <input type="hidden" name="sort" value="name" />}
-            <Input type="search" name="q" defaultValue={view.q} placeholder="Search titles and content" aria-label="Search titles and content" className="h-8" />
+            <Input key={view.q} type="search" name="q" defaultValue={view.q} placeholder="Search titles and content" aria-label="Search titles and content" className="h-8" />
             <Button variant="outline" size="icon" type="submit" aria-label="Search"><SearchIcon /></Button>
-          </form>
+          </Form>
           {(tags.length > 0 || view.tags.length > 0) && (
             <div className="flex flex-wrap items-center gap-1.5" aria-label="Filter by tag">
               {tags.map((t) => (

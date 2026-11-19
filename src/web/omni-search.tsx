@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import { Building2Icon, HomeIcon, KeyRoundIcon, LibraryIcon, SearchIcon, SettingsIcon, ShieldIcon, XIcon } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import type { OmniSearchResult } from '@/domain/search';
 import { cn } from '@/lib/utils';
 import { Highlight } from '@/web/highlight';
@@ -23,7 +23,7 @@ function QuickGlyph({ kind }: { kind: QuickItem['icon'] }) {
   return <Building2Icon className={cls} strokeWidth={1.5} />;
 }
 
-/** Global Cmd/Ctrl+K Omni-Search dialog across accessible titles and artifact content. */
+/** Global Cmd/Ctrl+K Omni-Search popover anchored below the topbar Search button. */
 export function OmniSearch({ entities, isAdmin }: { entities: { slug: string; name: string }[]; isAdmin: boolean }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
@@ -35,16 +35,29 @@ export function OmniSearch({ entities, isAdmin }: { entities: { slug: string; na
   const inputRef = useRef<HTMLInputElement>(null);
   const rowRefs = useRef<(HTMLButtonElement | null)[]>([]);
 
+  const resetState = () => {
+    setQuery('');
+    setResults([]);
+    setFetchedFor('');
+    setLoading(false);
+    setActiveIndex(0);
+  };
+
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === 'k') {
         e.preventDefault();
-        setOpen((v) => !v);
+        if (open) {
+          setOpen(false);
+          resetState();
+        } else {
+          setOpen(true);
+        }
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
+  }, [open]);
 
   const trimmed = query.trim();
 
@@ -95,20 +108,14 @@ export function OmniSearch({ entities, isAdmin }: { entities: { slug: string; na
     rowRefs.current[activeIndex]?.scrollIntoView({ block: 'nearest' });
   }, [activeIndex]);
 
-  const openItem = (href: string) => {
-    setOpen(false);
-    router.push(href);
-  };
-
   const handleOpenChange = (next: boolean) => {
     setOpen(next);
-    if (!next) {
-      setQuery('');
-      setResults([]);
-      setFetchedFor('');
-      setLoading(false);
-      setActiveIndex(0);
-    }
+    if (!next) resetState();
+  };
+
+  const openItem = (href: string) => {
+    handleOpenChange(false);
+    router.push(href);
   };
 
   const onInputKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
@@ -168,36 +175,36 @@ export function OmniSearch({ entities, isAdmin }: { entities: { slug: string; na
   );
 
   return (
-    <Dialog open={open} onOpenChange={handleOpenChange}>
-      <Button
-        type="button"
-        variant="outline"
-        onClick={() => setOpen(true)}
-        aria-label="Search titles and content"
-        className="hidden h-8 w-44 justify-between px-2.5 font-normal text-muted-foreground sm:inline-flex md:w-60"
-      >
-        <span className="flex items-center gap-1.5">
-          <SearchIcon />
-          <span>Search…</span>
-        </span>
-        <kbd className="pointer-events-none rounded border bg-muted px-1.5 py-0.5 font-mono text-xs leading-none text-muted-foreground">⌘K</kbd>
-      </Button>
-      <Button
-        type="button"
-        variant="outline"
-        size="icon"
-        onClick={() => setOpen(true)}
-        aria-label="Search titles and content"
-        className="sm:hidden"
-      >
-        <SearchIcon />
-      </Button>
+    <Popover open={open} onOpenChange={handleOpenChange}>
+      <PopoverTrigger asChild>
+        <Button
+          type="button"
+          variant="outline"
+          aria-label="Search titles and content"
+          className="h-8 w-8 justify-center px-0 font-normal text-muted-foreground sm:w-44 sm:justify-between sm:px-2.5 md:w-60"
+        >
+          <span className="flex items-center gap-1.5">
+            <SearchIcon />
+            <span className="hidden sm:inline">Search…</span>
+          </span>
+          <kbd className="pointer-events-none hidden rounded border bg-muted px-1.5 py-0.5 font-mono text-xs leading-none text-muted-foreground sm:inline-block">⌘K</kbd>
+        </Button>
+      </PopoverTrigger>
 
-      <DialogContent onOpenAutoFocus={(e) => { e.preventDefault(); inputRef.current?.focus(); }}>
-        <DialogTitle className="sr-only">Omni-Search</DialogTitle>
-        <DialogDescription className="sr-only">Search accessible entities, projects and artifacts by title and content. Title matches are shown first.</DialogDescription>
-
-        <div className="flex items-center gap-2 border-b px-4">
+      <PopoverContent
+        side="bottom"
+        align="end"
+        sideOffset={8}
+        collisionPadding={{ top: 64, right: 16, bottom: 16, left: 16 }}
+        aria-label="Omni-Search"
+        onOpenAutoFocus={(e) => { e.preventDefault(); inputRef.current?.focus(); }}
+        style={{
+          width: 'min(32rem, calc(100vw - 2rem))',
+          maxHeight: 'min(28rem, var(--radix-popover-content-available-height, 28rem))',
+        }}
+        className="w-auto gap-0 overflow-hidden rounded-xl p-0 shadow-xl"
+      >
+        <div className="flex shrink-0 items-center gap-2 border-b px-3.5">
           <SearchIcon className="size-4 shrink-0 text-muted-foreground" strokeWidth={1.5} />
           <input
             ref={inputRef}
@@ -207,7 +214,7 @@ export function OmniSearch({ entities, isAdmin }: { entities: { slug: string; na
             onKeyDown={onInputKeyDown}
             placeholder="Search titles and artifact content…"
             aria-label="Search titles and artifact content"
-            className="h-11 min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
+            className="h-10 min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
           />
           {query && (
             <Button type="button" variant="ghost" size="icon-xs" aria-label="Clear search" onClick={() => { setQuery(''); setResults([]); setFetchedFor(''); setActiveIndex(0); inputRef.current?.focus(); }}>
@@ -217,7 +224,7 @@ export function OmniSearch({ entities, isAdmin }: { entities: { slug: string; na
           <kbd className="rounded border bg-muted px-1.5 py-0.5 font-mono text-xs leading-none text-muted-foreground">Esc</kbd>
         </div>
 
-        <div role="listbox" aria-label="Search results" className="max-h-96 overflow-y-auto p-2">
+        <div role="listbox" aria-label="Search results" style={{ maxHeight: '22rem' }} className="min-h-0 flex-1 overflow-y-auto p-2">
           {!trimmed ? (
             <div className="grid gap-0.5">
               <div className="px-2.5 py-1.5 text-xs font-medium text-muted-foreground">Quick jump</div>
@@ -269,11 +276,11 @@ export function OmniSearch({ entities, isAdmin }: { entities: { slug: string; na
           )}
         </div>
 
-        <div className="flex items-center justify-between border-t bg-muted/40 px-4 py-2 text-xs text-muted-foreground">
+        <div className="flex shrink-0 items-center justify-between border-t bg-muted/40 px-3.5 py-2 text-xs text-muted-foreground">
           <span>↑↓ navigate · ↵ open · Esc close</span>
           <span>Title matches first</span>
         </div>
-      </DialogContent>
-    </Dialog>
+      </PopoverContent>
+    </Popover>
   );
 }

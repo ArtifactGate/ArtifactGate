@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import Form from 'next/form';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { KeyRoundIcon, ScrollTextIcon, SearchIcon } from 'lucide-react';
@@ -71,10 +72,10 @@ export default async function AdminPage({ searchParams }: PageProps<'/admin'>) {
         title="Users"
         flush
         action={(
-          <form method="get" role="search" className="flex gap-2">
-            <Input type="search" name="q" defaultValue={term} placeholder="Search name or email" aria-label="Search users" className="w-48 sm:w-60" />
+          <Form action="/admin" role="search" className="flex gap-2">
+            <Input key={term} type="search" name="q" defaultValue={term} placeholder="Search name or email" aria-label="Search users" className="w-48 sm:w-60" />
             <Button variant="outline" size="icon" type="submit" aria-label="Search"><SearchIcon /></Button>
-          </form>
+          </Form>
         )}
       >
         {users.length ? (

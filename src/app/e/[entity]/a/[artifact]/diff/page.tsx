@@ -1,4 +1,5 @@
 import { artifactTitle } from '@/web/titles';
+import Form from 'next/form';
 import Link from 'next/link';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -48,17 +49,17 @@ export default async function DiffPage({ params, searchParams }: PageProps<'/e/[
         title={`v${from} → v${to}`}
         description={`${changed.length} changed file${changed.length === 1 ? '' : 's'} · ${files.length - changed.length} unchanged`}
         actions={(
-          <form method="get" action={`${base}/diff`} className="flex flex-wrap items-center gap-2">
+          <Form action={`${base}/diff`} className="flex flex-wrap items-center gap-2">
             <span className="text-sm text-muted-foreground">From</span>
-            <FormSelect name="from" defaultValue={String(from)} options={options} className="w-20" ariaLabel="From version" />
+            <FormSelect key={`from-${from}`} name="from" defaultValue={String(from)} options={options} className="w-20" ariaLabel="From version" />
             <span className="text-sm text-muted-foreground">to</span>
-            <FormSelect name="to" defaultValue={String(to)} options={options} className="w-20" ariaLabel="To version" />
+            <FormSelect key={`to-${to}`} name="to" defaultValue={String(to)} options={options} className="w-20" ariaLabel="To version" />
             {!split && <input type="hidden" name="view" value="unified" />}
             {raw && <input type="hidden" name="raw" value="1" />}
             <Button variant="outline" type="submit">Compare</Button>
             <Button variant="ghost" asChild><Link href={href({ split: !split, raw })}>{split ? 'Unified' : 'Side by side'}</Link></Button>
             <Button variant="ghost" asChild><Link href={href({ split, raw: !raw })}>{raw ? 'Formatted' : 'As stored'}</Link></Button>
-          </form>
+          </Form>
         )}
       />
 

@@ -1,3 +1,4 @@
+import Form from 'next/form';
 import Link from 'next/link';
 import { DownloadIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -55,23 +56,23 @@ export function AuditView({ base, filter, rows, next, entities }: {
       flush
       action={<Button variant="outline" size="sm" asChild><a href={`${base}/export${auditQuery(filter)}`} download><DownloadIcon />Export CSV</a></Button>}
     >
-      <form method="get" action={base} className={cn('grid gap-3 border-b px-(--card-spacing) py-3 sm:grid-cols-2 lg:items-end', instance ? 'lg:grid-cols-[9rem_9rem_1fr_10rem_10rem_auto]' : 'lg:grid-cols-[9rem_9rem_1fr_11rem_auto]')} role="search">
-        <Field label="From" htmlFor="audit-from"><Input id="audit-from" type="date" name="from" defaultValue={filter.from} className="h-8" /></Field>
-        <Field label="To" htmlFor="audit-to"><Input id="audit-to" type="date" name="to" defaultValue={filter.to} className="h-8" /></Field>
-        <Field label="Person (email)" htmlFor="audit-actor"><Input id="audit-actor" type="email" name="actor" defaultValue={filter.actorEmail} placeholder="name@company.com" className="h-8" /></Field>
+      <Form action={base} className={cn('grid gap-3 border-b px-(--card-spacing) py-3 sm:grid-cols-2 lg:items-end', instance ? 'lg:grid-cols-[9rem_9rem_1fr_10rem_10rem_auto]' : 'lg:grid-cols-[9rem_9rem_1fr_11rem_auto]')} role="search">
+        <Field label="From" htmlFor="audit-from"><Input key={`from-${filter.from ?? ''}`} id="audit-from" type="date" name="from" defaultValue={filter.from} className="h-8" /></Field>
+        <Field label="To" htmlFor="audit-to"><Input key={`to-${filter.to ?? ''}`} id="audit-to" type="date" name="to" defaultValue={filter.to} className="h-8" /></Field>
+        <Field label="Person (email)" htmlFor="audit-actor"><Input key={`actor-${filter.actorEmail ?? ''}`} id="audit-actor" type="email" name="actor" defaultValue={filter.actorEmail} placeholder="name@company.com" className="h-8" /></Field>
         <Field label="Action" htmlFor="audit-group">
-          <FormSelect id="audit-group" name="group" defaultValue={filter.group ?? NONE} options={[{ value: NONE, label: 'All actions' }, ...Object.entries(AUDIT_GROUPS).map(([k, g]) => ({ value: k, label: g.label }))]} />
+          <FormSelect key={`group-${filter.group ?? NONE}`} id="audit-group" name="group" defaultValue={filter.group ?? NONE} options={[{ value: NONE, label: 'All actions' }, ...Object.entries(AUDIT_GROUPS).map(([k, g]) => ({ value: k, label: g.label }))]} />
         </Field>
         {instance && (
           <Field label="Entity" htmlFor="audit-entity">
-            <FormSelect id="audit-entity" name="entity" defaultValue={filter.entityId ?? NONE} options={[{ value: NONE, label: 'All entities' }, ...entities.map((e) => ({ value: e.id, label: e.name }))]} />
+            <FormSelect key={`entity-${filter.entityId ?? NONE}`} id="audit-entity" name="entity" defaultValue={filter.entityId ?? NONE} options={[{ value: NONE, label: 'All entities' }, ...entities.map((e) => ({ value: e.id, label: e.name }))]} />
           </Field>
         )}
         <div className="flex gap-2">
           <Button type="submit">Filter</Button>
           {filtered && <Button variant="ghost" asChild><Link href={base}>Clear</Link></Button>}
         </div>
-      </form>
+      </Form>
 
       {rows.length ? (
         <Table className={instance ? 'min-w-[64rem]' : 'min-w-[52rem]'}>
