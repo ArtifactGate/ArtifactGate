@@ -225,11 +225,13 @@ export async function listDeletedArtifacts(ctx: Ctx, actor: Actor, input: { enti
 export async function moveArtifact(ctx: Ctx, actor: Actor, input: { artifactId: string; toProjectId: string | null }): Promise<void> {
   await requireRole(ctx, actor, { type: 'artifact', id: input.artifactId }, 'owner');
   const art = await ctx.db.selectFrom('artifacts').select(['entity_id', 'project_id', 'created_by']).where('id', '=', input.artifactId).executeTakeFirstOrThrow();
-  if (art.project_id === input.toProjectId) return;
-  // An artifact-level owner can't take an artifact out of a project it doesn't own (and may not even see).
+  // Leaving a project needs owner on it. Checked before the no-op return and worded without "project", so an
+  // artifact-only owner can't confirm the hidden project: "no project" is a no-op (as for a loose artifact).
   if (art.project_id && (await effectiveRole(ctx, actor, { type: 'project', id: art.project_id })) !== 'owner') {
-    throw new Forbidden('moving an artifact out of a project requires owner on that project');
+    if (!input.toProjectId && !(await visibleProjectId(ctx, actor, art.project_id))) return;
+    throw new Forbidden('requires owner');
   }
+  if (art.project_id === input.toProjectId) return;
   if (input.toProjectId) {
     const target = await ctx.db.selectFrom('projects').select('entity_id').where('id', '=', input.toProjectId).executeTakeFirst();
     if (target && target.entity_id !== art.entity_id) throw new InvalidInput('artifacts can only move within their entity', 'project');

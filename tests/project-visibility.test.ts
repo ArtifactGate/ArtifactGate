@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Ctx } from '@/domain/ctx';
-import { getArtifact, listArtifacts, publishArtifact } from '@/domain/artifacts';
+import { getArtifact, listArtifacts, moveArtifact, publishArtifact } from '@/domain/artifacts';
 import { browseEntity } from '@/domain/browse';
-import { NotFound } from '@/domain/errors';
+import { Forbidden, NotFound } from '@/domain/errors';
 import { listLibrary } from '@/domain/library';
 import { resolveArtifactLink } from '@/domain/links';
 import { omniSearch } from '@/domain/search';
@@ -44,6 +44,16 @@ describe('project hidden from artifact-only users', () => {
     await ctx.db.updateTable('share_members').set({ role: 'owner' }).where('user_id', '=', 'ext').execute();
     expect((await loadViewer(ctx, ext, { artifactId: a1 })).canMove).toBe(false);
     expect((await loadViewer(ctx, m, { artifactId: a1 })).canMove).toBe(true);
+  });
+
+  it('move by an artifact-only owner never confirms the project', async () => {
+    await ctx.db.updateTable('share_members').set({ role: 'owner' }).where('user_id', '=', 'ext').execute();
+    // "No project" looks like a no-op on a loose artifact; the real project id is refused like any other.
+    await moveArtifact(ctx, ext, { artifactId: a1, toProjectId: null });
+    const err = await moveArtifact(ctx, ext, { artifactId: a1, toProjectId: 'p1' }).catch((e) => e);
+    expect(err).toBeInstanceOf(Forbidden);
+    expect(String(err.message)).not.toMatch(/project/i);
+    expect((await ctx.db.selectFrom('artifacts').select('project_id').where('id', '=', a1).executeTakeFirstOrThrow()).project_id).toBe('p1');
   });
 
   it('listArtifacts: project_id redacted; filtering by the hidden project returns nothing', async () => {
