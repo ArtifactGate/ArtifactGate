@@ -27,6 +27,8 @@ An artifact inside a project can also be shared on its own: owners of the artifa
 
 ## Markdown artifacts
 
+An artifact can hold several pages: publish a folder of `.md` (or `.html`) files with an `index.md` (or `index.html`) as the start page. The viewer then shows a **Pages** menu listing them (Start first), and keeps track as you follow links between them.
+
 Markdown renders GitHub-style (headings, lists, tables, code). Raw HTML in Markdown is shown as text. A fenced block marked `mermaid` becomes a diagram:
 
 ````md

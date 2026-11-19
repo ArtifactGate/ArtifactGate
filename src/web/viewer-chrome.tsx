@@ -1,9 +1,11 @@
 'use client';
 
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
-import { ChevronUpIcon, MaximizeIcon, PanelTopOpenIcon, PrinterIcon } from 'lucide-react';
+import { ChevronDownIcon, ChevronUpIcon, FileTextIcon, MaximizeIcon, PanelTopOpenIcon, PrinterIcon } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { pageLabel, pageUrl, parsePageMessage } from './pages';
 import { parseScrollMessage } from './selection';
 
 export const FRAME_ID = 'artifact-frame';
@@ -90,5 +92,43 @@ export function PresentButton() {
     <Button variant="outline" size="sm" onClick={() => void frameElement()?.requestFullscreen?.().catch(() => toast.error('Your browser didn’t allow fullscreen.'))}>
       <MaximizeIcon />Present
     </Button>
+  );
+}
+
+/**
+ * Pages of a multi-file artifact (entry first). Follows in-frame navigation through the bridge's ag:page report
+ * (own frame only, listed files only) and opens a picked page in the frame with the same content token.
+ * Render with key={version id} so a version switch starts again at the entry page; frameSrc may carry a newer token
+ * than the frame's own after a refresh, which is fine (both are valid for this version).
+ */
+export function PagesMenu({ pages, frameSrc }: { pages: string[]; frameSrc: string }) {
+  const [current, setCurrent] = useState(pages[0]);
+  useEffect(() => {
+    const onMessage = (e: MessageEvent) => {
+      if (e.source !== frameWindow()) return;
+      const file = parsePageMessage(e.data, pages);
+      if (file) setCurrent(file);
+    };
+    window.addEventListener('message', onMessage);
+    return () => window.removeEventListener('message', onMessage);
+  }, [pages]);
+  const open = (p: string) => {
+    const f = frameElement();
+    if (f) f.src = pageUrl(frameSrc, p);
+    setCurrent(p);
+  };
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button variant="outline" size="sm" className="max-w-56">
+          <FileTextIcon /><span className="truncate">{pageLabel(current, pages[0])}</span><ChevronDownIcon />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" className="max-h-80 min-w-48 overflow-y-auto">
+        <DropdownMenuRadioGroup value={current} onValueChange={open}>
+          {pages.map((p) => <DropdownMenuRadioItem key={p} value={p} className="whitespace-nowrap">{pageLabel(p, pages[0])}</DropdownMenuRadioItem>)}
+        </DropdownMenuRadioGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }

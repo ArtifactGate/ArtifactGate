@@ -17,7 +17,7 @@ import {
   addCommentForm, deleteArtifactForm, deleteCommentForm, editCommentForm, moveArtifactForm, NONE, openArtifactLink, replyCommentForm, resolveCommentForm, setTagsForm,
 } from '@/web/actions';
 import { CommentsProvider, CommentsToggle, ViewerBody } from '@/web/comments';
-import { ChromeProvider, CollapseToolbarButton, PresentButton, PrintButton, ViewerToolbar } from '@/web/viewer-chrome';
+import { ChromeProvider, CollapseToolbarButton, PagesMenu, PresentButton, PrintButton, ViewerToolbar } from '@/web/viewer-chrome';
 import { Breadcrumbs, Field } from '@/web/page';
 import { currentActor, fmtDate, orNotFound, requireUser } from '@/web/session';
 import { ActionForm, CopyButton, FormSelect, VersionSelect } from '@/web/ui';
@@ -79,6 +79,7 @@ export default async function ArtifactPage({ params, searchParams }: PageProps<'
                 <Link href={`${self}/diff?from=${prev.number}&to=${version.number}`}><GitCompareIcon />Diff</Link>
               </Button>
             )}
+            {v.pages.length > 1 && <PagesMenu key={v.version.id} pages={v.pages} frameSrc={v.frameSrc} />}
             <CommentsToggle openCount={openThreads} />
             {tagEditor && <TagEditor type="artifact" id={artifact.id} current={tags} {...tagEditor} action={setTagsForm} triggerSize="sm" />}
             <CopyButton text={link} label="Copy link" />

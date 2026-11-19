@@ -40,6 +40,8 @@ Priority: **P1** = needed to run it for real / users will hit it soon · **P2** 
 - [ ] P3 Linked local files (watch a local file, capture as version) — local installs only
 
 ### Viewer / collaboration
+- [x] P2 Pages menu for multi-file artifacts (navigate between `.md`/`.html` pages, back to Start) — done 2026-11-19
+- [ ] P3 Pages menu: `?page=` deep links, labels from each page's first heading
 - [ ] P2 Comment drafts survive reload
 - [ ] P2 Live comment updates (polling) while the page is open
 - [ ] P2 Point/region comments on images (upstream: x/y anchor); we only anchor text quotes

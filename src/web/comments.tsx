@@ -56,6 +56,10 @@ export function CommentsToggle({ openCount }: { openCount: number }) {
 export function ViewerBody({ frameSrc, title, openLink, ...panel }: { frameSrc: string; title: string; openLink: OpenLink } & PanelProps) {
   const { open } = useContext(CommentsCtx);
   const router = useRouter();
+  // Every server refresh (e.g. after posting a comment) mints a new content token, so frameSrc changes. Keep the
+  // first src per version: a new src would reload the frame and drop the reader's page and scroll position.
+  const [frame, setFrame] = useState({ version: panel.version, src: frameSrc });
+  if (frame.version !== panel.version) setFrame({ version: panel.version, src: frameSrc });
 
   // Links the frame can't open itself (sibling artifacts): only from our own frame, validated, resolved by the server.
   // Artifact JS can post these without any click, so: one lookup at a time with a cooldown, and nothing it sent is shown.
@@ -86,7 +90,7 @@ export function ViewerBody({ frameSrc, title, openLink, ...panel }: { frameSrc: 
           id={FRAME_ID}
           className="size-full border-0 bg-white"
           title={title}
-          src={frameSrc}
+          src={frame.src}
           sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox allow-modals"
           referrerPolicy="no-referrer"
         />
