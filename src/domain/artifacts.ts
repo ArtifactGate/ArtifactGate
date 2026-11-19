@@ -157,7 +157,7 @@ export async function listArtifacts(ctx: Ctx, actor: Actor, input: { entityId?: 
       eb.exists(eb.selectFrom('share_members as s').select('s.user_id').where('s.user_id', '=', actor.userId)
         .where((e2) => e2.or([
           e2.and([e2('s.target_type', '=', 'project'), e2('s.target_id', '=', e2.ref('a.project_id'))]),
-          e2.and([e2('a.project_id', 'is', null), e2('s.target_type', '=', 'artifact'), e2('s.target_id', '=', e2.ref('a.id'))]),
+          e2.and([e2('s.target_type', '=', 'artifact'), e2('s.target_id', '=', e2.ref('a.id'))]),
         ]))),
     ]));
   }

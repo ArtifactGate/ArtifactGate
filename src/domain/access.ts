@@ -14,11 +14,11 @@ export async function isEntityMember(ctx: Ctx, userId: string, entityId: string)
   return row?.role ?? null;
 }
 
-/** Where a target lives and which share list governs it. null = target doesn't exist. */
-async function locate(ctx: Ctx, t: Target, includeDeleted = false): Promise<{ entityId: string; projectId: string | null; share: Target } | null> {
+/** Where a target lives and which share lists govern it. null = target doesn't exist. */
+async function locate(ctx: Ctx, t: Target, includeDeleted = false): Promise<{ entityId: string; projectId: string | null; shares: Target[] } | null> {
   if (t.type === 'project') {
     const p = await ctx.db.selectFrom('projects').select('entity_id').where('id', '=', t.id).executeTakeFirst();
-    return p ? { entityId: p.entity_id, projectId: t.id, share: t } : null;
+    return p ? { entityId: p.entity_id, projectId: t.id, shares: [t] } : null;
   }
   const a = await ctx.db.selectFrom('artifacts').select(['entity_id', 'project_id'])
     .where('id', '=', t.id).$if(!includeDeleted, (q) => q.where('deleted_at', 'is', null)).executeTakeFirst();
@@ -26,13 +26,14 @@ async function locate(ctx: Ctx, t: Target, includeDeleted = false): Promise<{ en
   return {
     entityId: a.entity_id,
     projectId: a.project_id,
-    share: a.project_id ? { type: 'project', id: a.project_id } : t, // artifacts in a project use the project's sharing
+    // An artifact in a project: the project's share list plus its own (the higher role wins).
+    shares: a.project_id ? [{ type: 'project', id: a.project_id }, t] : [t],
   };
 }
 
 /**
  * The single place access is decided. Order: user active → token narrowing → instance admin →
- * entity admin → share list. Read-scoped tokens cap at viewer.
+ * entity admin → share lists (highest role). Read-scoped tokens cap at viewer.
  */
 /** `includeDeleted` is only for restoring soft-deleted artifacts; every other caller treats deleted artifacts as absent. */
 export async function effectiveRole(ctx: Ctx, actor: Actor, target: Target, opts: { includeDeleted?: boolean } = {}): Promise<Role | null> {
@@ -47,10 +48,10 @@ export async function effectiveRole(ctx: Ctx, actor: Actor, target: Target, opts
   if (Number(user.is_instance_admin) === 1 || (await isEntityMember(ctx, actor.userId, loc.entityId)) === 'admin') {
     role = 'owner';
   } else {
-    const share = await ctx.db.selectFrom('share_members').select('role')
-      .where('target_type', '=', loc.share.type).where('target_id', '=', loc.share.id).where('user_id', '=', actor.userId)
-      .executeTakeFirst();
-    role = share?.role ?? null;
+    const rows = await ctx.db.selectFrom('share_members').select('role').where('user_id', '=', actor.userId)
+      .where((eb) => eb.or(loc.shares.map((sh) => eb.and([eb('target_type', '=', sh.type), eb('target_id', '=', sh.id)]))))
+      .execute();
+    for (const r of rows) if (!role || RANK[r.role] > RANK[role]) role = r.role;
   }
   if (role && actor.tokenScope === 'read') return 'viewer';
   return role;

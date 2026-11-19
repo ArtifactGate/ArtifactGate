@@ -85,6 +85,34 @@ describe('effectiveRole', () => {
   });
 });
 
+describe('artifact shares in projects', () => {
+  // x: viewer on p1. a2 in p1. x editor on a1 only; ext (no membership) viewer on a1 only.
+  beforeEach(async () => {
+    const s = seed(ctx.db);
+    await s.user('ext');
+    await s.artifact('a2', 'e1', 'p1', 'm');
+    await s.share('artifact', 'a1', 'x', 'editor');
+    await s.share('artifact', 'a1', 'ext', 'viewer');
+  });
+
+  it('role is the higher of project and artifact role', async () => {
+    expect(await effectiveRole(ctx, { userId: 'x' }, A('a1'))).toBe('editor');
+    expect(await effectiveRole(ctx, { userId: 'x' }, A('a2'))).toBe('viewer');
+  });
+
+  it('artifact-only share reaches that artifact, not siblings or the project', async () => {
+    expect(await effectiveRole(ctx, { userId: 'ext' }, A('a1'))).toBe('viewer');
+    expect(await effectiveRole(ctx, { userId: 'ext' }, A('a2'))).toBeNull();
+    expect(await effectiveRole(ctx, { userId: 'ext' }, P('p1'))).toBeNull();
+  });
+
+  it('token narrowing still applies to artifact shares', async () => {
+    expect(await effectiveRole(ctx, { userId: 'ext', tokenProjectId: 'p1' }, A('a1'))).toBe('viewer');
+    expect(await effectiveRole(ctx, { userId: 'ext', tokenProjectId: 'p2' }, A('a1'))).toBeNull();
+    expect(await effectiveRole(ctx, { userId: 'x', tokenScope: 'read' }, A('a1'))).toBe('viewer');
+  });
+});
+
 describe('createEntity', () => {
   it("createEntity by non-admin throws Forbidden; writes audit 'entity.created'", async () => {
     await expect(createEntity(ctx, { userId: 'm' }, { slug: 'e3', name: 'E3' })).rejects.toBeInstanceOf(Forbidden);

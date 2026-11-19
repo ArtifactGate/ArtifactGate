@@ -142,6 +142,15 @@ describe('list and audit', () => {
     expect(await listArtifacts(ctx, { userId: 'stranger' }, {})).toEqual([]);
   });
 
+  it('artifact share inside a project lists only that artifact', async () => {
+    const s = seed(ctx.db);
+    await s.user('ext');
+    const a = await publishArtifact(ctx, { userId: 'm' }, { entityId: 'e1', projectId: 'p1', title: 'Shared one', kind: 'html', files: html('a') });
+    await publishArtifact(ctx, { userId: 'm' }, { entityId: 'e1', projectId: 'p1', title: 'Other', kind: 'html', files: html('b') });
+    await s.share('artifact', a.artifact.id, 'ext', 'viewer');
+    expect((await listArtifacts(ctx, { userId: 'ext' }, { entityId: 'e1' })).map((x) => x.id)).toEqual([a.artifact.id]);
+  });
+
   it('audit rows artifact.published / artifact.versioned written', async () => {
     const { artifact } = await publishArtifact(ctx, { userId: 'm' }, { entityId: 'e1', projectId: 'p1', title: 'P', kind: 'html', files: html('0') });
     await updateArtifact(ctx, { userId: 'm' }, { artifactId: artifact.id, files: html('1') });
