@@ -16,7 +16,7 @@ pnpm admin create-token  --email you@example.com --name laptop   # prints ag_…
 pnpm dev
 ```
 
-Connect an agent (Claude Code shown; others in [Connecting agents](docs/agents.md)):
+Connect an agent (Claude Code shown; others in [Connecting agents](docs/user/agents.md)):
 
 ```sh
 claude mcp add --transport http artifactgate http://localhost:3000/mcp \
@@ -29,6 +29,8 @@ Then ask the agent to "publish this plan to artifactgate in entity acme, project
 
 ## Documentation
 
-- [Getting started](docs/getting-started.md) · [Configuration](docs/configuration.md) · [Sign-in](docs/sign-in.md) · [Google groups](docs/google-groups.md) · [Deployment](docs/deployment.md) · [Admin CLI](docs/admin-cli.md)
-- [Using ArtifactGate](docs/using-artifactgate.md) · [Connecting agents](docs/agents.md) · [`ag` CLI](docs/cli.md) · [Agent skill](skills/artifactgate/SKILL.md)
+- **[User guide](docs/user/index.md):** [Using ArtifactGate](docs/user/using.md) · [Connecting agents](docs/user/agents.md) · [`ag` CLI](docs/user/cli.md) · [Agent skill](skills/artifactgate/SKILL.md)
+- **[Admin guide](docs/admin/index.md):** [Install](docs/admin/install.md) · [Configuration](docs/admin/configuration.md) · [Sign-in](docs/admin/sign-in.md) · [Google groups](docs/admin/google-groups.md) · [Deployment](docs/admin/deployment.md) · [Admin CLI](docs/admin/admin-cli.md)
+
+Both guides are also published inside the app on first start (see [Deployment](docs/admin/deployment.md)).
 - [Development](docs/development.md) · [Design spec](docs/specs/2026-11-16-artifactgate-design.md)

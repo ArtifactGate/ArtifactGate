@@ -1,6 +1,6 @@
 # Connecting agents
 
-Agents talk to ArtifactGate with a personal **API token** (`ag_…`). Create one under **Account settings → API tokens** (the page also shows ready-made setup snippets with your URL), or on the server with `pnpm admin create-token --email you@example.com --name laptop`.
+Agents talk to ArtifactGate with a personal **API token** (`ag_…`). Create one under **Account settings → API tokens** (the page also shows ready-made setup snippets with your URL).
 
 A token acts as you. Pick **read** scope for an agent that should only look, and narrow it to one entity if you like. Treat it like a password.
 
@@ -54,8 +54,10 @@ Any other MCP client: HTTP transport, URL above, header `Authorization: Bearer a
 
 For agents (or scripts, CI) that can't use MCP. One file, no dependencies, Node 18+.
 
+[Download `ag.mjs`](../../cli/ag.mjs) (sign-in needed), then:
+
 ```sh
-cp cli/ag.mjs ~/.local/bin/ag && chmod +x ~/.local/bin/ag   # any folder on your PATH
+mv ~/Downloads/ag.mjs ~/.local/bin/ag && chmod +x ~/.local/bin/ag   # any folder on your PATH
 export AG_URL=https://ag.example.com AG_TOKEN=ag_…
 ag entities
 ```
@@ -70,12 +72,12 @@ Full reference: [`ag` CLI](cli.md).
 
 ## The agent skill
 
-[`skills/artifactgate/SKILL.md`](../skills/artifactgate/SKILL.md) teaches an agent when to publish, to update instead of re-publishing, and how to run the review loop — over MCP, or with `ag` when MCP isn't there. Install it where your agent looks for skills:
+[`SKILL.md`](../../skills/artifactgate/SKILL.md) (download, sign-in needed) teaches an agent when to publish, to update instead of re-publishing, and how to run the review loop — over MCP, or with `ag` when MCP isn't there. Install it where your agent looks for skills:
 
-| Agent | Copy `skills/artifactgate/` to |
+| Agent | Save it as |
 |---|---|
-| Claude Code | `~/.claude/skills/artifactgate/` (all projects) or `.claude/skills/artifactgate/` (one repo) |
-| Codex | `~/.codex/skills/artifactgate/` |
+| Claude Code | `~/.claude/skills/artifactgate/SKILL.md` (all projects) or `.claude/skills/artifactgate/SKILL.md` (one repo) |
+| Codex | `~/.codex/skills/artifactgate/SKILL.md` |
 | Others | Any skills folder the agent reads, or paste `SKILL.md` into its instructions file (`AGENTS.md`, `.cursor/rules/…`) |
 
 ## Review loop

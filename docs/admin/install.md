@@ -1,4 +1,4 @@
-# Getting started
+# Install
 
 Runs locally on SQLite and the local disk. Needs Node 20.9+ and pnpm.
 
@@ -18,7 +18,7 @@ The database folder and `STORAGE_PATH` are created on first use.
 
 You need a sign-in method before you can open the web UI:
 
-- **Quickest for local use:** run the stub sign-in provider (see [Development](development.md#local-sign-in-with-the-stub-provider)). It signs you in as `dev@example.com`.
+- **Quickest for local use:** the stub sign-in provider from the repo, which approves every login as `dev@example.com` (dev only): run `pnpm tsx tests/helpers/stub-idp.ts --serve` and set `OIDC_ISSUER=http://localhost:4000`, `OIDC_CLIENT_ID=dev`, `OIDC_CLIENT_SECRET=dev`, `BOOTSTRAP_ADMIN_EMAIL=dev@example.com`.
 - **Real provider:** set up Google, Authentik or any other OIDC provider ([Sign-in](sign-in.md)).
 - **Passwords:** set `PASSWORD_PEPPER` to turn on email + password. Accounts are still created from invites only.
 
@@ -35,7 +35,7 @@ claude mcp add --transport http artifactgate http://localhost:3000/mcp \
 
 Then ask: *"publish this plan to artifactgate in entity acme, project roadmap"*.
 
-Other agents, agents without MCP (the `ag` CLI) and the agent skill: [Connecting agents](agents.md).
+Other agents, agents without MCP (the `ag` CLI) and the agent skill: see **Connecting agents** in the User guide.
 
 ## Viewing artifacts locally
 

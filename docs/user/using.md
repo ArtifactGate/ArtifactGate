@@ -21,7 +21,7 @@ Roles on a project or artifact: **viewer** (read), **commenter** (+ comment), **
 
 ## Sharing
 
-On a project or artifact, **Share** → add people by email. Someone without an account gets an invite (link shown to copy; also emailed if mail is set up). You can also give a Google group access ([Google groups](google-groups.md)).
+On a project or artifact, **Share** → add people by email. Someone without an account gets an invite (link shown to copy; also emailed if mail is set up). If your instance admin has connected Google Workspace, you can also give a Google group access from the same page.
 
 ## Markdown artifacts
 
@@ -62,6 +62,17 @@ Press `⌘K` (or `Ctrl+K`), or click **Search…** in the top bar, to search eve
 ## Library
 
 **Library** lists what you created and what's been shared with you from other entities.
+
+## If you're an entity admin
+
+Entity admins act as owner on everything in their entity. **Entity settings** (`/e/<entity>/settings`) has:
+
+- **Members:** add people by email (invite if they have no account), change roles (member / admin), remove them. Members who came from a Google group or a linked domain are managed there, not by hand.
+- **General:** allow or block sharing with people outside the entity.
+- **Google groups** (when your instance admin has connected Google Workspace): make everyone in a group a member.
+- **Linked domains:** shown here; only instance admins add them.
+- **Tags:** rename, merge and delete tags.
+- **Activity:** your entity's audit log (below).
 
 ## Audit log
 

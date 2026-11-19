@@ -17,10 +17,10 @@ Next.js (App Router) + TypeScript, Tailwind v4 + shadcn/ui (Radix base, zinc neu
 - `pnpm admin <cmd>` — bootstrap CLI in `scripts/admin.mts` (create-admin, create-entity, create-token, migrate); runs as SYSTEM actor, never import it from HTTP code
 
 ## Docs, CLI, skill
-- User docs are Markdown in `docs/` (index `docs/README.md`); README keeps only the quick start + links. Internal: `docs/design.md`, `docs/specs/`. No docs site (repo is private; Pages would need a paid plan).
+- Docs are Markdown: `docs/user/` (User guide) and `docs/admin/` (Admin guide), each with `index.md`; both are also published into the app (see Built-in docs). Links stay inside their guide folder (`tests/docs.test.ts`), except the User guide download links `../../cli/ag.mjs` / `../../skills/artifactgate/SKILL.md`. Repo-only: `docs/development.md`, `docs/design.md`, `docs/specs/`. README keeps only the quick start + links. No docs site (repo is private).
 - `cli/ag.mjs`: dependency-free Node ≥18 file, an MCP JSON-RPC client of `/mcp` (same tokens, no second API). Keep it plain JS, no imports from `src/`.
-- Adding/changing an MCP tool in `src/mcp/server.ts` → update the `ag` command, `tests/cli.test.ts`, `docs/cli.md`, `docs/agents.md` tool table, and `skills/artifactgate/SKILL.md`.
-- New env var in `src/config.ts` → row in `docs/configuration.md`.
+- Adding/changing an MCP tool in `src/mcp/server.ts` → update the `ag` command, `tests/cli.test.ts`, `docs/user/cli.md`, `docs/user/agents.md` tool table, and `skills/artifactgate/SKILL.md`.
+- New env var in `src/config.ts` → row in `docs/admin/configuration.md`.
 
 ## Rules
 - Every query must work on both dialects. Portable column types only: ids `text`, timestamps ISO-8601 `text`, booleans `integer` 0/1, JSON `text`. Run both suites before committing DB changes.

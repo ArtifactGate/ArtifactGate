@@ -11,4 +11,4 @@
 | `gc` | Purge artifacts deleted more than 30 days ago, unreferenced files, and expired audit events (normally daily). |
 | `group-sync` | Resolve every Google group grant now. Exit 1 if any failed. Needs [Google groups](google-groups.md) configured. |
 
-Example first-time setup: [Getting started](getting-started.md).
+Example first-time setup: [Install](install.md).
