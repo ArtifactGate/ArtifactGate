@@ -12,6 +12,12 @@ const NOT_FOUND = () => new Response('Not found', { status: 404, headers: { 'con
  * Serves one file of one version on the isolated content host. Every failure (bad token, lost access,
  * deleted artifact, bad or missing path) is the same 404. Never sets or reads cookies.
  */
+/** File path from the catch-all route params. They drop a trailing slash; keep it so a folder URL ("about/") serves its index.html. */
+export function contentPathFromRoute(segments: string[] | undefined, url: string): string {
+  const path = (segments ?? []).join('/');
+  return path && new URL(url).pathname.endsWith('/') ? `${path}/` : path;
+}
+
 export async function serveContentFile(ctx: Ctx, input: { versionId: string; token: string; path: string }): Promise<Response> {
   const auth = verifyContentToken(ctx.config.appSecret, input.token, { versionId: input.versionId });
   if (!auth) return NOT_FOUND();

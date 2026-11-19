@@ -7,8 +7,13 @@ import { Button } from '@/components/ui/button';
 import { parseScrollMessage } from './selection';
 
 export const FRAME_ID = 'artifact-frame';
-export const frameWindow = (): Window | null =>
-  (document.getElementById(FRAME_ID) as HTMLIFrameElement | null)?.contentWindow ?? null;
+/**
+ * The visible artifact frame. cacheComponents keeps visited viewer pages in a hidden <Activity> (display: none) with
+ * their DOM, so several frames can share FRAME_ID after moving between artifacts: pick the one on screen.
+ */
+export const frameElement = (): HTMLIFrameElement | null =>
+  [...document.querySelectorAll<HTMLIFrameElement>(`iframe#${FRAME_ID}`)].find((f) => f.getClientRects().length > 0) ?? null;
+export const frameWindow = (): Window | null => frameElement()?.contentWindow ?? null;
 
 type Chrome = { collapsed: boolean; setCollapsed: (v: boolean) => void };
 const ChromeCtx = createContext<Chrome>({ collapsed: false, setCollapsed: () => {} });
@@ -82,7 +87,7 @@ export function PrintButton() {
 /** Fullscreen the artifact frame alone (Esc exits). */
 export function PresentButton() {
   return (
-    <Button variant="outline" size="sm" onClick={() => void document.getElementById(FRAME_ID)?.requestFullscreen?.().catch(() => toast.error('Your browser didn’t allow fullscreen.'))}>
+    <Button variant="outline" size="sm" onClick={() => void frameElement()?.requestFullscreen?.().catch(() => toast.error('Your browser didn’t allow fullscreen.'))}>
       <MaximizeIcon />Present
     </Button>
   );

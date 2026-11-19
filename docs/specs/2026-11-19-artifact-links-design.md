@@ -14,3 +14,8 @@ An artifact should be able to link to a sibling artifact in the same project (`[
 - Message contents are untrusted: string, ≤ 512 chars, accepted only from our own frame (`event.source`).
 - Not handled: `#anchor` in the target (lands at top), modified clicks (new tab → 404 as today), links with a `target`.
 - Agents: link siblings by slug (`<slug>.md` or `<slug>`); slug is in the URL returned on publish. Skill + User guide say so.
+
+## Review fixes (2026-11-19)
+- Folder links (`about/`) count as own files (their `index.html`); the content route now keeps the trailing slash, so folder URLs serve their index (they 404ed before).
+- Artifact JS can post `ag:open` without a click: the viewer allows one lookup at a time plus a 1 s cooldown, and the error text is fixed (never echoes the href). Accepted: an artifact can still send its viewer to a visible sibling in the same project.
+- `frameWindow()` picks the visible frame: cached hidden viewer pages keep their iframes with the same id.

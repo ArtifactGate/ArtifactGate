@@ -76,3 +76,38 @@ describe('bridge print/scroll', () => {
     expect(js).toContain("parent.postMessage({type:'ag:scroll',y:Math.round(window.scrollY)},O)");
   });
 });
+
+describe('bridge click hand-off (behaviour)', () => {
+  // Runs the real script against a minimal fake DOM and fires its click listener.
+  function click(files: string[], page: string, href: string, opts: { meta?: boolean; target?: string } = {}) {
+    const listeners: Record<string, (e: unknown) => void> = {};
+    const posted: unknown[] = [];
+    const location = new URL(page);
+    const document = {
+      addEventListener: (t: string, f: (e: unknown) => void) => { listeners[t] = f; },
+      createElement: () => ({}), head: { appendChild: () => {} }, documentElement: {},
+    };
+    const window = { addEventListener: () => {} };
+    const parent = { postMessage: (m: unknown) => posted.push(m) };
+    new Function('window', 'document', 'parent', 'location', annotatorScript({ appOrigin: 'http://app', file: 'index.html', files }))(window, document, parent, location);
+    let prevented = false;
+    const a = { href: new URL(href, location).href, target: opts.target ?? '' };
+    listeners.click({ button: 0, metaKey: !!opts.meta, ctrlKey: false, shiftKey: false, altKey: false, defaultPrevented: false,
+      target: { closest: () => a }, preventDefault: () => { prevented = true; } });
+    return { prevented, posted };
+  }
+  const page = 'http://v-1.content.localhost/t/TOK/index.html';
+  const files = ['index.html', 'about/index.html', 'a b.html', 'docs/guide.html'];
+
+  it('hands a link to a non-file (sibling artifact) to the viewer', () => {
+    expect(click(files, page, 'q4-plan.md')).toEqual({ prevented: true, posted: [{ type: 'ag:open', href: 'q4-plan.md' }] });
+    expect(click(files, 'http://v-1.content.localhost/t/TOK/docs/guide.html', '../q4-plan')).toEqual({ prevented: true, posted: [{ type: 'ag:open', href: 'q4-plan' }] });
+  });
+
+  it('leaves the artifact\'s own files, folders, anchors, other sites and modified clicks alone', () => {
+    for (const href of ['index.html', 'docs/guide.html?x=1#y', '#top', 'about/', 'about', 'a%20b.html', 'https://example.com/x', 'http://v-1.content.localhost/t/TOK/'])
+      expect(click(files, page, href), href).toEqual({ prevented: false, posted: [] });
+    expect(click(files, page, 'q4-plan.md', { meta: true }).prevented).toBe(false);
+    expect(click(files, page, 'q4-plan.md', { target: '_blank' }).prevented).toBe(false);
+  });
+});

@@ -96,7 +96,8 @@ export async function openArtifactLink(artifactId: unknown, href: unknown): Prom
   try {
     return { url: await resolveArtifactLink(ctx, currentActor(user), { artifactId: String(artifactId ?? ''), href: link }) };
   } catch (e) {
-    if (e instanceof DomainError) return { error: `No artifact “${link}” in this project.` };
+    // Fixed text: the href comes from artifact content and must not put its words into the app's UI.
+    if (e instanceof DomainError) return { error: 'That link doesn’t lead to an artifact in this project.' };
     ctx.log.error({ err: JSON.stringify(e instanceof Error ? e.message : String(e)) }, 'open link failed');
     return { error: 'Something went wrong' };
   }

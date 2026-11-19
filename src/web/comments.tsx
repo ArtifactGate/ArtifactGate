@@ -58,17 +58,26 @@ export function ViewerBody({ frameSrc, title, openLink, ...panel }: { frameSrc: 
   const router = useRouter();
 
   // Links the frame can't open itself (sibling artifacts): only from our own frame, validated, resolved by the server.
+  // Artifact JS can post these without any click, so: one lookup at a time with a cooldown, and nothing it sent is shown.
   useEffect(() => {
+    let live = true;
+    let busyUntil = 0;
     const onMessage = async (e: MessageEvent) => {
       if (e.source !== frameWindow()) return;
       const href = parseOpenMessage(e.data);
-      if (!href) return;
-      const r = await openLink(panel.artifactId, href);
-      if (r.url) router.push(r.url);
-      else toast.error(r.error ?? 'Something went wrong');
+      if (!href || Date.now() < busyUntil) return;
+      busyUntil = Number.POSITIVE_INFINITY;
+      try {
+        const r = await openLink(panel.artifactId, href);
+        if (!live) return; // left or hidden meanwhile: don't pull the user anywhere
+        if (r.url) router.push(r.url);
+        else toast.error(r.error ?? 'Something went wrong');
+      } finally {
+        busyUntil = Date.now() + 1000;
+      }
     };
     window.addEventListener('message', onMessage);
-    return () => window.removeEventListener('message', onMessage);
+    return () => { live = false; window.removeEventListener('message', onMessage); };
   }, [openLink, panel.artifactId, router]);
   return (
     <div className="relative flex min-h-0 flex-1">

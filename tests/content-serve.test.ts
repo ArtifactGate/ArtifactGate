@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Ctx } from '@/domain/ctx';
 import { publishArtifact } from '@/domain/artifacts';
 import { mintContentToken } from '@/content/token';
-import { serveContentFile } from '@/content/serve';
+import { contentPathFromRoute, serveContentFile } from '@/content/serve';
 import { mermaidAsset } from '@/content/vendor';
 import { seed, testCtx } from './helpers/seed';
 
@@ -63,6 +63,21 @@ describe('serveContentFile', () => {
     const { hash } = await mermaidAsset();
     expect(body).toContain(`<script src="http://localhost:3000/vendor/mermaid.js?v=${hash}"></script>`);
     expect(body).toContain('<pre class="mermaid">');
+  });
+
+  it('a folder URL keeps its trailing slash, so about/ serves about/index.html', async () => {
+    const site = await publishArtifact(ctx, { userId: 'm' }, { entityId: 'e1', projectId: 'p1', title: 'Site', kind: 'html', files: [
+      { path: 'index.html', content: '<a href="about/">about</a>', encoding: 'utf8' },
+      { path: 'about/index.html', content: '<h1>About</h1>', encoding: 'utf8' },
+    ] });
+    const vid = site.version.id;
+    expect(contentPathFromRoute(['about'], `http://x/content/${vid}/t/about/`)).toBe('about/');
+    expect(contentPathFromRoute(['about'], `http://x/content/${vid}/t/about`)).toBe('about');
+    expect(contentPathFromRoute(undefined, `http://x/content/${vid}/t/`)).toBe('');
+    const res = await serve(contentPathFromRoute(['about'], 'http://x/c/v/t/about/'), vid);
+    expect(res.status).toBe(200);
+    expect(await res.text()).toContain('<h1>About</h1>');
+    expect((await serve('about', vid)).status).toBe(404);
   });
 
   it('tells the bridge which files the version has', async () => {

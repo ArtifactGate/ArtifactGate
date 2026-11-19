@@ -60,7 +60,7 @@ document.addEventListener('click',function(e){
   try{u=new URL(a.href)}catch(x){return}
   if(!m||u.origin!==location.origin||u.pathname.indexOf(m[0])!==0)return;
   var rel;try{rel=decodeURIComponent(u.pathname.slice(m[0].length))}catch(x){return}
-  if(!rel||FILES.indexOf(rel)>=0)return;
+  if(!rel||FILES.indexOf(rel)>=0||FILES.indexOf(rel.replace(/\\/?$/,'/')+'index.html')>=0)return; // own file, or own folder (served as its index.html)
   e.preventDefault();
   try{parent.postMessage({type:'ag:open',href:rel.slice(0,512)},O)}catch(x){}
 });
