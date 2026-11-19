@@ -75,3 +75,19 @@ describe('proxy', () => {
     expect(res.status).toBe(404);
   });
 });
+
+describe('proxy: health probes', () => {
+  const env = { ...process.env };
+  afterEach(() => { process.env = { ...env }; });
+  const req = (url: string, host: string) => new NextRequest(url, { headers: { host } });
+
+  it.each(['/healthz', '/readyz'])('%s passes on any host in production (probes call by IP), but not on the content host', (p) => {
+    (process.env as Record<string, string>).NODE_ENV = 'production';
+    process.env.APP_URL = cfg.appUrl;
+    process.env.CONTENT_DOMAIN = cfg.contentDomain;
+    expect(proxy(req(`http://10.0.0.7:3000${p}`, '10.0.0.7:3000')).status).toBe(200);
+    expect(proxy(req(`http://localhost:3000${p}`, 'localhost:3000')).status).toBe(200);
+    expect(proxy(req(`http://v-${V}.content.localhost:3000${p}`, `v-${V}.content.localhost:3000`)).status).toBe(404);
+    expect(proxy(req('http://10.0.0.7:3000/login', '10.0.0.7:3000')).status).toBe(404);
+  });
+});

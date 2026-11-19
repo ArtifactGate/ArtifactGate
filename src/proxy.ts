@@ -20,6 +20,7 @@ export function proxy(req: NextRequest) {
     return NextResponse.rewrite(url);
   }
   if (path === '/content' || path.startsWith('/content/')) return notFound();
+  if (path === '/healthz' || path === '/readyz') return NextResponse.next(); // probes call by IP: any Host but the content host
   if (host.kind === 'unknown' && process.env.NODE_ENV === 'production') return notFound(); // before any redirect to that Host
   // next.config sets skipTrailingSlashRedirect (content URLs need their trailing slash for relative links);
   // keep the usual canonical redirect for app pages here.
