@@ -131,7 +131,12 @@ export async function syncGrant(ctx: Ctx, grantId: string): Promise<{ ok: true }
   if (!g) return { ok: false, error: 'grant not found' };
   const dir = getDirectory(ctx);
   if (!dir) return { ok: false, error: 'Google group sync is not configured' };
-  const startedAt = new Date().toISOString();
+  // Strictly after every row already stored for this grant: "older than this sync" must cover the previous sync's
+  // rows even when both start in the same millisecond. Sign-ins write checked_at = now, so their rows stay newer.
+  // ponytail: when this bumps past the clock (back-to-back syncs within 1 ms), a sign-in inside that 1 ms counts as older.
+  const latest = (await ctx.db.selectFrom('group_grant_members').select((eb) => eb.fn.max('checked_at').as('m'))
+    .where('grant_id', '=', grantId).executeTakeFirst())?.m;
+  const startedAt = new Date(Math.max(Date.now(), latest ? Date.parse(String(latest)) + 1 : 0)).toISOString();
   try {
     const members = await expandGroup(dir, g.group_email); // outside any transaction: network
     await ctx.db.transaction().execute(async (trx) => {

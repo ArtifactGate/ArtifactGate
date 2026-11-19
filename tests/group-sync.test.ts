@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { testCtx, seed } from './helpers/seed';
 import { fakeDirectory } from './helpers/fake-directory';
 import { runGroupSync, syncGrant } from '@/jobs/group-sync';
@@ -84,6 +84,25 @@ describe('syncGrant', () => {
     fail = false;
     await syncGrant(t.ctx, 'gr1');
     expect(Number((await t.ctx.db.selectFrom('group_grants').select('failures').executeTakeFirstOrThrow()).failures)).toBe(0);
+  });
+
+  it('a second sync in the same millisecond still removes people who left the group', async () => {
+    const t = await setup({ 'a@corp.com': [U('ann@corp.com')], 'b@corp.com': [U('ann@corp.com')] });
+    await t.user('ann');
+    await t.grant('gv', 'project', 'a@corp.com', 'viewer');
+    await t.grant('ge', 'project', 'b@corp.com', 'editor');
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(new Date('2026-11-19T10:00:00.000Z')); // every sync below starts in this same millisecond
+      await syncGrant(t.ctx, 'gv');
+      await syncGrant(t.ctx, 'ge');
+      expect(await t.share('ann')).toEqual({ role: 'editor', source: 'group:ge' });
+      t.dir.groups['b@corp.com'] = [];
+      await syncGrant(t.ctx, 'ge');
+      expect(await t.share('ann')).toEqual({ role: 'viewer', source: 'group:gv' });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('two grants on one target → highest role; removing one keeps the other', async () => {
