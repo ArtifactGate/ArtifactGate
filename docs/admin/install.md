@@ -1,6 +1,6 @@
 # Install
 
-Runs locally on SQLite and the local disk. Needs Node 20.9+ and pnpm.
+Runs locally on SQLite and the local disk. Needs Node 26 LTS (26.13.1, see `.nvmrc`) and pnpm 9. Or run the Docker image (see [Deployment](deployment.md)).
 
 ```sh
 pnpm install
