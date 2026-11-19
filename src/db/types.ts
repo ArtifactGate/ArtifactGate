@@ -53,6 +53,8 @@ export interface GroupGrantsTable {
 export interface GroupGrantMembersTable { grant_id: string; subject: string; email: string; member: Generated<Bool>; checked_at: string }
 export interface EntityDomainsTable { entity_id: string; domain: string; created_by: string; created_at: string }
 
+export interface InstanceSettingsTable { key: string; value: string }
+
 export interface DB {
   users: UsersTable;
   entities: EntitiesTable;
@@ -80,4 +82,5 @@ export interface DB {
   group_grant_members: GroupGrantMembersTable;
   entity_domains: EntityDomainsTable;
   auth_tokens: AuthTokensTable;
+  instance_settings: InstanceSettingsTable;
 }

@@ -10,12 +10,14 @@ import { addEntityMember, createEntity } from '@/domain/entities';
 import { DomainError } from '@/domain/errors';
 import { runGc } from '@/jobs/gc';
 import { runGroupSync } from '@/jobs/group-sync';
+import { seedBuiltinDocs } from '@/jobs/builtin-docs';
 import { ensureUser, normalizeEmail } from '@/domain/users';
 
 const USAGE = `usage: pnpm admin <command>
   migrate
   gc            (purge artifacts deleted >30 days ago and unreferenced files)
   group-sync    (resolve every Google group grant now)
+  seed-docs     (publish the built-in User/Admin guides, or a new version if docs/ changed)
   create-admin  --email <e> [--name <n>]
   create-entity --slug <s> --name <n> --admin-email <e>
   create-token  --email <e> --name <n> [--scope read|write] [--entity <slug>]`;
@@ -49,6 +51,11 @@ export async function run(argv: string[], ctx: Ctx, io: IO = { log: console.log 
         const r = await runGroupSync(ctx);
         io.log(`group sync: ${r.grants} grant(s), ${r.failed} failed`);
         return r.failed ? 1 : 0;
+      }
+      case 'seed-docs': {
+        const r = await seedBuiltinDocs(ctx);
+        io.log(r.seeded ? 'built-in docs created' : r.updated.length ? `built-in docs updated: ${r.updated.join(', ')}` : 'built-in docs unchanged (or not found)');
+        return 0;
       }
       case 'create-admin': {
         const u = await ensureUser(ctx, SYSTEM, { email: need('email'), name: str('name'), instanceAdmin: true });

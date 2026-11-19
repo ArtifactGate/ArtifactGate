@@ -23,6 +23,14 @@ describe('admin cli', () => {
     expect(users[0]).toMatchObject({ email: 'boss@acme.com', is_instance_admin: 1 });
   });
 
+  it('seed-docs publishes the repo guides once, then reports unchanged', async () => {
+    expect(await run(['seed-docs'], ctx, io)).toBe(0);
+    expect(await run(['seed-docs'], ctx, io)).toBe(0);
+    expect(out).toEqual(['built-in docs created', 'built-in docs unchanged (or not found)']);
+    const titles = await ctx.db.selectFrom('artifacts').select('title').orderBy('title').execute();
+    expect(titles.map((t) => t.title)).toEqual(['Admin guide', 'User guide']);
+  });
+
   it('create-entity makes admin-email an entity admin', async () => {
     await run(['create-admin', '--email', 'boss@acme.com'], ctx, io);
     expect(await run(['create-entity', '--slug', 'acme', '--name', 'Acme', '--admin-email', 'lead@acme.com'], ctx, io)).toBe(0);

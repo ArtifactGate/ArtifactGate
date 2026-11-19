@@ -17,8 +17,15 @@ export async function register() {
   setTimeout(gc, 5 * 60_000).unref(); // also shortly after boot, so frequently redeployed servers still collect
   setInterval(gc, DAY).unref();
 
-  // Google group sync. ponytail: same single-replica in-process timer as gc; leader lock if scaled out.
   const ctx = await getCtx().catch(() => null);
+
+  // Built-in User/Admin guides: first start creates them, later starts publish a new version when docs/ changed.
+  if (ctx) {
+    const { seedBuiltinDocs } = await import('./jobs/builtin-docs');
+    seedBuiltinDocs(ctx).then((r) => ctx.log.info(r, 'built-in docs checked'), (err) => ctx.log.error({ err: String(err) }, 'built-in docs failed'));
+  }
+
+  // Google group sync. ponytail: same single-replica in-process timer as gc; leader lock if scaled out.
   if (ctx?.config.google) {
     const { runGroupSync } = await import('./jobs/group-sync');
     let running = false;

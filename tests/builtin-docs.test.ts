@@ -1,0 +1,135 @@
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import type { Ctx, Actor } from '@/domain/ctx';
+import { SYSTEM } from '@/domain/ctx';
+import { deleteArtifact, getArtifact, readArtifactFile } from '@/domain/artifacts';
+import { createEntity } from '@/domain/entities';
+import { getSetting, setSetting } from '@/domain/instance-settings';
+import { listProjects } from '@/domain/projects';
+import { omniSearch } from '@/domain/search';
+import { ensureUser } from '@/domain/users';
+import { seedBuiltinDocs } from '@/jobs/builtin-docs';
+import { testCtx } from './helpers/seed';
+
+let ctx: Ctx;
+let cleanup: () => Promise<void>;
+let root: string;
+
+async function writeDocs(dir: string, userIndex = '# User guide\n\nSee [CLI](cli.md) and [download](../../cli/ag.mjs).\n') {
+  await fs.mkdir(path.join(dir, 'user'), { recursive: true });
+  await fs.mkdir(path.join(dir, 'admin'), { recursive: true });
+  await fs.writeFile(path.join(dir, 'user', 'index.md'), userIndex);
+  await fs.writeFile(path.join(dir, 'user', 'cli.md'), '# CLI\n');
+  await fs.writeFile(path.join(dir, 'admin', 'index.md'), '# Admin guide\n\nRotate the zanzibarpepper carefully.\n');
+}
+
+beforeEach(async () => {
+  ({ ctx, cleanup } = await testCtx());
+  root = await fs.mkdtemp(path.join(os.tmpdir(), 'ag-docs-'));
+  await writeDocs(root);
+});
+afterEach(async () => {
+  await cleanup();
+  await fs.rm(root, { recursive: true, force: true });
+});
+
+const ids = async () => ({
+  userGuide: (await getSetting(ctx.db, 'docs.user_guide'))!,
+  adminGuide: (await getSetting(ctx.db, 'docs.admin_guide'))!,
+  entity: (await getSetting(ctx.db, 'docs.entity'))!,
+});
+const user = async (email: string, instanceAdmin = false): Promise<Actor> => ({ userId: (await ensureUser(ctx, SYSTEM, { email, instanceAdmin })).id });
+const text = async (actor: Actor, artifactId: string, p: string) =>
+  new TextDecoder().decode((await readArtifactFile(ctx, actor, { artifactId, path: p })).bytes);
+
+describe('seedBuiltinDocs', () => {
+  it('seeds a fresh instance with no users', async () => {
+    expect(await seedBuiltinDocs(ctx, { docsRoot: root })).toEqual({ seeded: true, updated: [] });
+    const { userGuide, entity } = await ids();
+    const e = await ctx.db.selectFrom('entities').select(['slug', 'name']).where('id', '=', entity).executeTakeFirstOrThrow();
+    expect(e).toEqual({ slug: 'artifactgate', name: 'ArtifactGate' });
+    const projects = await ctx.db.selectFrom('projects').select(['slug', 'name']).where('entity_id', '=', entity).orderBy('slug').execute();
+    expect(projects).toEqual([{ slug: 'admin-guide', name: 'Admin guide' }, { slug: 'how-to-use', name: 'How to use' }]);
+
+    const admin = await user('root@example.com', true);
+    const got = await getArtifact(ctx, admin, { artifactId: userGuide });
+    expect(got.artifact.title).toBe('User guide');
+    expect(got.files.map((f) => f.path).sort()).toEqual(['cli.md', 'index.md']);
+    const index = await text(admin, userGuide, 'index.md');
+    expect(index).toContain('](http://localhost:3000/downloads/ag.mjs)');
+    expect(index).toContain('](cli.md)');
+  });
+
+  it('gives existing and new users the User guide, never the Admin guide', async () => {
+    const before = await user('before@example.com');
+    await seedBuiltinDocs(ctx, { docsRoot: root });
+    const after = await user('after@example.com');
+    const admin = await user('root@example.com', true);
+    const { userGuide, adminGuide, entity } = await ids();
+
+    for (const u of [before, after]) {
+      expect((await getArtifact(ctx, u, { artifactId: userGuide })).artifact.title).toBe('User guide');
+      await expect(getArtifact(ctx, u, { artifactId: adminGuide })).rejects.toThrow(/not found/);
+      expect((await listProjects(ctx, u, entity)).map((p) => p.slug)).toEqual(['how-to-use']);
+      expect(await omniSearch(ctx, u, { q: 'zanzibarpepper' })).toEqual([]);
+    }
+    expect((await getArtifact(ctx, admin, { artifactId: adminGuide })).artifact.title).toBe('Admin guide');
+  });
+
+  it('publishes a new version only when the files or APP_URL change', async () => {
+    await seedBuiltinDocs(ctx, { docsRoot: root });
+    const admin = await user('root@example.com', true);
+    const { userGuide, adminGuide } = await ids();
+    expect(await seedBuiltinDocs(ctx, { docsRoot: root })).toEqual({ seeded: false, updated: [] });
+
+    await fs.writeFile(path.join(root, 'user', 'cli.md'), '# CLI v2\n');
+    expect((await seedBuiltinDocs(ctx, { docsRoot: root })).updated).toEqual(['user']);
+    const v2 = await getArtifact(ctx, admin, { artifactId: userGuide });
+    expect(v2.version.number).toBe(2);
+    expect(v2.version.message).toBe('Docs updated');
+
+    ctx.config = { ...ctx.config, appUrl: 'https://ag.example.com' };
+    expect((await seedBuiltinDocs(ctx, { docsRoot: root })).updated).toEqual(['user']); // the Admin guide has no download links
+    expect(await seedBuiltinDocs(ctx, { docsRoot: root })).toEqual({ seeded: false, updated: [] });
+    expect(await text(admin, userGuide, 'index.md')).toContain('](https://ag.example.com/downloads/ag.mjs)');
+    expect((await getArtifact(ctx, admin, { artifactId: adminGuide })).version.number).toBe(1);
+  });
+
+  it('never recreates or updates a deleted guide, and stops sharing it', async () => {
+    await seedBuiltinDocs(ctx, { docsRoot: root });
+    const admin = await user('root@example.com', true);
+    const { userGuide } = await ids();
+    await deleteArtifact(ctx, admin, userGuide);
+    await fs.writeFile(path.join(root, 'user', 'cli.md'), '# changed\n');
+    expect(await seedBuiltinDocs(ctx, { docsRoot: root })).toEqual({ seeded: false, updated: [] });
+    expect(await ctx.db.selectFrom('artifacts').select('id').where('title', '=', 'User guide').execute()).toHaveLength(1);
+
+    const late = await user('late@example.com');
+    const shares = await ctx.db.selectFrom('share_members').select('target_id').where('user_id', '=', late.userId).execute();
+    expect(shares).toEqual([]);
+  });
+
+  it('uses another slug when artifactgate is taken', async () => {
+    await createEntity(ctx, SYSTEM, { slug: 'artifactgate', name: 'Someone else' });
+    await seedBuiltinDocs(ctx, { docsRoot: root });
+    const e = await ctx.db.selectFrom('entities').select('slug').where('id', '=', (await ids()).entity).executeTakeFirstOrThrow();
+    expect(e.slug).toBe('artifactgate-docs');
+  });
+
+  it('resumes a partial first run without a second entity', async () => {
+    const sys = await ensureUser(ctx, SYSTEM, { email: 'docs@artifactgate.invalid', name: 'ArtifactGate' });
+    const { id } = await createEntity(ctx, SYSTEM, { slug: 'artifactgate', name: 'ArtifactGate' });
+    await setSetting(ctx.db, 'docs.system_user', sys.id);
+    await setSetting(ctx.db, 'docs.entity', id);
+    expect((await seedBuiltinDocs(ctx, { docsRoot: root })).seeded).toBe(true);
+    expect(await ctx.db.selectFrom('entities').select('id').execute()).toHaveLength(1);
+    expect(await getSetting(ctx.db, 'docs.seeded')).toBeDefined();
+  });
+
+  it('does nothing without a docs folder', async () => {
+    expect(await seedBuiltinDocs(ctx, { docsRoot: path.join(root, 'nope') })).toEqual({ seeded: false, updated: [] });
+    expect(await ctx.db.selectFrom('instance_settings').select('key').execute()).toEqual([]);
+  });
+});

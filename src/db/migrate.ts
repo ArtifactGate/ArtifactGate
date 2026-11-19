@@ -9,9 +9,10 @@ import * as m0005 from './migrations/0005_token_permission';
 import * as m0006 from './migrations/0006_passwords';
 import * as m0007 from './migrations/0007_groups';
 import * as m0008 from './migrations/0008_search_index';
+import * as m0009 from './migrations/0009_instance_settings';
 
 // Static list so migrations survive bundling (no filesystem scan).
-const migrations: Record<string, Migration> = { '0001_core': m0001, '0002_auth': m0002, '0003_comments': m0003, '0004_tags': m0004, '0005_token_permission': m0005, '0006_passwords': m0006, '0007_groups': m0007, '0008_search_index': m0008 };
+const migrations: Record<string, Migration> = { '0001_core': m0001, '0002_auth': m0002, '0003_comments': m0003, '0004_tags': m0004, '0005_token_permission': m0005, '0006_passwords': m0006, '0007_groups': m0007, '0008_search_index': m0008, '0009_instance_settings': m0009 };
 
 /**
  * `schema` (Postgres only): where Kysely's bookkeeping tables live. Needed when the connection uses a non-default
