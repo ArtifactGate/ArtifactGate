@@ -23,6 +23,20 @@ Roles on a project or artifact: **viewer** (read), **commenter** (+ comment), **
 
 On a project or artifact, **Share** → add people by email. Someone without an account gets an invite (link shown to copy; also emailed if mail is set up). You can also give a Google group access ([Google groups](google-groups.md)).
 
+## Markdown artifacts
+
+Markdown renders GitHub-style (headings, lists, tables, code). Raw HTML in Markdown is shown as text. A fenced block marked `mermaid` becomes a diagram:
+
+````md
+```mermaid
+graph TD
+  A[Draft] --> B{Review}
+  B -->|approved| C[Done]
+```
+````
+
+Mermaid is served by ArtifactGate itself (no outside requests) and follows the OS light/dark setting. Diffs and search see the diagram's source text.
+
 ## Viewer
 
 - Artifacts render in a sandboxed frame from a separate domain. The toolbar has a version switcher, **Print**, **Present** (fullscreen) and a link to copy. Scrolling down tucks the toolbar into a floating button.

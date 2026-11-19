@@ -3,6 +3,7 @@ import type { Ctx } from '@/domain/ctx';
 import { publishArtifact } from '@/domain/artifacts';
 import { mintContentToken } from '@/content/token';
 import { serveContentFile } from '@/content/serve';
+import { mermaidAsset } from '@/content/vendor';
 import { seed, testCtx } from './helpers/seed';
 
 let ctx: Ctx;
@@ -54,6 +55,14 @@ describe('serveContentFile', () => {
 
   it('non-HTML files are served untouched', async () => {
     expect(await (await serve('assets/app.css')).text()).toBe('h1{color:red}');
+  });
+
+  it('markdown with a mermaid block loads mermaid from the app host', async () => {
+    const md = await publishArtifact(ctx, { userId: 'm' }, { entityId: 'e1', projectId: 'p1', title: 'Flow', kind: 'markdown', files: [{ path: 'index.md', content: '```mermaid\ngraph TD; A-->B\n```', encoding: 'utf8' }] });
+    const body = await (await serve('index.md', md.version.id)).text();
+    const { hash } = await mermaidAsset();
+    expect(body).toContain(`<script src="http://localhost:3000/vendor/mermaid.js?v=${hash}"></script>`);
+    expect(body).toContain('<pre class="mermaid">');
   });
 
   it('markdown entry is rendered to HTML with escaped title', async () => {

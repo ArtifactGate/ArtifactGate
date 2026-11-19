@@ -3,6 +3,7 @@ import type { Ctx } from '@/domain/ctx';
 import { normalizeFilePath } from '@/domain/paths';
 import { injectAnnotator } from './annotate';
 import { renderMarkdownPage } from './markdown';
+import { mermaidAsset } from './vendor';
 import { verifyContentToken } from './token';
 
 const NOT_FOUND = () => new Response('Not found', { status: 404, headers: { 'content-type': 'text/plain; charset=utf-8', 'x-content-type-options': 'nosniff' } });
@@ -39,9 +40,14 @@ export async function serveContentFile(ctx: Ctx, input: { versionId: string; tok
 
   const isMarkdown = path.toLowerCase().endsWith('.md');
   const isHtml = isMarkdown || file.content_type.startsWith('text/html');
+  const appOrigin = new URL(ctx.config.appUrl).origin;
+  // Missing bundle → diagrams stay as source text; the page itself still works.
+  const mermaidSrc = isMarkdown
+    ? await mermaidAsset().then((a) => `${appOrigin}/vendor/mermaid.js?v=${a.hash}`, (err) => { ctx.log.error({ err }, 'mermaid bundle unavailable'); return undefined; })
+    : undefined;
+  const html = isMarkdown ? new TextEncoder().encode(renderMarkdownPage(new TextDecoder().decode(bytes), v.title, { mermaidSrc })) : bytes;
   // HTML pages get the comment selection bridge (see src/content/annotate.ts); everything else is served as stored.
-  const html = isMarkdown ? new TextEncoder().encode(renderMarkdownPage(new TextDecoder().decode(bytes), v.title)) : bytes;
-  const body = isHtml ? injectAnnotator(html, { appOrigin: new URL(ctx.config.appUrl).origin, file: path }) : bytes;
+  const body = isHtml ? injectAnnotator(html, { appOrigin, file: path }) : bytes;
   return new Response(body as BodyInit, {
     status: 200,
     headers: {

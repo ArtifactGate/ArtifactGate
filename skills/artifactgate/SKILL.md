@@ -55,6 +55,7 @@ CLI notes: `publish`/`update` take a UTF-8 text file (`.md` → markdown, `.html
 
 ## Rules
 
+- Markdown artifacts support ```mermaid fenced blocks (flowcharts, sequence, gantt, …), rendered as diagrams by the server's own copy of Mermaid — prefer them over ASCII art.
 - Artifacts render in a sandbox on a separate domain: self-contained HTML (inline CSS/JS, relative asset paths) works best. No secrets, tokens or credentials in artifact content.
 - Errors like `not_found` mean missing **or** not shared with you — don't guess other ids.
 - Tags are entity-scoped; outside collaborators can only reuse existing tags.
