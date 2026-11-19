@@ -38,12 +38,12 @@ describe('invites', () => {
     expect(acts).toEqual(expect.arrayContaining(['invite.created', 'invite.accepted']));
   });
 
-  it('entity invite makes a member; artifact invites only for loose artifacts', async () => {
+  it('entity invite makes a member; artifact invites for loose and in-project artifacts', async () => {
     const { ctx } = await setup();
     const a = await createInvite(ctx, boss, { email: 'bob@x.com', scope: 'entity', targetId: 'e1', role: 'member' });
     await acceptInvite(ctx, 'bob', tok(a.url));
     expect(await ctx.db.selectFrom('entity_members').select('source').where('user_id', '=', 'bob').executeTakeFirst()).toEqual({ source: 'invite' });
-    await expect(createInvite(ctx, boss, { email: 'z@x.com', scope: 'artifact', targetId: 'a-in', role: 'viewer' })).rejects.toThrow(InvalidInput);
+    await createInvite(ctx, boss, { email: 'z@x.com', scope: 'artifact', targetId: 'a-in', role: 'viewer' });
     await createInvite(ctx, boss, { email: 'z@x.com', scope: 'artifact', targetId: 'a-loose', role: 'viewer' });
   });
 

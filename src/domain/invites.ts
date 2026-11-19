@@ -34,7 +34,7 @@ type Target = { scope: InviteScope; id: string };
 
 /**
  * Authorizes the actor to manage invites (or group grants: `what`) on the target: entity admins for an entity,
- * owners for a project / loose artifact. Returns the owning entity id.
+ * owners for a project / artifact. Returns the owning entity id.
  */
 export async function authorizeTarget(ctx: Ctx, actor: Actor, t: Target, what = 'invites'): Promise<string> {
   if (actor.tokenId) throw new Forbidden(`API tokens cannot manage ${what}`);
@@ -51,9 +51,7 @@ export async function authorizeTarget(ctx: Ctx, actor: Actor, t: Target, what = 
   if (t.scope === 'project') {
     return (await ctx.db.selectFrom('projects').select('entity_id').where('id', '=', t.id).executeTakeFirstOrThrow()).entity_id;
   }
-  const a = await ctx.db.selectFrom('artifacts').select(['entity_id', 'project_id']).where('id', '=', t.id).executeTakeFirstOrThrow();
-  if (a.project_id) throw new InvalidInput('this artifact belongs to a project; share the project instead', 'targetId');
-  return a.entity_id;
+  return (await ctx.db.selectFrom('artifacts').select('entity_id').where('id', '=', t.id).executeTakeFirstOrThrow()).entity_id;
 }
 
 export async function createInvite(

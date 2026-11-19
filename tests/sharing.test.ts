@@ -5,7 +5,8 @@ import { addEntityMember, listEntityMembers, removeEntityMember, updateEntitySet
 import { deactivateUser, listUsers, reactivateUser } from '@/domain/users';
 import { createSession, getSessionUser } from '@/auth/sessions';
 import { authenticateBearer, createApiToken } from '@/auth/tokens';
-import { Conflict, Forbidden, InvalidInput } from '@/domain/errors';
+import { Conflict, Forbidden } from '@/domain/errors';
+import { effectiveRole } from '@/domain/access';
 
 let cleanup: () => Promise<void>;
 afterEach(async () => { await cleanup?.(); cleanup = undefined as never; });
@@ -67,9 +68,37 @@ describe('sharing', () => {
     expect(await ctx.db.selectFrom('share_members').select(['role', 'source']).where('user_id', '=', 'ed').executeTakeFirst()).toEqual({ role: 'viewer', source: 'direct' });
   });
 
-  it('sharing in-project artifact -> InvalidInput', async () => {
+  it('project owner shares an in-project artifact', async () => {
     const { ctx } = await setup();
-    await expect(setShareMember(ctx, own, { type: 'artifact', id: 'a-in' }, 'bob', 'viewer')).rejects.toThrow(InvalidInput);
+    const A = { type: 'artifact' as const, id: 'a-in' };
+    await setShareMember(ctx, own, A, 'bob', 'viewer');
+    expect(await effectiveRole(ctx, { userId: 'bob' }, A)).toBe('viewer');
+    expect((await listShareMembers(ctx, own, A)).map((m) => m.userId)).toContain('bob');
+  });
+
+  it('project editor cannot share an in-project artifact', async () => {
+    const { ctx } = await setup();
+    await expect(setShareMember(ctx, { userId: 'ed' }, { type: 'artifact', id: 'a-in' }, 'bob', 'viewer')).rejects.toThrow(Forbidden);
+  });
+
+  it('artifact owner (not project owner) can share it', async () => {
+    const { ctx } = await setup();
+    const A = { type: 'artifact' as const, id: 'a-in' };
+    await seed(ctx.db).share('artifact', 'a-in', 'mem', 'owner');
+    await setShareMember(ctx, { userId: 'mem' }, A, 'bob', 'commenter');
+    expect(await effectiveRole(ctx, { userId: 'bob' }, A)).toBe('commenter');
+  });
+
+  it('last artifact-level owner is removable inside a project, not on a loose artifact', async () => {
+    const { ctx } = await setup();
+    const s = seed(ctx.db);
+    await s.share('artifact', 'a-in', 'mem', 'owner');
+    await removeShareMember(ctx, own, { type: 'artifact', id: 'a-in' }, 'mem');
+    await setShareMember(ctx, own, { type: 'artifact', id: 'a-in' }, 'mem', 'owner');
+    await setShareMember(ctx, own, { type: 'artifact', id: 'a-in' }, 'mem', 'viewer');
+    await s.artifact('a-loose', 'e1', null, 'own');
+    await s.share('artifact', 'a-loose', 'own', 'owner');
+    await expect(removeShareMember(ctx, own, { type: 'artifact', id: 'a-loose' }, 'own')).rejects.toThrow(Conflict);
   });
 });
 

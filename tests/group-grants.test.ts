@@ -139,6 +139,15 @@ describe('linked domains', () => {
   });
 });
 
+describe('artifact grants inside a project', () => {
+  it('project owner grants a group on an in-project artifact', async () => {
+    const { ctx, s } = await setup();
+    await s.artifact('a-in', 'acme', 'p1', 'boss');
+    await createGroupGrant(ctx, { userId: 'boss' }, { scope: 'artifact', targetId: 'a-in', groupEmail: 'eng@corp.com' });
+    expect((await listGroupGrants(ctx, { userId: 'boss' }, { scope: 'artifact', id: 'a-in' })).length).toBe(1);
+  });
+});
+
 describe('review fixes', () => {
   it('I-5: moving a loose artifact into a project drops its group grants; gc purge too', async () => {
     const { ctx, s } = await setup();

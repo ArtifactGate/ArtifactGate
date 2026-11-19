@@ -9,16 +9,18 @@ import { assertGrantAllowed } from './invites';
 
 const ROLES: readonly string[] = ['viewer', 'commenter', 'editor', 'owner'];
 
-/** Checks the actor's role on a project or loose artifact; returns the owning entity id. */
-async function authorize(ctx: Ctx, actor: Actor, t: Target, min: Role, mutate: boolean): Promise<string> {
+/**
+ * Checks the actor's role on a project or artifact. Returns the owning entity id and whether the target needs an
+ * owner of its own: projects and loose artifacts do; an artifact in a project is always owned by the project's owners.
+ */
+async function authorize(ctx: Ctx, actor: Actor, t: Target, min: Role, mutate: boolean): Promise<{ entityId: string; needsOwner: boolean }> {
   if (mutate && actor.tokenId) throw new Forbidden('API tokens cannot change sharing');
   await requireRole(ctx, actor, t, min);
   if (t.type === 'project') {
-    return (await ctx.db.selectFrom('projects').select('entity_id').where('id', '=', t.id).executeTakeFirstOrThrow()).entity_id;
+    return { entityId: (await ctx.db.selectFrom('projects').select('entity_id').where('id', '=', t.id).executeTakeFirstOrThrow()).entity_id, needsOwner: true };
   }
   const a = await ctx.db.selectFrom('artifacts').select(['entity_id', 'project_id']).where('id', '=', t.id).executeTakeFirstOrThrow();
-  if (a.project_id) throw new InvalidInput('this artifact belongs to a project; share the project instead', 'targetId');
-  return a.entity_id;
+  return { entityId: a.entity_id, needsOwner: !a.project_id };
 }
 
 const owners = async (trx: Transaction<DB>, t: Target) =>
@@ -26,7 +28,7 @@ const owners = async (trx: Transaction<DB>, t: Target) =>
     .where('target_type', '=', t.type).where('target_id', '=', t.id).where('role', '=', 'owner').executeTakeFirstOrThrow()).n);
 
 export async function listShareMembers(ctx: Ctx, actor: Actor, target: Target) {
-  const entityId = await authorize(ctx, actor, target, 'viewer', false);
+  const { entityId } = await authorize(ctx, actor, target, 'viewer', false);
   const rows = await ctx.db.selectFrom('share_members as s')
     .innerJoin('users as u', 'u.id', 's.user_id')
     .leftJoin('entity_members as em', (j) => j.onRef('em.user_id', '=', 's.user_id').on('em.entity_id', '=', entityId))
@@ -37,14 +39,14 @@ export async function listShareMembers(ctx: Ctx, actor: Actor, target: Target) {
 
 export async function setShareMember(ctx: Ctx, actor: Actor, target: Target, userId: string, role: string): Promise<void> {
   if (!ROLES.includes(role)) throw new InvalidInput(`role must be one of ${ROLES.join(', ')}`, 'role');
-  const entityId = await authorize(ctx, actor, target, 'owner', true);
+  const { entityId, needsOwner } = await authorize(ctx, actor, target, 'owner', true);
   const user = await ctx.db.selectFrom('users').select('id').where('id', '=', userId).executeTakeFirst();
   if (!user) throw new NotFound('user');
   await assertGrantAllowed(ctx, ctx.db, { entityId, userIsEntityMember: !!(await isEntityMember(ctx, userId, entityId)), role });
   await ctx.db.transaction().execute(async (trx) => {
     const cur = await trx.selectFrom('share_members').select('role')
       .where('target_type', '=', target.type).where('target_id', '=', target.id).where('user_id', '=', userId).executeTakeFirst();
-    if (cur?.role === 'owner' && role !== 'owner' && (await owners(trx, target)) <= 1) {
+    if (needsOwner && cur?.role === 'owner' && role !== 'owner' && (await owners(trx, target)) <= 1) {
       throw new Conflict('cannot demote the last owner; add another owner first');
     }
     await trx.insertInto('share_members')
@@ -56,13 +58,13 @@ export async function setShareMember(ctx: Ctx, actor: Actor, target: Target, use
 }
 
 export async function removeShareMember(ctx: Ctx, actor: Actor, target: Target, userId: string): Promise<void> {
-  const entityId = await authorize(ctx, actor, target, 'owner', true);
+  const { entityId, needsOwner } = await authorize(ctx, actor, target, 'owner', true);
   await ctx.db.transaction().execute(async (trx) => {
     const cur = await trx.selectFrom('share_members').select(['role', 'source'])
       .where('target_type', '=', target.type).where('target_id', '=', target.id).where('user_id', '=', userId).executeTakeFirst();
     if (!cur) throw new NotFound('member');
     await refuseManagedRemoval(trx, cur.source);
-    if (cur.role === 'owner' && (await owners(trx, target)) <= 1) throw new Conflict('cannot remove the last owner; add another owner first');
+    if (needsOwner && cur.role === 'owner' && (await owners(trx, target)) <= 1) throw new Conflict('cannot remove the last owner; add another owner first');
     await trx.deleteFrom('share_members')
       .where('target_type', '=', target.type).where('target_id', '=', target.id).where('user_id', '=', userId).execute();
     await recordAudit(ctx, { actor, action: 'share.removed', targetType: target.type, targetId: target.id, entityId, metadata: { userId } }, trx);

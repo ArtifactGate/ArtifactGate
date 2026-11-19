@@ -11,7 +11,7 @@ import { ActionForm, FormSelect } from './ui';
 
 const label = (r: string) => r[0].toUpperCase() + r.slice(1);
 
-/** "Google groups" section for an entity, project or loose artifact. Render only when group sync is configured and the actor may manage. */
+/** "Google groups" section for an entity, project or artifact. Render only when group sync is configured and the actor may manage. */
 export async function GroupGrantsSection({ ctx, actor, scope, targetId }: { ctx: Ctx; actor: Actor; scope: GrantScope; targetId: string }) {
   const grants = await listGroupGrants(ctx, actor, { scope, id: targetId });
   const roles = groupGrantRoles(scope).map((r) => ({ value: r, label: label(r) }));
