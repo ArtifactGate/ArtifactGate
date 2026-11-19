@@ -11,6 +11,7 @@ import { listProjects } from '@/domain/projects';
 import { omniSearch } from '@/domain/search';
 import { ensureUser } from '@/domain/users';
 import { seedBuiltinDocs } from '@/jobs/builtin-docs';
+import { admitLogin } from '@/auth/admission';
 import { testCtx } from './helpers/seed';
 
 let ctx: Ctx;
@@ -109,6 +110,20 @@ describe('seedBuiltinDocs', () => {
     const late = await user('late@example.com');
     const shares = await ctx.db.selectFrom('share_members').select('target_id').where('user_id', '=', late.userId).execute();
     expect(shares).toEqual([]);
+  });
+
+  it('refuses any sign-in as the system user, even with a "verified" email', async () => {
+    await seedBuiltinDocs(ctx, { docsRoot: root });
+    await ctx.db.insertInto('identity_providers').values({ id: 'idp1', kind: 'oidc', name: 'x', issuer: 'https://idp.example.com/', client_id: 'c', client_secret_enc: 'x', enabled: 1, created_at: new Date().toISOString() }).execute();
+    const r = await admitLogin(ctx, { idpId: 'idp1', claims: { iss: 'https://idp.example.com/', sub: 'attacker', email: 'docs@artifactgate.invalid', emailVerified: true } });
+    expect(r).toEqual({ refused: 'link_required' });
+    expect(await ctx.db.selectFrom('identities').select('id').execute()).toEqual([]);
+  });
+
+  it('sees no change on a rerun whatever the file names (SQL and JS sort orders differ)', async () => {
+    for (const n of ['Zeta.md', 'a-b.md', 'ab.md', 'B.md']) await fs.writeFile(path.join(root, 'user', n), `# ${n}\n`);
+    await seedBuiltinDocs(ctx, { docsRoot: root });
+    expect(await seedBuiltinDocs(ctx, { docsRoot: root })).toEqual({ seeded: false, updated: [] });
   });
 
   it('uses another slug when artifactgate is taken', async () => {

@@ -7,6 +7,8 @@ import { SYSTEM, type Ctx } from '@/domain/ctx';
 import { acceptInvitesForEmail } from '@/domain/invites';
 import { ensureUser } from '@/domain/users';
 import { admitsByGoogle, type GoogleAccess } from './google-access';
+import { DOCS_KEYS } from '@/domain/builtin-docs';
+import { getSetting } from '@/domain/instance-settings';
 
 export type Refusal = 'link_required' | 'inactive' | 'denied';
 export type Admission = { userId: string } | { refused: Refusal };
@@ -129,6 +131,9 @@ async function decide(
  * A password account (no SSO identity yet) counts exactly when its email is verified.
  */
 async function isPreProvisioned(trx: Transaction<DB>, u: { id: string; is_instance_admin: number; email_verified_at: string | null }, email: string): Promise<boolean> {
+  // The built-in docs owner looks pre-provisioned (entity admin, no identity) but must never get a login:
+  // its address is the same on every install, and some IdPs vouch for addresses they never checked.
+  if (u.id === (await getSetting(trx, DOCS_KEYS.systemUser))) return false;
   if (await trx.selectFrom('identities').select('id').where('user_id', '=', u.id).executeTakeFirst()) return false;
   // A password account binds only once its email is proven (invite, verify/reset link) — and then always.
   if (await trx.selectFrom('password_credentials').select('user_id').where('user_id', '=', u.id).executeTakeFirst()) return !!u.email_verified_at;

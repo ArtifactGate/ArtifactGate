@@ -102,9 +102,11 @@ async function refresh(ctx: Ctx, files: Record<Guide, FileInput[]>): Promise<Gui
     if (!id) continue;
     const art = await ctx.db.selectFrom('artifacts').select('current_version_id').where('id', '=', id).where('deleted_at', 'is', null).executeTakeFirst();
     if (!art?.current_version_id) continue; // deleted by an admin: leave it alone
-    const current = await ctx.db.selectFrom('version_files').select(['path', 'blob_sha256']).where('version_id', '=', art.current_version_id).orderBy('path').execute();
-    const next = files[guide].map((f) => ({ path: f.path, blob_sha256: sha(f.content) }));
-    if (JSON.stringify(current) === JSON.stringify(next)) continue;
+    // Compare as path → sha maps: SQL ORDER BY follows the database collation, which differs from JS sort on Postgres.
+    const rows = await ctx.db.selectFrom('version_files').select(['path', 'blob_sha256']).where('version_id', '=', art.current_version_id).execute();
+    const current = new Map(rows.map((r) => [r.path, r.blob_sha256]));
+    const next = files[guide];
+    if (current.size === next.length && next.every((f) => current.get(f.path) === sha(f.content))) continue;
     await updateArtifact(ctx, { userId: systemUser }, { artifactId: id, files: files[guide], message: 'Docs updated' });
     updated.push(guide);
   }
