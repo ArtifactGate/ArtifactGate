@@ -9,7 +9,7 @@ const escapeHtml = (s: string) =>
 // Absolute links open in a new tab: the sandboxed frame can't show other sites, app pages or downloads itself.
 const linkOpen = md.renderer.rules.link_open ?? ((tokens, idx, options, _env, self) => self.renderToken(tokens, idx, options));
 md.renderer.rules.link_open = (tokens, idx, options, env, self) => {
-  if (/^https?:\/\//i.test(tokens[idx].attrGet('href') ?? '')) {
+  if (/^https?:\/\//i.test(String(tokens[idx].attrGet('href') ?? ''))) {
     tokens[idx].attrSet('target', '_blank');
     tokens[idx].attrSet('rel', 'noopener noreferrer');
   }
