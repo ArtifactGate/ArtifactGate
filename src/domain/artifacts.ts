@@ -5,7 +5,7 @@ import type { ArtifactsTable, DB, VersionsTable } from '@/db/types';
 import { effectiveRole, isEntityMember, isInstanceAdmin, requireEntityCreator, requireRole, visibleProjectId } from './access';
 import { recordAudit } from './audit';
 import type { Actor, Ctx } from './ctx';
-import { InvalidInput, NotFound } from './errors';
+import { Forbidden, InvalidInput, NotFound } from './errors';
 import { contentTypeFor, normalizeFilePath } from './paths';
 import { slugify, uniqueSlug } from './slug';
 
@@ -218,13 +218,18 @@ export async function listDeletedArtifacts(ctx: Ctx, actor: Actor, input: { enti
 }
 
 /**
- * Loose → project: owner of the artifact + editor on the target (same entity); its own share list is dropped.
- * Project → loose: owner of the project; the creator becomes owner if still an active entity member, else the mover.
+ * Needs owner on the artifact, owner on the project it leaves (if any) and editor on the target (same entity).
+ * Its own share list and group grants move with it. Project → loose: the creator becomes owner if still an active
+ * entity member, else the mover.
  */
 export async function moveArtifact(ctx: Ctx, actor: Actor, input: { artifactId: string; toProjectId: string | null }): Promise<void> {
   await requireRole(ctx, actor, { type: 'artifact', id: input.artifactId }, 'owner');
   const art = await ctx.db.selectFrom('artifacts').select(['entity_id', 'project_id', 'created_by']).where('id', '=', input.artifactId).executeTakeFirstOrThrow();
   if (art.project_id === input.toProjectId) return;
+  // An artifact-level owner can't take an artifact out of a project it doesn't own (and may not even see).
+  if (art.project_id && (await effectiveRole(ctx, actor, { type: 'project', id: art.project_id })) !== 'owner') {
+    throw new Forbidden('moving an artifact out of a project requires owner on that project');
+  }
   if (input.toProjectId) {
     const target = await ctx.db.selectFrom('projects').select('entity_id').where('id', '=', input.toProjectId).executeTakeFirst();
     if (target && target.entity_id !== art.entity_id) throw new InvalidInput('artifacts can only move within their entity', 'project');
@@ -239,15 +244,10 @@ export async function moveArtifact(ctx: Ctx, actor: Actor, input: { artifactId: 
   }
   const now = new Date().toISOString();
   await ctx.db.transaction().execute(async (trx) => {
-    await trx.deleteFrom('share_members').where('target_type', '=', 'artifact').where('target_id', '=', input.artifactId).execute();
-    // Its own Google group grants go too: in a project the project's sharing applies, and moving out starts fresh.
-    const grants = await trx.deleteFrom('group_grants').where('scope', '=', 'artifact').where('target_id', '=', input.artifactId).returning(['id', 'group_email']).execute();
-    for (const g of grants) {
-      await recordAudit(ctx, { actor, action: 'group_grant.deleted', targetType: 'artifact', targetId: input.artifactId, entityId: art.entity_id, metadata: { grantId: g.id, group: g.group_email, reason: 'moved' } }, trx);
-    }
     await trx.updateTable('artifacts').set({ project_id: input.toProjectId, updated_at: now }).where('id', '=', input.artifactId).execute();
     if (!input.toProjectId) {
-      await trx.insertInto('share_members').values({ target_type: 'artifact', target_id: input.artifactId, user_id: owner, role: 'owner', source: 'direct', created_at: now }).execute();
+      await trx.insertInto('share_members').values({ target_type: 'artifact', target_id: input.artifactId, user_id: owner, role: 'owner', source: 'direct', created_at: now })
+        .onConflict((oc) => oc.columns(['target_type', 'target_id', 'user_id']).doUpdateSet({ role: 'owner', source: 'direct' })).execute();
     }
     await recordAudit(ctx, { actor, action: 'artifact.moved', targetType: 'artifact', targetId: input.artifactId, entityId: art.entity_id, metadata: { from: art.project_id, to: input.toProjectId } }, trx);
   });

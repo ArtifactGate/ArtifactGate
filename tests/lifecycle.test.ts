@@ -82,13 +82,30 @@ describe('delete / restore', () => {
 });
 
 describe('move', () => {
-  it('move loose→project drops own shares and adopts project access', async () => {
+  it('move loose→project keeps own shares and adds project access', async () => {
     const { artifact } = await publishArtifact(ctx, { userId: 'ed' }, { entityId: 'e1', title: 'loose', kind: 'html', files: f('l') });
     await seed(ctx.db).share('artifact', artifact.id, 'out', 'viewer');
     await moveArtifact(ctx, { userId: 'ed' }, { artifactId: artifact.id, toProjectId: 'p2' });
-    expect(await ctx.db.selectFrom('share_members').selectAll().where('target_type', '=', 'artifact').where('target_id', '=', artifact.id).execute()).toEqual([]);
-    expect(await effectiveRole(ctx, { userId: 'out' }, { type: 'artifact', id: artifact.id })).toBeNull();
-    expect(await effectiveRole(ctx, { userId: 'ed' }, { type: 'artifact', id: artifact.id })).toBe('editor');
+    expect(await effectiveRole(ctx, { userId: 'out' }, { type: 'artifact', id: artifact.id })).toBe('viewer');
+    expect(await effectiveRole(ctx, { userId: 'ed' }, { type: 'artifact', id: artifact.id })).toBe('owner'); // own owner share kept
+  });
+
+  it('project→loose keeps artifact shares and upgrades an existing creator share to owner', async () => {
+    const id = await inProject();
+    const s = seed(ctx.db);
+    await s.share('artifact', id, 'out', 'commenter');
+    await s.share('artifact', id, 'ed', 'viewer');
+    await moveArtifact(ctx, { userId: 'own' }, { artifactId: id, toProjectId: null });
+    expect(await effectiveRole(ctx, { userId: 'out' }, { type: 'artifact', id })).toBe('commenter');
+    expect(await effectiveRole(ctx, { userId: 'ed' }, { type: 'artifact', id })).toBe('owner');
+  });
+
+  it('an artifact-level owner who is not project owner cannot move it out of the project', async () => {
+    const id = await inProject();
+    await seed(ctx.db).share('artifact', id, 'v', 'owner');
+    await expect(moveArtifact(ctx, { userId: 'v' }, { artifactId: id, toProjectId: null })).rejects.toBeInstanceOf(Forbidden);
+    await seed(ctx.db).share('project', 'p2', 'v', 'editor');
+    await expect(moveArtifact(ctx, { userId: 'v' }, { artifactId: id, toProjectId: 'p2' })).rejects.toBeInstanceOf(Forbidden);
   });
 
   it('move needs editor on target', async () => {

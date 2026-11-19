@@ -149,14 +149,15 @@ describe('artifact grants inside a project', () => {
 });
 
 describe('review fixes', () => {
-  it('I-5: moving a loose artifact into a project drops its group grants; gc purge too', async () => {
+  it('I-5: moving a loose artifact into a project keeps its group grants; gc purge drops them', async () => {
     const { ctx, s } = await setup();
     await s.artifact('a1', 'acme', null, 'boss');
     await s.share('artifact', 'a1', 'boss', 'owner');
     await createGroupGrant(ctx, { userId: 'boss' }, { scope: 'artifact', targetId: 'a1', groupEmail: 'eng@corp.com' });
     const { moveArtifact } = await import('@/domain/artifacts');
     await moveArtifact(ctx, { userId: 'boss' }, { artifactId: 'a1', toProjectId: 'p1' });
-    expect(await ctx.db.selectFrom('group_grants').select('id').execute()).toEqual([]);
+    expect(await ctx.db.selectFrom('group_grants').select('target_id').execute()).toEqual([{ target_id: 'a1' }]);
+    await ctx.db.deleteFrom('group_grants').execute();
     await s.artifact('a2', 'acme', null, 'boss');
     await s.share('artifact', 'a2', 'boss', 'owner');
     await createGroupGrant(ctx, { userId: 'boss' }, { scope: 'artifact', targetId: 'a2', groupEmail: 'eng@corp.com' });
