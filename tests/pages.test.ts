@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { listPages, pageLabel, pageUrl, parsePageMessage } from '@/web/pages';
+import { listPages, pageLabel, pageUrl, parsePageMessage, tokenExpiry } from '@/web/pages';
+import { contentUrl, mintContentToken } from '@/content/token';
 
 describe('pages', () => {
   it('lists only document files, entry first, rest by path', () => {
@@ -25,5 +26,15 @@ describe('pages', () => {
     expect(parsePageMessage({ type: 'ag:page', file: 1 }, pages)).toBeNull();
     expect(parsePageMessage({ type: 'ag:open', file: 'b.md' }, pages)).toBeNull();
     expect(parsePageMessage(null, pages)).toBeNull();
+  });
+});
+
+describe('tokenExpiry', () => {
+  it('reads the expiry (unix seconds) from a frame URL; 0 when unreadable', () => {
+    const cfg = { appUrl: 'http://localhost:3000', contentDomain: 'content.localhost' };
+    const token = mintContentToken('s'.repeat(32), { versionId: 'v1', userId: 'u', ttlSeconds: 60, now: 1_000_000_000_000 });
+    expect(tokenExpiry(contentUrl(cfg, { versionId: 'v1', token, path: '' }))).toBe(1_000_000_060);
+    expect(tokenExpiry('http://x/t/!!/')).toBe(0);
+    expect(tokenExpiry('nonsense')).toBe(0);
   });
 });

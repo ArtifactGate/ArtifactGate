@@ -10,10 +10,13 @@ import { Textarea } from '@/components/ui/textarea';
 import type { Anchor, CommentView, Thread } from '@/domain/comments';
 import { cn } from '@/lib/utils';
 import type { ActionState } from './actions';
+import { tokenExpiry } from './pages';
 import { parseOpenMessage, parseSelectionMessage } from './selection';
 import { ActionForm } from './ui';
 import { FRAME_ID, frameWindow, ShowToolbarButton } from './viewer-chrome';
 
+
+const FRAME_REFRESH_AFTER_S = 11 * 3600;
 
 type ServerAction = (prev: ActionState, fd: FormData) => Promise<ActionState>;
 /** Server actions are passed in from the (server) page; client modules can't import inline server functions. */
@@ -57,9 +60,11 @@ export function ViewerBody({ frameSrc, title, openLink, ...panel }: { frameSrc: 
   const { open } = useContext(CommentsCtx);
   const router = useRouter();
   // Every server refresh (e.g. after posting a comment) mints a new content token, so frameSrc changes. Keep the
-  // first src per version: a new src would reload the frame and drop the reader's page and scroll position.
-  const [frame, setFrame] = useState({ version: panel.version, src: frameSrc });
-  if (frame.version !== panel.version) setFrame({ version: panel.version, src: frameSrc });
+  // first src per artifact version: a new src would reload the frame and drop the reader's page and scroll position.
+  // Once a refresh brings a token 11 h newer than the frame's (tokens live 12 h), take it, or in-frame links would 404.
+  const key = `${panel.artifactId}:${panel.version}`;
+  const [frame, setFrame] = useState({ key, src: frameSrc });
+  if (frame.key !== key || tokenExpiry(frameSrc) - tokenExpiry(frame.src) > FRAME_REFRESH_AFTER_S) setFrame({ key, src: frameSrc });
 
   // Links the frame can't open itself (sibling artifacts): only from our own frame, validated, resolved by the server.
   // Artifact JS can post these without any click, so: one lookup at a time with a cooldown, and nothing it sent is shown.

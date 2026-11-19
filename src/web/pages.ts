@@ -18,3 +18,18 @@ export function parsePageMessage(data: unknown, pages: string[]): string | null 
   const m = data as Record<string, unknown>;
   return m.type === 'ag:page' && typeof m.file === 'string' && pages.includes(m.file) ? m.file : null;
 }
+
+/**
+ * Expiry (unix seconds) of the content token in a frame URL (`…/t/<token>/…`; the token starts with a 4-byte
+ * big-endian expiry, see src/content/token.ts). 0 when it can't be read. Not a check: the server verifies tokens.
+ */
+export function tokenExpiry(url: string): number {
+  const t = /\/t\/([A-Za-z0-9_-]{8,})\//.exec(url)?.[1];
+  if (!t) return 0;
+  try {
+    const b = atob(t.slice(0, 8).replace(/-/g, '+').replace(/_/g, '/'));
+    return ((b.charCodeAt(0) << 24) >>> 0) + (b.charCodeAt(1) << 16) + (b.charCodeAt(2) << 8) + b.charCodeAt(3);
+  } catch {
+    return 0;
+  }
+}
