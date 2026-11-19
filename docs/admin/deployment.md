@@ -4,10 +4,10 @@ ArtifactGate is one Node process (Next.js) plus a database and a folder of files
 
 ## Docker (recommended)
 
-The image `ghcr.io/marvello/artifactgate` (tags `latest`, `sha-<commit>`) runs on amd64 and arm64, as a non-root user, with everything it needs inside (built-in guides, CLI and skill downloads, Mermaid). Data lives in `/data` (SQLite database + files) unless you point it elsewhere.
+The image `ghcr.io/marvello/artifactgate` (tags `latest`, `sha-<commit>`; a private package while the repo is private: `docker login ghcr.io` with a token that can read packages, or let compose build it from the repo with `docker compose build`) runs on amd64 and arm64, as a non-root user, with everything it needs inside (built-in guides, CLI and skill downloads, Mermaid). Data lives in `/data` (SQLite database + files) unless you point it elsewhere.
 
 ```sh
-cp .env.example .env      # set APP_URL, CONTENT_DOMAIN, APP_SECRET, sign-in settings
+cp .env.example .env      # set APP_URL, CONTENT_DOMAIN, sign-in settings, and APP_SECRET=$(openssl rand -base64 48)
 docker compose up -d      # SQLite, data in the "data" volume, app on 127.0.0.1:3000
 ```
 
@@ -19,15 +19,15 @@ The repo's GitHub Actions workflow (`.github/workflows/ci.yml`) tests every push
 
 ## Without Docker
 
-Node 26 LTS and pnpm 9:
+Node 26 LTS and pnpm 9, from the repo root:
 
 ```sh
 pnpm install --frozen-lockfile
 pnpm build
-node .next/standalone/server.js   # or pnpm start; listens on $PORT (default 3000)
+pnpm start            # listens on $PORT (default 3000)
 ```
 
-The standalone server reads `docs/`, `cli/`, `skills/` and `node_modules/mermaid/dist/mermaid.min.js` from its working folder: run it from the repo root, or copy them next to it as the Dockerfile does.
+Run it from the repo root: the app reads `docs/`, `cli/`, `skills/` and the Mermaid bundle from there. (`.next/standalone/server.js` alone is only for images: it lacks static files and those folders unless you copy them in as the Dockerfile does.)
 
 ## Health checks
 
@@ -42,9 +42,9 @@ Fixed limits, kept in memory (one replica):
 
 | What | Limit |
 |---|---|
-| Bad API tokens per client IP | 20 / minute, then that IP gets 429 until the minute passes |
+| Bad API tokens per client IP | 20 / minute; after that **every** request from that IP gets 429 (valid tokens too) until the oldest failure is a minute old |
 | MCP / CLI calls per API token | 120 / minute |
-| Publishing (new artifacts + versions) per user | 30 / minute (agents get a `rate_limited` tool error) |
+| Publish attempts (new artifacts + versions, failed ones included) per user | 30 / minute (agents get a `rate_limited` tool error) |
 | SSO sign-in starts per client IP | 20 / minute |
 | Password sign-in | 5 wrong passwords per email (and per IP) → 15-minute lock |
 | Forgot password | 3 / hour per email, 10 / hour per IP |

@@ -9,6 +9,7 @@ import { requireInstanceAdmin } from '@/domain/users';
 import { sendMail } from './mailer';
 import { checkPasswordPolicy, verifyPassword } from './passwords';
 import { hashWithCheckedPepper } from './pepper-check';
+import { rateLimiter } from '@/ops/rate-limit';
 
 // admin_reset = a link an instance admin copies by hand: it resets the password but proves nothing about the mailbox.
 type Purpose = 'reset' | 'admin_reset' | 'verify';
@@ -51,21 +52,15 @@ async function consumeToken(trx: Transaction<DB>, token: string, purposes: Purpo
 }
 
 // Reset-request limits: 3 / hour / email, 10 / hour / IP. ponytail: in-memory per process, like the login throttle.
-const hits = new Map<string, number[]>();
-function allow(key: string, limit: number, now = Date.now()): boolean {
-  const recent = (hits.get(key) ?? []).filter((t) => now - t < 3600e3);
-  if (recent.length >= limit) return (hits.set(key, recent), false);
-  recent.push(now);
-  hits.set(key, recent);
-  return true;
-}
+const perEmail = rateLimiter({ windowMs: 3600e3, max: 3 });
+const perIp = rateLimiter({ windowMs: 3600e3, max: 10 });
 
 /** "Forgot password". Always resolves the same way; mails a link only to an active account, in the background. */
 export async function requestPasswordReset(ctx: Ctx, input: { email: string; ip: string | null }): Promise<void> {
   const email = input.email.trim().toLowerCase();
   // Both counters advance before deciding (no short-circuit), so one key can't be probed through the other.
-  const okEmail = allow(`email:${email}`, 3);
-  const okIp = input.ip ? allow(`ip:${input.ip}`, 10) : true;
+  const okEmail = perEmail.hit(email).ok;
+  const okIp = input.ip ? perIp.hit(input.ip).ok : true;
   if (!okEmail || !okIp || !ctx.config.password) return;
   const u = await ctx.db.selectFrom('users').select(['id', 'status']).where('email', '=', email).executeTakeFirst();
   if (!u || u.status !== 'active') return;

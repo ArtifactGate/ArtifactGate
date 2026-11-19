@@ -17,8 +17,8 @@ RUN pnpm build && pnpm build:admin
 FROM base AS run
 ENV NODE_ENV=production PORT=3000 HOSTNAME=0.0.0.0 \
     DB_DIALECT=sqlite DATABASE_URL=file:/data/artifactgate.db STORAGE_PATH=/data/blobs
-COPY --from=build /app/.next/standalone ./
-COPY --from=build /app/.next/static ./.next/static
+COPY --from=build --chown=node:node /app/.next/standalone ./
+COPY --from=build --chown=node:node /app/.next/static ./.next/static
 COPY --from=build /app/public ./public
 # Read at runtime from the working folder: built-in guides, downloads, mermaid bundle, admin CLI.
 COPY --from=build /app/docs/user ./docs/user

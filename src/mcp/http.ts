@@ -30,12 +30,13 @@ async function readCapped(req: Request, limit: number): Promise<Buffer | null> {
 
 /** Stateless Streamable HTTP: authenticate, cap the body, build a per-request server, answer. */
 export async function handleMcp(ctx: Ctx, req: Request): Promise<Response> {
-  // ponytail: client IP not recorded until trusted-proxy handling lands (Phase 7, auth-hardening.md).
   const limits = limitsFor(ctx);
   const ip = clientIp(req.headers, ctx.config.clientIpHeader); // null without a trusted proxy header: no per-IP limit
   const blocked = ip ? limits.mcpAuthFailPerIp.check(ip) : 0;
-  if (blocked) return tooMany(blocked); // before the token lookup, so a flood of bad tokens never reaches the database
-  const actor = await authenticateBearer(ctx, req.headers.get('authorization'));
+  // Checked before the token lookup, so a blocked IP no longer reaches the database. ponytail: check and count straddle that
+  // lookup, so a burst of concurrent bad tokens can overshoot by about one burst; tokens are 256-bit, so this only caps load.
+  if (blocked) return tooMany(blocked);
+  const actor = await authenticateBearer(ctx, req.headers.get('authorization'), ip ?? undefined);
   if (!actor) {
     if (ip) limits.mcpAuthFailPerIp.hit(ip);
     return json(401, { error: 'unauthorized' }, { 'www-authenticate': 'Bearer realm="artifactgate"' });

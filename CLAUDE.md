@@ -35,7 +35,7 @@ Next.js (App Router) + TypeScript, Tailwind v4 + shadcn/ui (Radix base, zinc neu
 - Cache Components prerenders GET route handlers at build until they touch the request/DB/`connection()`: a handler that needs `getCtx()` must touch the request first (`void req.url`) or `await connection()`, else `next build` needs runtime config. `pnpm build` must work with no env (CI checks it).
 - `/healthz` (static), `/readyz` (DB + storage) pass the proxy on any Host but the content host.
 - Rate limits: `src/ops/rate-limit.ts` (`LIMITS`, state per ctx via `limitsFor`). Per-IP limits only with `CLIENT_IP_HEADER`.
-- CI `.github/workflows/ci.yml`: tests (SQLite + Postgres service) on every push/PR; image to GHCR from main (amd64 + arm64 via QEMU: private repo). Actions pinned by SHA; Dependabot for actions, Dockerfile, compose.
+- CI `.github/workflows/ci.yml`: tests (SQLite + Postgres service) on pushes to main and on PRs; image to GHCR from main (amd64 + arm64 via QEMU: private repo). Actions pinned by SHA; Dependabot for actions, Dockerfile, compose.
 
 ## Rules
 - Every query must work on both dialects. Portable column types only: ids `text`, timestamps ISO-8601 `text`, booleans `integer` 0/1, JSON `text`. Run both suites before committing DB changes.

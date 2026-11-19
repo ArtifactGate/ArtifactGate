@@ -73,6 +73,8 @@ export function loadConfig(env: Env): Config {
   const contentDomain = required('CONTENT_DOMAIN');
   const appSecret = required('APP_SECRET', true);
   if (appSecret && Buffer.byteLength(appSecret) < 32) problems.push('APP_SECRET: must be at least 32 bytes');
+  // The .env.example value is public: never let a production server run on it (dev setups may keep it).
+  if (env.NODE_ENV === 'production' && appSecret.startsWith('change-me')) problems.push('APP_SECRET: still the example value; set 32+ random bytes (openssl rand -base64 48)');
 
   const dialect = required('DB_DIALECT');
   if (dialect && dialect !== 'postgres' && dialect !== 'sqlite') {

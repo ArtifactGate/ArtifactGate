@@ -10,7 +10,7 @@ Variables marked **secret** can also be read from a file: set `NAME_FILE=/path` 
 |---|---|---|
 | `APP_URL` | required | Public URL of the app, e.g. `https://ag.example.com`. Used in links, OIDC callbacks and the MCP URL. |
 | `CONTENT_DOMAIN` | required | Domain artifacts are served from (`v-<id>.<CONTENT_DOMAIN>`). Must not be a subdomain of the app. See [Deployment](deployment.md#content-domain). |
-| `APP_SECRET` | required, **secret** | 32+ random bytes (`openssl rand -hex 32`). Signs content links and encrypts stored provider secrets. Changing it breaks stored login-provider secrets. |
+| `APP_SECRET` | required, **secret** | 32+ random bytes (`openssl rand -base64 48`); the `.env.example` value is refused in production. Signs content links and encrypts stored provider secrets. Changing it breaks stored login-provider secrets. |
 | `DB_DIALECT` | required | `sqlite` or `postgres`. |
 | `DATABASE_URL` | required, **secret** | `file:./data/artifactgate.db` (SQLite) or `postgres://user:pass@host:5432/db`. |
 | `STORAGE_DRIVER` | `local` | Only `local` is supported. |

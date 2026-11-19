@@ -26,6 +26,12 @@ describe('loadConfig', () => {
     expect(c.appSecret).toBe(SECRET);
   });
 
+  it('refuses the .env.example placeholder secret in production, allows it in development', () => {
+    const placeholder = 'change-me-to-at-least-32-random-bytes!!';
+    expect(() => loadConfig({ ...base, APP_SECRET: placeholder, NODE_ENV: 'production' })).toThrow(/APP_SECRET: still the example value/);
+    expect(loadConfig({ ...base, APP_SECRET: placeholder, NODE_ENV: 'development' }).appSecret).toBe(placeholder);
+  });
+
   it('reads APP_SECRET_FILE', () => {
     const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'ag-')), 'secret');
     fs.writeFileSync(f, 'y'.repeat(40) + '\n');
