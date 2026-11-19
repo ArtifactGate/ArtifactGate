@@ -56,3 +56,12 @@ describe('renderMarkdownPage', () => {
     });
   });
 });
+
+describe('links', () => {
+  it('opens absolute links in a new tab, leaves relative links alone', () => {
+    const html = renderMarkdownPage('[a](https://x.example/y) [b](cli.md) [c](#top)', 'T');
+    expect(html).toContain('<a href="https://x.example/y" target="_blank" rel="noopener noreferrer">a</a>');
+    expect(html).toContain('<a href="cli.md">b</a>');
+    expect(html).toContain('<a href="#top">c</a>');
+  });
+});

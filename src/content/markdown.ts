@@ -6,6 +6,16 @@ const md = new MarkdownIt({ html: false, linkify: true, typographer: false });
 const escapeHtml = (s: string) =>
   s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
+// Absolute links open in a new tab: the sandboxed frame can't show other sites, app pages or downloads itself.
+const linkOpen = md.renderer.rules.link_open ?? ((tokens, idx, options, _env, self) => self.renderToken(tokens, idx, options));
+md.renderer.rules.link_open = (tokens, idx, options, env, self) => {
+  if (/^https?:\/\//i.test(tokens[idx].attrGet('href') ?? '')) {
+    tokens[idx].attrSet('target', '_blank');
+    tokens[idx].attrSet('rel', 'noopener noreferrer');
+  }
+  return linkOpen(tokens, idx, options, env, self);
+};
+
 // ```mermaid fences become <pre class="mermaid"> (escaped source as text); the page script turns them into diagrams.
 const fence = md.renderer.rules.fence!;
 md.renderer.rules.fence = (tokens, idx, options, env, self) =>
