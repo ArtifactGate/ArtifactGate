@@ -1,5 +1,7 @@
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
+import { clientIp } from '@/auth/client-ip';
 import { authenticateBearer } from '@/auth/tokens';
+import { limitsFor, tooMany } from '@/ops/rate-limit';
 import type { Ctx } from '@/domain/ctx';
 import { buildMcpServer } from './server';
 
@@ -29,8 +31,17 @@ async function readCapped(req: Request, limit: number): Promise<Buffer | null> {
 /** Stateless Streamable HTTP: authenticate, cap the body, build a per-request server, answer. */
 export async function handleMcp(ctx: Ctx, req: Request): Promise<Response> {
   // ponytail: client IP not recorded until trusted-proxy handling lands (Phase 7, auth-hardening.md).
+  const limits = limitsFor(ctx);
+  const ip = clientIp(req.headers, ctx.config.clientIpHeader); // null without a trusted proxy header: no per-IP limit
+  const blocked = ip ? limits.mcpAuthFailPerIp.check(ip) : 0;
+  if (blocked) return tooMany(blocked); // before the token lookup, so a flood of bad tokens never reaches the database
   const actor = await authenticateBearer(ctx, req.headers.get('authorization'));
-  if (!actor) return json(401, { error: 'unauthorized' }, { 'www-authenticate': 'Bearer realm="artifactgate"' });
+  if (!actor) {
+    if (ip) limits.mcpAuthFailPerIp.hit(ip);
+    return json(401, { error: 'unauthorized' }, { 'www-authenticate': 'Bearer realm="artifactgate"' });
+  }
+  const perToken = limits.mcpPerToken.hit(actor.tokenId ?? actor.userId);
+  if (!perToken.ok) return tooMany(perToken.retryAfterSec);
 
   // Uploads arrive base64 inside JSON: allow 4/3 of the file cap plus 1 MiB of envelope, never more.
   const limit = Math.ceil((ctx.config.maxUploadBytes * 4) / 3) + 1_048_576;

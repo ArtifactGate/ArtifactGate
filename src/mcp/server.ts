@@ -9,6 +9,7 @@ import { DomainError, InvalidInput } from '@/domain/errors';
 import { artifactPath, artifactPathById } from '@/domain/locate';
 import { isTextPath } from '@/domain/paths';
 import { listProjects, resolveProject } from '@/domain/projects';
+import { limitsFor } from '@/ops/rate-limit';
 import { omniSearch } from '@/domain/search';
 
 const fileSchema = z.object({
@@ -44,6 +45,11 @@ export function buildMcpServer(ctx: Ctx, actor: Actor): McpServer {
       ctx.log.error({ err: e }, 'mcp tool failed');
       return { isError: true, content: [{ type: 'text', text: 'internal_error: unexpected server error' }] };
     }
+  };
+  /** Publish + update per user (all their tokens together). Throws a tool error, not HTTP 429: the call itself was fine. */
+  const publishAllowed = () => {
+    const r = limitsFor(ctx).publishPerUser.hit(actor.userId);
+    if (!r.ok) throw new DomainError('rate_limited', `too many publishes; try again in ${r.retryAfterSec}s`);
   };
   const artifactUrl = (entitySlug: string, slug: string) => `${ctx.config.appUrl}${artifactPath(entitySlug, slug)}`;
   /** For an artifact the caller already passed an access check on. */
@@ -89,6 +95,7 @@ export function buildMcpServer(ctx: Ctx, actor: Actor): McpServer {
       tags: z.array(z.string()).optional().describe('Tags to apply (entity-scoped; new names are created if you are an entity member)'),
     },
   }, run(async (a) => {
+    publishAllowed();
     const files = toFiles(a.kind, a);
     validateArtifactInput(ctx, { title: a.title, kind: a.kind, files }); // before any side effect such as creating the project
     const e = await resolveEntity(ctx, actor, a.entity);
@@ -103,6 +110,7 @@ export function buildMcpServer(ctx: Ctx, actor: Actor): McpServer {
     description: 'Publish a new version of an existing artifact. Old versions are kept.',
     inputSchema: { artifact_id: z.string(), ...body },
   }, run(async (a) => {
+    publishAllowed();
     const { artifact } = await getArtifact(ctx, actor, { artifactId: a.artifact_id });
     const version = await updateArtifact(ctx, actor, { artifactId: a.artifact_id, files: toFiles(artifact.kind, a), message: a.message });
     return { artifact_id: a.artifact_id, version: version.number, url: await artifactUrlById(a.artifact_id) };

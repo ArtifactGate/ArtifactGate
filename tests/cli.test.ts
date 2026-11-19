@@ -140,6 +140,16 @@ describe('ag cli', () => {
     expect(await main(['entities'], b.io)).toBe(0);
   });
 
+  it('explains a rate limit with the wait time', async () => {
+    let err = '';
+    const code = await main(['entities'], {
+      fetch: async () => new Response('{"error":"rate limited"}', { status: 429, headers: { 'retry-after': '42' } }),
+      env: { AG_URL: 'http://x', AG_TOKEN: token }, stdout: () => {}, stderr: (s: string) => { err += s; }, readConfig: async () => ({}),
+    });
+    expect(code).toBe(1);
+    expect(err).toMatch(/rate limited.*42 s/);
+  });
+
   it('does not follow redirects', async () => {
     let seen: RequestInit | undefined;
     const code = await main(['entities'], {

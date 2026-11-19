@@ -204,6 +204,7 @@ export async function main(argv, io = {}) {
       throw new Failure(`cannot reach ${url}/mcp: ${e.cause?.code ?? e.cause?.message ?? e.message} (redirects are not followed: set AG_URL to the final https URL)`);
     }
     if (res.status === 401) throw new Failure('unauthorized: the server rejected the token (check AG_TOKEN; it may be revoked or expired)');
+    if (res.status === 429) throw new Failure(`rate limited by the server: try again in ${res.headers.get('retry-after') ?? 'a few'} s`);
     if (res.status === 413) throw new Failure('request body too large: the server limits upload size (MAX_UPLOAD_BYTES)');
     const text = await res.text();
     let msg;
