@@ -1,4 +1,4 @@
-import { effectiveRole, type Role } from './access';
+import { effectiveRole, visibleProjectId, type Role } from './access';
 import type { Actor, Ctx } from './ctx';
 
 export type LibraryProject = { id: string; name: string; slug: string; entitySlug: string; entityName: string; role: Role; createdAt: string };
@@ -13,7 +13,7 @@ export type Library = {
 
 /**
  * Everything across all entities that the actor created, plus what others shared with them directly
- * (projects, and loose artifacts — artifacts inside a shared project are reached through the project).
+ * (projects, and artifacts — including single artifacts shared from inside a project, shown without the project).
  * Every row is re-checked with effectiveRole, so deleted, lost-access and out-of-token-scope items drop out.
  */
 export async function listLibrary(ctx: Ctx, actor: Actor): Promise<Library> {
@@ -34,7 +34,7 @@ export async function listLibrary(ctx: Ctx, actor: Actor): Promise<Library> {
       .where('a.deleted_at', 'is', null);
     b = q === 'created'
       ? b.where('a.created_by', '=', actor.userId)
-      : b.where('a.created_by', '!=', actor.userId).where('a.project_id', 'is', null)
+      : b.where('a.created_by', '!=', actor.userId)
         .where((eb) => eb.exists(eb.selectFrom('share_members as s').select('s.user_id')
           .where('s.target_type', '=', 'artifact').whereRef('s.target_id', '=', 'a.id').where('s.user_id', '=', actor.userId)));
     return b.orderBy('a.updated_at', 'desc').execute();
@@ -53,9 +53,11 @@ export async function listLibrary(ctx: Ctx, actor: Actor): Promise<Library> {
     for (const r of await artifactRows(q)) {
       const role = await effectiveRole(ctx, actor, { type: 'artifact', id: r.id });
       if (role) {
+        const shown = !!(await visibleProjectId(ctx, actor, r.project_id)); // artifact-only access: no project fields
         out.push({
           id: r.id, slug: r.slug, title: r.title, kind: r.kind, entitySlug: r.entitySlug, entityName: r.entityName,
-          projectId: r.project_id, projectSlug: r.projectSlug, projectName: r.projectName, role, updatedAt: r.updated_at,
+          projectId: shown ? r.project_id : null, projectSlug: shown ? r.projectSlug : null, projectName: shown ? r.projectName : null,
+          role, updatedAt: r.updated_at,
         });
       }
     }

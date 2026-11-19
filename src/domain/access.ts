@@ -57,6 +57,15 @@ export async function effectiveRole(ctx: Ctx, actor: Actor, target: Target, opts
   return role;
 }
 
+/**
+ * The project id as this actor may see it: null when they can't see the project (access only through an artifact
+ * share inside it). Artifact reads pass project_id through this so the project's existence never leaks.
+ */
+export async function visibleProjectId(ctx: Ctx, actor: Actor, projectId: string | null): Promise<string | null> {
+  if (!projectId) return null;
+  return (await effectiveRole(ctx, actor, { type: 'project', id: projectId })) ? projectId : null;
+}
+
 /** Throws NotFound when the actor has no access at all (no existence leak), Forbidden when the role is too low. */
 export async function requireRole(ctx: Ctx, actor: Actor, target: Target, min: Role, opts: { includeDeleted?: boolean } = {}): Promise<Role> {
   const role = await effectiveRole(ctx, actor, target, opts);

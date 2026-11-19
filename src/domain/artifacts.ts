@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import { sql, type Transaction } from 'kysely';
 import { extractSearchText } from '@/content/search-text';
 import type { ArtifactsTable, DB, VersionsTable } from '@/db/types';
-import { effectiveRole, isEntityMember, isInstanceAdmin, requireEntityCreator, requireRole } from './access';
+import { effectiveRole, isEntityMember, isInstanceAdmin, requireEntityCreator, requireRole, visibleProjectId } from './access';
 import { recordAudit } from './audit';
 import type { Actor, Ctx } from './ctx';
 import { InvalidInput, NotFound } from './errors';
@@ -120,7 +120,8 @@ export async function updateArtifact(ctx: Ctx, actor: Actor, input: { artifactId
 
 export async function getArtifact(ctx: Ctx, actor: Actor, input: { artifactId: string; version?: number }): Promise<{ artifact: Artifact; version: Version; files: FileMeta[] }> {
   await requireRole(ctx, actor, { type: 'artifact', id: input.artifactId }, 'viewer');
-  const artifact = await ctx.db.selectFrom('artifacts').selectAll().where('id', '=', input.artifactId).executeTakeFirstOrThrow();
+  const row = await ctx.db.selectFrom('artifacts').selectAll().where('id', '=', input.artifactId).executeTakeFirstOrThrow();
+  const artifact = { ...row, project_id: await visibleProjectId(ctx, actor, row.project_id) };
   let q = ctx.db.selectFrom('versions').selectAll().where('artifact_id', '=', input.artifactId);
   q = input.version === undefined ? q.where('id', '=', artifact.current_version_id!) : q.where('number', '=', input.version);
   const version = await q.executeTakeFirst();
@@ -138,7 +139,7 @@ export async function readArtifactFile(ctx: Ctx, actor: Actor, input: { artifact
   return { bytes, contentType: f.contentType };
 }
 
-/** Artifacts the actor can view. Mirrors effectiveRole's rules in SQL so listing doesn't do N access checks. */
+/** Artifacts the actor can view. Mirrors effectiveRole's rules in SQL; project_id is null where the project is hidden. */
 export async function listArtifacts(ctx: Ctx, actor: Actor, input: { entityId?: string; projectId?: string }): Promise<ArtifactSummary[]> {
   const user = await ctx.db.selectFrom('users').select('status').where('id', '=', actor.userId).executeTakeFirst();
   if (!user || user.status !== 'active') return [];
@@ -147,7 +148,10 @@ export async function listArtifacts(ctx: Ctx, actor: Actor, input: { entityId?: 
     .select(['a.id', 'a.entity_id', 'a.project_id', 'a.slug', 'a.title', 'a.kind', 'a.updated_at'])
     .where('a.deleted_at', 'is', null);
   if (input.entityId) q = q.where('a.entity_id', '=', input.entityId);
-  if (input.projectId) q = q.where('a.project_id', '=', input.projectId);
+  if (input.projectId) {
+    if (!(await visibleProjectId(ctx, actor, input.projectId))) return [];
+    q = q.where('a.project_id', '=', input.projectId);
+  }
   if (actor.tokenEntityId) q = q.where('a.entity_id', '=', actor.tokenEntityId);
   if (actor.tokenProjectId) q = q.where('a.project_id', '=', actor.tokenProjectId);
   if (!admin) {
@@ -161,7 +165,13 @@ export async function listArtifacts(ctx: Ctx, actor: Actor, input: { entityId?: 
         ]))),
     ]));
   }
-  return q.orderBy('a.updated_at', 'desc').execute();
+  const rows = await q.orderBy('a.updated_at', 'desc').execute();
+  // ponytail: one access check per distinct project; fine for one entity's listing, fold into SQL if it shows up.
+  const visible = new Map<string, string | null>();
+  for (const r of rows) {
+    if (r.project_id && !visible.has(r.project_id)) visible.set(r.project_id, await visibleProjectId(ctx, actor, r.project_id));
+  }
+  return rows.map((r) => (r.project_id ? { ...r, project_id: visible.get(r.project_id)! } : r));
 }
 
 /** Version count per artifact id. Callers pass ids they already listed through listArtifacts (access-checked). */
