@@ -7,4 +7,5 @@ The two guides below are also published inside every ArtifactGate instance (buil
 - **[User guide](user/index.md)**: using the app, connecting agents (MCP, `ag` CLI, skill), CLI reference
 - **[Admin guide](admin/index.md)**: install, configuration, sign-in, Google groups, deployment, admin CLI
 - [Development](development.md): working on ArtifactGate itself
+- [Roadmap](roadmap.md) (done, next, review notes) and [backlog](backlog.md) (every open item, prioritised); implementation [plans/](plans/)
 - Internal design notes: [design.md](design.md) (UI) and [specs/](specs/) (product design and phase plans)

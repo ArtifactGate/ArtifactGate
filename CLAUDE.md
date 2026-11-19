@@ -2,7 +2,11 @@
 
 Self-hosted artifact server shared by coding agents over MCP. Free/open stack only — no paid or vendor-locked dependency in any code path.
 
-Spec: `docs/specs/2026-11-16-artifactgate-design.md`. Roadmap + plans: `~/Project/tasks/ArtifactGate/` (outside repo).
+Spec: `docs/specs/2026-11-16-artifactgate-design.md`.
+
+## Project tracking (in the repo: several collaborators)
+- `docs/roadmap.md` (done / next / review notes), `docs/backlog.md` (every open item, P1–P3), plans in `docs/plans/`, designs in `docs/specs/`. This repo overrides the global "tasks outside the repo" rule: write plans and roadmap updates here, and tick roadmap/backlog items in the same commit as the work.
+- Personal workflow lessons stay outside the repo (`~/Project/tasks/ArtifactGate/lessons.md`).
 
 ## Stack
 Next.js (App Router) + TypeScript, Tailwind v4 + shadcn/ui (Radix base, zinc neutrals + indigo accent per docs/design.md, lucide icons), Kysely (Postgres **and** SQLite, chosen by `DB_DIALECT`), local-disk content-addressed blob store, `@modelcontextprotocol/sdk` at `/mcp`, pino, Vitest.

@@ -1,0 +1,89 @@
+# ArtifactGate — full backlog (2026-11-19)
+
+Every known open item, prioritised. Roadmap and history: [roadmap.md](roadmap.md). Tick items in the same commit as the work.
+
+Sources: gap analysis vs plannotator/artifact-server v0.1.2 (`~/Project/open-source/artifact-server`), our spec §11 (post-v1 TODO), roadmap Phase 7, known bugs, deferred review minors. Vendor-locked items from upstream are listed last and excluded (free/open stack rule).
+
+Priority: **P1** = needed to run it for real / users will hit it soon · **P2** = clear value, upstream has it · **P3** = nice to have.
+
+## 1. Ship (Phase 7, unfinished)
+- [x] P1 Health + readiness endpoints — done 2026-11-19 (branch ship-basics) (`/health`, `/ready`), graceful SIGTERM drain (upstream has both)
+- [x] P1 Multi-arch Docker image — done 2026-11-19 (must include `docs/`, `cli/`, `skills/`, mermaid bundle), compose file (SQLite) + compose (Postgres)
+- [x] P1 Rate limits — done 2026-11-19 (login, MCP, downloads, `/auth/login/*` DB writes)
+- [x] P1 CI (lint, typecheck, both test suites, build) — first run green 2026-11-19 (run 44446867363: test 5.1 min, image 3.3 min; ghcr.io/marvello/artifactgate:latest + sha-28e65dc), dependency audit
+- [ ] P2 k8s manifests / Helm chart (homelab k3s)
+- [ ] P2 Playwright e2e smoke (sign-in, publish, view, comment, link)
+- [ ] P2 Backup/restore scripts (DB + STORAGE_PATH) (upstream: compose backup/restore)
+- [ ] P3 Signed image + SBOM + provenance (upstream)
+
+- Ship-basics review minors (deferred 2026-11-19): shared NAT behind one bad-token agent blocks all tokens from that IP (documented); MCP auth check/count straddle an await (burst overshoot); pnpm version in Dockerfile + postgres CI digest not under Dependabot; runner label ubuntu-24.04 vs standard 26.04; rate-limited SSO start shows raw JSON; /readyz has no DB timeout and doesn't log failures; pg pool has no 'error' handler (uncaughtException when Postgres restarts, recovers)
+
+## 2. Gaps vs the original (they have, we don't)
+
+### Agent integration
+- [ ] P1 **Send feedback to the agent**: "Send to agent" on threads → dispatch queue the agent picks up (upstream: dispatch inbox MCP tool, agent bridge protocol, claim leases, undo/cancel). Same as our §11 "live agent feedback push".
+- [ ] P2 More MCP tools: version list, diff between versions, restore a version as current, delete artifact, get/update/delete a single comment, project create/rename, capabilities (limits + enabled features)
+- [ ] P2 Optimistic concurrency on update (`expected_version`: refuse if someone published in between)
+- [ ] P2 Large uploads: staged upload (create → put files → commit, sha256 per file, idempotency key) instead of one JSON body (current cap is the JSON envelope)
+- [ ] P2 MCP OAuth 2.1 (protected-resource metadata, dynamic client registration) so agents log in without pasting tokens (our §11)
+- [ ] P2 CLI: `ag auth login` (browser sign-in, OS credential store, named profiles), `ag connect/doctor <claude|codex|cursor>` to register MCP for you
+- [ ] P3 Agent presence (avatar with activity state)
+- [ ] P3 WebMCP tools in the viewer (browser agents)
+- [ ] P3 Tool-result nudges (tell the agent about queued feedback in any tool reply)
+
+### Artifacts
+- [ ] P1 **More formats**: images, PDF, audio/video (native browser view), any other file as download; static multi-page sites already work
+- [ ] P2 Download a version (single file raw, multi-file as ZIP)
+- [ ] P2 Restore an old version as current ("Make current" = new version with old content)
+- [ ] P2 File-level diff for multi-file versions: added / removed / renamed / changed, binary size + hash
+- [ ] P3 Manifest hardening: reject case- and Unicode-normalisation path collisions
+- [ ] P3 Linked local files (watch a local file, capture as version) — local installs only
+
+### Viewer / collaboration
+- [ ] P2 Comment drafts survive reload
+- [ ] P2 Live comment updates (polling) while the page is open
+- [ ] P2 Point/region comments on images (upstream: x/y anchor); we only anchor text quotes
+- [ ] P2 Per-artifact activity tab (who published/commented/resolved)
+- [ ] P3 Bulk clear/resolve comments
+- [ ] P3 Light/dark toggle (we follow the OS only)
+
+### Sharing / auth / organisation
+- [ ] P2 Project rename, archive/unarchive
+- [ ] P2 Browse: filter "has open comments", sort by latest comment
+- [ ] P2 Service accounts (API keys not tied to a person), key rotate; tokens narrowed to one project in the UI
+- [ ] P3 Public read-only links (unlisted, noindex, current version; admin switch + "make all private") — our spec said skip; revisit only if wanted
+- [ ] P3 Local single-user mode (no login on loopback)
+
+### Ops
+- [ ] P2 S3-compatible storage driver (MinIO etc.); P3 GCS, Azure Blob (our §11)
+- [ ] P2 Integrity check command (every version file's blob present + hash ok), support bundle
+- [ ] P3 OpenTelemetry traces/metrics
+
+## 3. Our own post-v1 list (spec §11, not in upstream)
+- [ ] P3 MySQL / MariaDB / SQL Server / Oracle adapters
+- [ ] P3 Git export of artifact history (free alternative to upstream's Cloudflare Artifacts mirror)
+- [ ] P3 Per-view audit / view analytics
+- [ ] P3 Multi-replica: leader-locked jobs (gc, group sync, docs seed), shared rate limiter
+- [ ] P3 Per-entity custom sign-in providers
+- [ ] P3 TOTP 2FA for password accounts
+
+## 4. Known bugs
+- [x] P1 **group-sync timestamp tie** (fixed 2026-11-19 on branch fix-group-sync-tie: start time bumped past stored rows; deterministic test): two syncs in the same millisecond → `checked_at < startedAt` misses stale rows; stale group role can survive (`src/jobs/group-sync.ts:144,148`); also the flaky test
+- [ ] P2 `.gitignore` `.env*` also ignores `.env.example` (add `!.env.example`); `.env.example` not checked against docs/admin/configuration.md
+- [ ] P2 Phase 5 Google groups never tested against a real Workspace
+
+## 5. Deferred review minors (grouped; details in [roadmap.md](roadmap.md) reviews)
+- Auth/sign-in: logout has no Origin check; login while signed in doesn't revoke old session; JWKS refetched per login; RFC 9207 `iss` check; IdP issuer not unique / slash variants; updateIdp validation; IdP secret can't be cleared; decryptSecret tag/IV length; invite page reflects `?error=` text; last-admin/owner checks without row locks; self-deactivation / last instance admin guard; concurrent first logins via two IdPs
+- Tokens: createTokenAction unrelated entityId; tokens not project-narrowable in UI; throttle `last_used_at` writes
+- Invites/sharing: artifact invites survive a move; purged artifacts leave invite rows; expired invites shown as Pending; instance admin not entity member treated as external at accept
+- Content/viewer: `<a download>` links handed to sibling lookup; extra `version_files` query per page; link resolver loads more than needed; `%2F` decodes to `/`; artifact JS can forge pending selection (inert); comments panel flicker on wide screens
+- Tags: concurrent renames → 500; publish + tags not atomic; collaborators can confirm guessed tag names; huge IN-lists; checkbox ids with spaces
+- Built-in docs: orphan entity on crash/race; builtin shares unaudited; deactivated system user logs an error each start; last-admin on built-in entity untested
+- CLI: symlinks skipped silently; stack traces on local I/O errors; help "([] clears)"; `--quote ""` drops anchor
+- Misc: slug race → internal_error; create-entity CLI not atomic; GC stat→rm race; listDeletedArtifacts N queries; vitest.config ESM warning; fsync blobs; 375px layout never checked
+
+## 6. Upstream features we won't copy (vendor-locked)
+WorkOS AuthKit login/OAuth · Cloudflare Workers/D1/R2 deploy · Cloudflare Artifacts git mirror · Cloudflare Access as IdP · AWS/GCP Pulumi stacks (a generic Helm chart covers them) · Claude Code Channels bridge (research preview) · Astro marketing site on Cloudflare
+
+## What we have that upstream doesn't (for context)
+Markdown rendering + Mermaid, print/present, entities with per-project roles and external collaborators, Google Workspace groups/domains, email+password, tags with all/any filter, content search (⌘K), audit log UI + CSV, links between artifacts, built-in user/admin guides, dependency-free `ag` CLI.
