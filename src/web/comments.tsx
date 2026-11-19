@@ -26,7 +26,7 @@ const useActions = () => useContext(ActionsCtx)!;
 type Ctx = { open: boolean; setOpen: (v: boolean) => void };
 const CommentsCtx = createContext<Ctx>({ open: false, setOpen: () => {} });
 
-/** Holds the panel's open/closed state for the toolbar toggle and the panel. Open by default on wide screens. */
+/** Holds the panel's open/closed state for the toolbar toggle and the panel. Open by default on wide screens when there are comments. */
 const WIDE = '(min-width: 1024px)';
 const subscribeWide = (cb: () => void) => {
   const m = window.matchMedia(WIDE);
@@ -34,11 +34,11 @@ const subscribeWide = (cb: () => void) => {
   return () => m.removeEventListener('change', cb);
 };
 
-export function CommentsProvider({ children }: { children: ReactNode }) {
-  // Until the user toggles, follow the screen width (server render: closed, then opens on wide screens).
+export function CommentsProvider({ hasComments, children }: { hasComments: boolean; children: ReactNode }) {
+  // Until the user toggles, follow the screen width (server render: closed, then opens on wide screens if there are comments).
   const wide = useSyncExternalStore(subscribeWide, () => window.matchMedia(WIDE).matches, () => false);
   const [choice, setOpen] = useState<boolean | null>(null);
-  const open = choice ?? wide;
+  const open = choice ?? (wide && hasComments);
   return <CommentsCtx.Provider value={{ open, setOpen }}>{children}</CommentsCtx.Provider>;
 }
 

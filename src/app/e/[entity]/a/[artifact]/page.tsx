@@ -48,7 +48,7 @@ export default async function ArtifactPage({ params, searchParams }: PageProps<'
 
   return (
     // Full-height viewer under the 3.5rem top bar.
-    <CommentsProvider>
+    <CommentsProvider hasComments={threads.length > 0}>
     <ChromeProvider>
     <main className="flex h-[calc(100dvh-3.5rem)] flex-col">
       <ViewerToolbar>
