@@ -7,6 +7,7 @@ import { getCtx } from '@/runtime';
 
 // GET is forced by the OIDC redirect; the single-use, cookie-bound login attempt (state + PKCE) is the CSRF guard.
 export async function GET(req: NextRequest) {
+  void req.url; // touch the request first: keeps this handler out of build-time prerendering (getCtx needs runtime config)
   const ctx = await getCtx();
   const redirect = (to: string, ...cookies: string[]) => {
     const headers = new Headers({ Location: new URL(to, ctx.config.appUrl).toString(), 'Cache-Control': 'no-store' });

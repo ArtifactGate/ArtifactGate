@@ -1,12 +1,55 @@
 # Deployment
 
-ArtifactGate is one Node process (Next.js) plus a database and a folder of files. It runs on any host. A Docker image and Kubernetes manifests are planned; until then:
+ArtifactGate is one Node process (Next.js) plus a database and a folder of files. It runs on any host.
+
+## Docker (recommended)
+
+The image `ghcr.io/marvello/artifactgate` (tags `latest`, `sha-<commit>`) runs on amd64 and arm64, as a non-root user, with everything it needs inside (built-in guides, CLI and skill downloads, Mermaid). Data lives in `/data` (SQLite database + files) unless you point it elsewhere.
+
+```sh
+cp .env.example .env      # set APP_URL, CONTENT_DOMAIN, APP_SECRET, sign-in settings
+docker compose up -d      # SQLite, data in the "data" volume, app on 127.0.0.1:3000
+```
+
+Postgres instead: set `POSTGRES_PASSWORD` in `.env`, then `docker compose -f docker-compose.yml -f docker-compose.postgres.yml up -d`.
+
+The admin CLI is inside the image: `docker compose exec app node admin.mjs create-admin --email you@example.com` (same commands as [`pnpm admin`](admin-cli.md)).
+
+The repo's GitHub Actions workflow (`.github/workflows/ci.yml`) tests every push and publishes the image from `main`.
+
+## Without Docker
+
+Node 26 LTS and pnpm 9:
 
 ```sh
 pnpm install --frozen-lockfile
 pnpm build
-pnpm start            # listens on $PORT (default 3000)
+node .next/standalone/server.js   # or pnpm start; listens on $PORT (default 3000)
 ```
+
+The standalone server reads `docs/`, `cli/`, `skills/` and `node_modules/mermaid/dist/mermaid.min.js` from its working folder: run it from the repo root, or copy them next to it as the Dockerfile does.
+
+## Health checks
+
+- `GET /healthz`: the process answers (liveness).
+- `GET /readyz`: the database answers and storage takes a write; 503 with the failing check otherwise (readiness).
+
+Both work on any host name (probes call by IP) and need no sign-in. The image's Docker `HEALTHCHECK` uses `/healthz`.
+
+## Rate limits
+
+Fixed limits, kept in memory (one replica):
+
+| What | Limit |
+|---|---|
+| Bad API tokens per client IP | 20 / minute, then that IP gets 429 until the minute passes |
+| MCP / CLI calls per API token | 120 / minute |
+| Publishing (new artifacts + versions) per user | 30 / minute (agents get a `rate_limited` tool error) |
+| SSO sign-in starts per client IP | 20 / minute |
+| Password sign-in | 5 wrong passwords per email (and per IP) → 15-minute lock |
+| Forgot password | 3 / hour per email, 10 / hour per IP |
+
+Per-IP limits only apply when `CLIENT_IP_HEADER` is set ([Configuration](configuration.md)).
 
 Migrations run on startup. Put a reverse proxy with TLS in front (Caddy, nginx, Traefik), forwarding **both** the app host and the wildcard content host to the app.
 
@@ -56,3 +99,4 @@ Back up together:
 - [ ] `CLIENT_IP_HEADER` matches your proxy, or is unset.
 - [ ] Mail configured, or you're fine copying invite links by hand.
 - [ ] Backups of database + `STORAGE_PATH` scheduled.
+- [ ] Your orchestrator probes `/readyz` (readiness) and `/healthz` (liveness).

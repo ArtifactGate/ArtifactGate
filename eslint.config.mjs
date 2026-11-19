@@ -13,6 +13,7 @@ const eslintConfig = defineConfig([
     "build/**",
     "next-env.d.ts",
     ".agents/**", // installed agent skills (gitignored)
+    "dist/**", // bundled admin CLI (pnpm build:admin)
   ]),
 ]);
 

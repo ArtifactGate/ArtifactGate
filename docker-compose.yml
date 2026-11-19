@@ -1,0 +1,21 @@
+# ArtifactGate on SQLite: one container, data in the "data" volume.
+#   cp .env.example .env   # set APP_URL, CONTENT_DOMAIN, APP_SECRET (and sign-in settings)
+#   docker compose up -d
+# Postgres instead: docker compose -f docker-compose.yml -f docker-compose.postgres.yml up -d
+services:
+  app:
+    image: ghcr.io/marvello/artifactgate:latest
+    build: .
+    env_file: .env
+    environment:
+      DB_DIALECT: sqlite
+      DATABASE_URL: file:/data/artifactgate.db
+      STORAGE_PATH: /data/blobs
+    ports:
+      - "127.0.0.1:3000:3000" # put your reverse proxy (TLS, app host + wildcard content host) in front
+    volumes:
+      - data:/data
+    restart: unless-stopped
+
+volumes:
+  data: {}

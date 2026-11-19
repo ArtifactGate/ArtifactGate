@@ -1,0 +1,21 @@
+# Keep secrets and local state out of the build context.
+**/.env*
+!.env.example
+.git
+node_modules
+.next
+dist
+data
+coverage
+*.tsbuildinfo
+.superpowers
+.agents
+.audit
+.vercel
+.DS_Store
+# Internal notes stay out of the image (only docs/user and docs/admin are published in the app).
+docs/specs
+docs/design.md
+docs/development.md
+docs/README.md
+tests

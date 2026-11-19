@@ -10,7 +10,8 @@
     "test": "TEST_DB_DIALECT=sqlite vitest run",
     "test:pg": "TEST_DB_DIALECT=postgres TEST_DATABASE_URL=postgres://artifactgate:artifactgate@localhost:55432/artifactgate_test vitest run",
     "typecheck": "next typegen && tsc --noEmit",
-    "admin": "tsx scripts/admin.mts"
+    "admin": "tsx scripts/admin.mts",
+    "build:admin": "esbuild scripts/admin.mts --bundle --platform=node --format=esm --target=node26 --external:better-sqlite3 --external:pg-native --outfile=dist/admin.mjs --banner:js=\"import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);\""
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
@@ -48,6 +49,7 @@
     "@types/pg": "^8.23.1",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "esbuild": "0.28.2",
     "eslint": "^9",
     "eslint-config-next": "16.4.6",
     "shadcn": "^4.23.0",
@@ -61,7 +63,10 @@
     "overrides": {
       "glob@>=9 <14.0.2": "^14.0.2",
       "minimatch@>=7 <11.0.1": "^11.0.1"
-    }
+    },
+    "neverBuiltDependencies": [
+      "better-sqlite3"
+    ]
   },
   "engines": {
     "node": ">=26.13"

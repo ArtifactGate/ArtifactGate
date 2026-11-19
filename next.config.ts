@@ -2,6 +2,8 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   cacheComponents: true,
+  // Self-contained server for the Docker image (Dockerfile copies .next/standalone).
+  output: 'standalone',
   partialPrefetching: true,
   turbopack: { root: __dirname },
   // Content-host URLs end in '/' (relative links in artifacts resolve against it); src/proxy.ts redirects app paths itself.
