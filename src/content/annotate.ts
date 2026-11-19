@@ -1,5 +1,5 @@
 /**
- * Selection bridge injected into artifact HTML on the content host. It reports text selections and the scroll
+ * Selection bridge injected into artifact HTML on the content host. It reports the open page, text selections and the scroll
  * position to the viewer (parent), highlights a quote on request, and prints on request. It runs inside the sandboxed, opaque-origin frame,
  * so it can only talk to the parent through postMessage; everything it sends is treated as untrusted.
  */
@@ -10,6 +10,7 @@ const embed = (v: unknown) => JSON.stringify(v).replace(/</g, '\\u003c');
 export function annotatorScript(opts: { appOrigin: string; file: string; files: string[] }): string {
   return `(function(){
 var O=${embed(opts.appOrigin)},F=${embed(opts.file)},FILES=${embed(opts.files)},MAX=500,CTX=64;
+try{parent.postMessage({type:'ag:page',file:F},O)}catch(e){} // which page is open, for the viewer's Pages menu
 function send(q,p,s){try{parent.postMessage({type:'ag:selection',file:F,quote:q||'',prefix:p||'',suffix:s||''},O)}catch(e){}}
 function report(){
   var sel=window.getSelection();

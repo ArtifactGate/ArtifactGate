@@ -44,6 +44,17 @@ describe('loadViewer', () => {
     expect(v.frameSrc).toContain(`v-${v.version.id}.`);
   });
 
+  it('pages: one-file artifact lists just the entry; multi-file lists documents only', async () => {
+    expect((await loadViewer(ctx, { userId: 'v' }, { artifactId })).pages).toEqual(['index.html']);
+    const files = [
+      { path: 'index.md', content: '# Start', encoding: 'utf8' as const },
+      { path: 'install.md', content: '# Install', encoding: 'utf8' as const },
+      { path: 'logo.png', content: 'eA==', encoding: 'base64' as const },
+    ];
+    const { artifact } = await publishArtifact(ctx, { userId: 'm' }, { entityId: 'e1', projectId: 'p1', title: 'Guide', kind: 'markdown', files });
+    expect((await loadViewer(ctx, { userId: 'v' }, { artifactId: artifact.id })).pages).toEqual(['index.md', 'install.md']);
+  });
+
   it('stranger → NotFound', async () => {
     await expect(loadViewer(ctx, { userId: 'stranger' }, { artifactId })).rejects.toBeInstanceOf(NotFound);
   });

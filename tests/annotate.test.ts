@@ -29,6 +29,7 @@ describe('link hand-off', () => {
     const s = annotatorScript({ appOrigin: 'http://localhost:3000', file: 'index.md', files: ['index.md', 'x</script>.md'] });
     expect(s).toContain('["index.md","x\\u003c/script>.md"]');
     expect(s).toContain("type:'ag:open'");
+    expect(s).toContain("type:'ag:page',file:F");
   });
 });
 
@@ -90,13 +91,20 @@ describe('bridge click hand-off (behaviour)', () => {
     const window = { addEventListener: () => {} };
     const parent = { postMessage: (m: unknown) => posted.push(m) };
     new Function('window', 'document', 'parent', 'location', annotatorScript({ appOrigin: 'http://app', file: 'index.html', files }))(window, document, parent, location);
+    loaded = posted.splice(0); // the page-load report; these tests are about clicks
     let prevented = false;
     const a = { href: new URL(href, location).href, target: opts.target ?? '' };
     listeners.click({ button: 0, metaKey: !!opts.meta, ctrlKey: false, shiftKey: false, altKey: false, defaultPrevented: false,
       target: { closest: () => a }, preventDefault: () => { prevented = true; } });
     return { prevented, posted };
   }
+  let loaded: unknown[] = [];
   const page = 'http://v-1.content.localhost/t/TOK/index.html';
+
+  it('reports the open page on load (for the Pages menu)', () => {
+    click(['index.html'], page, '#x');
+    expect(loaded).toEqual([{ type: 'ag:page', file: 'index.html' }]);
+  });
   const files = ['index.html', 'about/index.html', 'a b.html', 'docs/guide.html'];
 
   it('hands a link to a non-file (sibling artifact) to the viewer', () => {

@@ -1,6 +1,7 @@
 import { effectiveRole, type Role } from '@/domain/access';
 import { getArtifact, type Artifact, type Version } from '@/domain/artifacts';
 import type { Actor, Ctx } from '@/domain/ctx';
+import { listPages } from '@/web/pages';
 import { contentUrl, mintContentToken } from './token';
 
 export type ViewerData = {
@@ -12,11 +13,13 @@ export type ViewerData = {
   role: Role;
   /** Owner of the artifact and, if it sits in a project, owner of that project too (see moveArtifact). */
   canMove: boolean;
+  /** Document files of this version for the Pages menu, entry first. */
+  pages: string[];
 };
 
 /** Everything the viewer page needs; mints a content token for this user and version. NotFound when not visible. */
 export async function loadViewer(ctx: Ctx, actor: Actor, input: { artifactId: string; version?: number }): Promise<ViewerData> {
-  const { artifact, version } = await getArtifact(ctx, actor, input); // access-checked (viewer+)
+  const { artifact, version, files } = await getArtifact(ctx, actor, input); // access-checked (viewer+)
   const role = (await effectiveRole(ctx, actor, { type: 'artifact', id: artifact.id }))!;
   const versions = await ctx.db.selectFrom('versions as v').innerJoin('users as u', 'u.id', 'v.created_by_user')
     .select(['v.number', 'v.message', 'v.created_at', 'u.name as author'])
@@ -36,5 +39,6 @@ export async function loadViewer(ctx: Ctx, actor: Actor, input: { artifactId: st
     frameSrc: contentUrl(ctx.config, { versionId: version.id, token, path: '' }),
     role,
     canMove,
+    pages: listPages(files.map((f) => f.path), artifact.kind === 'markdown' ? 'index.md' : 'index.html'),
   };
 }
