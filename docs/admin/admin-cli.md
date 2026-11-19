@@ -9,6 +9,7 @@
 | `create-entity --slug <s> --name <n> --admin-email <e>` | Create an entity with a first admin (created if needed). |
 | `create-token --email <e> --name <n> [--scope read\|write] [--entity <slug>]` | Mint an API token for an existing user. Printed once. Default scope `write`. |
 | `gc` | Purge artifacts deleted more than 30 days ago, unreferenced files, and expired audit events (normally daily). |
+| `seed-docs` | Publish the built-in User and Admin guides, or a new version if `docs/` changed (normally at startup). See [Deployment](deployment.md#built-in-guides). |
 | `group-sync` | Resolve every Google group grant now. Exit 1 if any failed. Needs [Google groups](google-groups.md) configured. |
 
 Example first-time setup: [Install](install.md).

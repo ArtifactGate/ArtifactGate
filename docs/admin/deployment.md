@@ -28,6 +28,19 @@ Run inside the app process, so run **one replica**:
 - Daily cleanup: purges artifacts deleted more than 30 days ago, files nothing references, and audit events older than `AUDIT_RETENTION_DAYS`. By hand: `pnpm admin gc`.
 - Google group sync every `GROUP_SYNC_INTERVAL` minutes, if configured. By hand: `pnpm admin group-sync`.
 
+## Built-in guides
+
+On first start ArtifactGate publishes its own documentation into a built-in entity **ArtifactGate** (slug `artifactgate`, or `artifactgate-docs` if that's taken), owned by a system user "ArtifactGate" (`docs@artifactgate.invalid`, which can't sign in):
+
+- **How to use** project → **User guide** (from `docs/user/`). Every user can read it: existing users when it's created, new users when their account is created. It appears under **Library → Shared with me**.
+- **Admin guide** project → **Admin guide** (from `docs/admin/`). Not shared: only instance admins see it.
+
+On every start the guides are compared with `docs/`; if anything changed (including `APP_URL`, which appears in the download links), a new version is published, so edits made in the app are replaced by the repo version (history is kept). Delete a guide and it is never recreated; remove someone's access to "How to use" and it isn't re-added. `pnpm admin seed-docs` runs the check by hand. Without a `docs/` folder nothing is published.
+
+The User guide links to `/downloads/ag.mjs` and `/downloads/SKILL.md` (signed-in users only), so people without repo access can install the CLI and the agent skill.
+
+The app reads `docs/`, `cli/ag.mjs`, `skills/artifactgate/SKILL.md` and `node_modules/mermaid/dist/mermaid.min.js` from its working folder: a container image must include them.
+
 ## Backups
 
 Back up together:

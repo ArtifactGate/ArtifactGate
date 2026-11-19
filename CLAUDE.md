@@ -14,13 +14,20 @@ Next.js (App Router) + TypeScript, Tailwind v4 + shadcn/ui (Radix base, zinc neu
 - `pnpm typecheck`, `pnpm lint`
 - SQLite: `createDb` creates the database file's folder; the blob store creates `STORAGE_PATH` on first write.
 - `pnpm tsx tests/helpers/stub-idp.ts --serve` — local stub OIDC provider on :4000 (`STUB_PORT`, `STUB_EMAIL`), auto-approves; dev/tests only
-- `pnpm admin <cmd>` — bootstrap CLI in `scripts/admin.mts` (create-admin, create-entity, create-token, migrate); runs as SYSTEM actor, never import it from HTTP code
+- `pnpm admin <cmd>` — bootstrap CLI in `scripts/admin.mts` (create-admin, create-entity, create-token, migrate, gc, group-sync, seed-docs); runs as SYSTEM actor, never import it from HTTP code
 
 ## Docs, CLI, skill
 - Docs are Markdown: `docs/user/` (User guide) and `docs/admin/` (Admin guide), each with `index.md`; both are also published into the app (see Built-in docs). Links stay inside their guide folder (`tests/docs.test.ts`), except the User guide download links `../../cli/ag.mjs` / `../../skills/artifactgate/SKILL.md`. Repo-only: `docs/development.md`, `docs/design.md`, `docs/specs/`. README keeps only the quick start + links. No docs site (repo is private).
 - `cli/ag.mjs`: dependency-free Node ≥18 file, an MCP JSON-RPC client of `/mcp` (same tokens, no second API). Keep it plain JS, no imports from `src/`.
 - Adding/changing an MCP tool in `src/mcp/server.ts` → update the `ag` command, `tests/cli.test.ts`, `docs/user/cli.md`, `docs/user/agents.md` tool table, and `skills/artifactgate/SKILL.md`.
 - New env var in `src/config.ts` → row in `docs/admin/configuration.md`.
+
+## Built-in docs
+- `src/jobs/builtin-docs.ts` (startup via `src/instrumentation.ts`, `pnpm admin seed-docs`): built-in entity "ArtifactGate", project "How to use" (User guide, viewer share `source='builtin'` for every user) and project "Admin guide" (no shares → instance admins only). Guides must be separate projects: access inside a project comes from the project's shares.
+- Owner is a system user `docs@artifactgate.invalid` (no identity/password). State in `instance_settings` (`DOCS_KEYS` in `src/domain/builtin-docs.ts`): steps resume after a crash; a deleted guide is never recreated or updated.
+- New users get the share inside `ensureUser` (`shareUserGuide`), the only user-creating function.
+- `/downloads/ag.mjs`, `/downloads/SKILL.md` (`src/content/downloads.ts`, fixed allowlist, session only). Absolute links in Markdown artifacts get `target="_blank"`.
+- A container image must ship `docs/`, `cli/`, `skills/`, and the mermaid bundle (all read from `process.cwd()`).
 
 ## Rules
 - Every query must work on both dialects. Portable column types only: ids `text`, timestamps ISO-8601 `text`, booleans `integer` 0/1, JSON `text`. Run both suites before committing DB changes.
