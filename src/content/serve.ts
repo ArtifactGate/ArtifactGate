@@ -47,7 +47,11 @@ export async function serveContentFile(ctx: Ctx, input: { versionId: string; tok
     : undefined;
   const html = isMarkdown ? new TextEncoder().encode(renderMarkdownPage(new TextDecoder().decode(bytes), v.title, { mermaidSrc })) : bytes;
   // HTML pages get the comment selection bridge (see src/content/annotate.ts); everything else is served as stored.
-  const body = isHtml ? injectAnnotator(html, { appOrigin, file: path }) : bytes;
+  // The bridge also needs the version's file list: links to anything else are handed to the viewer (sibling artifacts).
+  const files = isHtml
+    ? (await ctx.db.selectFrom('version_files').select('path').where('version_id', '=', input.versionId).execute()).map((f) => f.path).sort()
+    : [];
+  const body = isHtml ? injectAnnotator(html, { appOrigin, file: path, files }) : bytes;
   return new Response(body as BodyInit, {
     status: 200,
     headers: {

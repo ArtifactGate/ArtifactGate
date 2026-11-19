@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { annotatorScript, injectAnnotator } from '@/content/annotate';
 import { parseSelectionMessage } from '@/web/selection';
 
-const opts = { appOrigin: 'http://localhost:3000', file: 'docs/index.html' };
+const opts = { appOrigin: 'http://localhost:3000', file: 'docs/index.html', files: ['docs/index.html'] };
 
 describe('injectAnnotator', () => {
   it('always appends at the very end (never inside the document, e.g. a "</body>" in a script string)', () => {
@@ -17,10 +17,18 @@ describe('injectAnnotator', () => {
     expect(Array.from(out.slice(0, latin1.length))).toEqual(Array.from(latin1));
   });
   it('embeds app origin and file as JSON, safely escaped', () => {
-    const s = annotatorScript({ appOrigin: 'http://localhost:3000', file: 'a</script><b>.html' });
+    const s = annotatorScript({ appOrigin: 'http://localhost:3000', file: 'a</script><b>.html', files: [] });
     expect(s).toContain('"http://localhost:3000"');
     expect(s).not.toContain('</script><b>');
     expect(s).toContain('\\u003c/script>');
+  });
+});
+
+describe('link hand-off', () => {
+  it('embeds the version file list, escaped, and hands off other relative links as ag:open', () => {
+    const s = annotatorScript({ appOrigin: 'http://localhost:3000', file: 'index.md', files: ['index.md', 'x</script>.md'] });
+    expect(s).toContain('["index.md","x\\u003c/script>.md"]');
+    expect(s).toContain("type:'ag:open'");
   });
 });
 
@@ -63,7 +71,7 @@ describe('parseScrollMessage', () => {
 describe('bridge print/scroll', () => {
   it('prints only on a request from the parent window, and reports scroll to the app origin', async () => {
     const { annotatorScript } = await import('@/content/annotate');
-    const js = annotatorScript({ appOrigin: 'https://app.example', file: 'index.html' });
+    const js = annotatorScript({ appOrigin: 'https://app.example', file: 'index.html', files: ['index.html'] });
     expect(js).toContain("if(e.source===parent&&e.data&&e.data.type==='ag:print'){window.print();return}");
     expect(js).toContain("parent.postMessage({type:'ag:scroll',y:Math.round(window.scrollY)},O)");
   });

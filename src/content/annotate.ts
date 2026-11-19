@@ -7,9 +7,9 @@
 // JSON for embedding inside <script>: escape "<" so a value can never close the tag.
 const embed = (v: unknown) => JSON.stringify(v).replace(/</g, '\\u003c');
 
-export function annotatorScript(opts: { appOrigin: string; file: string }): string {
+export function annotatorScript(opts: { appOrigin: string; file: string; files: string[] }): string {
   return `(function(){
-var O=${embed(opts.appOrigin)},F=${embed(opts.file)},MAX=500,CTX=64;
+var O=${embed(opts.appOrigin)},F=${embed(opts.file)},FILES=${embed(opts.files)},MAX=500,CTX=64;
 function send(q,p,s){try{parent.postMessage({type:'ag:selection',file:F,quote:q||'',prefix:p||'',suffix:s||''},O)}catch(e){}}
 function report(){
   var sel=window.getSelection();
@@ -50,6 +50,20 @@ window.addEventListener('message',function(e){
     var el=r.startContainer.parentElement;if(el)el.scrollIntoView({block:'center',behavior:'smooth'});
   }
 });
+// A plain click on a relative link to something that isn't a file of this version (e.g. "q4-plan.md", a sibling
+// artifact) can't work inside the frame: hand it to the viewer, which resolves it within the project.
+document.addEventListener('click',function(e){
+  if(e.defaultPrevented||e.button!==0||e.metaKey||e.ctrlKey||e.shiftKey||e.altKey)return;
+  var a=e.target&&e.target.closest?e.target.closest('a[href]'):null;
+  if(!a||(a.target&&a.target!=='_self'))return;
+  var m=/^\\/t\\/[^/]+\\//.exec(location.pathname),u;
+  try{u=new URL(a.href)}catch(x){return}
+  if(!m||u.origin!==location.origin||u.pathname.indexOf(m[0])!==0)return;
+  var rel;try{rel=decodeURIComponent(u.pathname.slice(m[0].length))}catch(x){return}
+  if(!rel||FILES.indexOf(rel)>=0)return;
+  e.preventDefault();
+  try{parent.postMessage({type:'ag:open',href:rel.slice(0,512)},O)}catch(x){}
+});
 })();`;
 }
 
@@ -58,7 +72,7 @@ window.addEventListener('message',function(e){
  * appear inside an artifact's own scripts. Browsers parse trailing content into the body. Bytes are not
  * re-encoded, so the artifact's own charset is preserved.
  */
-export function injectAnnotator(html: Uint8Array, opts: { appOrigin: string; file: string }): Uint8Array {
+export function injectAnnotator(html: Uint8Array, opts: { appOrigin: string; file: string; files: string[] }): Uint8Array {
   const tag = new TextEncoder().encode(`<script>${annotatorScript(opts)}</script>`);
   const out = new Uint8Array(html.length + tag.length);
   out.set(html, 0);

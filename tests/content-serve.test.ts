@@ -65,6 +65,11 @@ describe('serveContentFile', () => {
     expect(body).toContain('<pre class="mermaid">');
   });
 
+  it('tells the bridge which files the version has', async () => {
+    const body = await (await serve('index.html')).text();
+    expect(body).toContain('["assets/app.css","index.html"]');
+  });
+
   it('markdown entry is rendered to HTML with escaped title', async () => {
     const res = await serve('', mdVersion);
     expect(res.headers.get('content-type')).toBe('text/html; charset=utf-8');

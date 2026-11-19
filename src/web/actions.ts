@@ -20,6 +20,7 @@ import { deleteTag, mergeTags, renameTag, setTags } from '@/domain/tags';
 import { safeReturnTo } from '@/auth/oidc';
 import { removeShareMember, setShareMember } from '@/domain/sharing';
 import { deactivateUser, findUserIdByEmail, normalizeEmail, reactivateUser } from '@/domain/users';
+import { resolveArtifactLink } from '@/domain/links';
 import { getCtx } from '@/runtime';
 import { currentActor, requireUser } from './session';
 
@@ -82,6 +83,23 @@ async function run<T>(core: Core<T>, fd: FormData, view: (r: T) => ActionState):
   }
   revalidatePath('/', 'layout');
   return result;
+}
+
+// ── Links between artifacts ─────────────────────────────────────────────────
+
+/** Read-only: where a link clicked inside an artifact points (sibling artifact in its project). Args are untrusted. */
+export async function openArtifactLink(artifactId: unknown, href: unknown): Promise<{ url?: string; error?: string }> {
+  'use server';
+  const ctx = await getCtx();
+  const user = await requireUser();
+  const link = String(href ?? '').slice(0, 512);
+  try {
+    return { url: await resolveArtifactLink(ctx, currentActor(user), { artifactId: String(artifactId ?? ''), href: link }) };
+  } catch (e) {
+    if (e instanceof DomainError) return { error: `No artifact “${link}” in this project.` };
+    ctx.log.error({ err: JSON.stringify(e instanceof Error ? e.message : String(e)) }, 'open link failed');
+    return { error: 'Something went wrong' };
+  }
 }
 
 // ── Projects ────────────────────────────────────────────────────────────────

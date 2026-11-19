@@ -25,3 +25,10 @@ export function parseScrollMessage(data: unknown): number | null {
   const m = data as Record<string, unknown>;
   return m.type === 'ag:scroll' && typeof m.y === 'number' && Number.isFinite(m.y) && m.y >= 0 ? m.y : null;
 }
+
+/** A link the artifact frame couldn't open itself (untrusted): a non-empty string of at most 512 chars, or null. */
+export function parseOpenMessage(data: unknown): string | null {
+  if (!data || typeof data !== 'object') return null;
+  const m = data as Record<string, unknown>;
+  return m.type === 'ag:open' && typeof m.href === 'string' && m.href.length > 0 && m.href.length <= 512 ? m.href : null;
+}

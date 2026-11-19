@@ -2,19 +2,23 @@
 
 import { createContext, useCallback, useContext, useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { CheckIcon, MessageSquareIcon, QuoteIcon, RotateCcwIcon, XIcon } from 'lucide-react';
+import { useRouter } from 'next/navigation';
+import { toast } from 'sonner';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import type { Anchor, CommentView, Thread } from '@/domain/comments';
 import { cn } from '@/lib/utils';
 import type { ActionState } from './actions';
-import { parseSelectionMessage } from './selection';
+import { parseOpenMessage, parseSelectionMessage } from './selection';
 import { ActionForm } from './ui';
 import { FRAME_ID, frameWindow, ShowToolbarButton } from './viewer-chrome';
 
 
 type ServerAction = (prev: ActionState, fd: FormData) => Promise<ActionState>;
 /** Server actions are passed in from the (server) page; client modules can't import inline server functions. */
+type OpenLink = (artifactId: string, href: string) => Promise<{ url?: string; error?: string }>;
+
 export type CommentActions = { add: ServerAction; reply: ServerAction; edit: ServerAction; remove: ServerAction; resolve: ServerAction };
 const ActionsCtx = createContext<CommentActions | null>(null);
 const useActions = () => useContext(ActionsCtx)!;
@@ -49,8 +53,23 @@ export function CommentsToggle({ openCount }: { openCount: number }) {
 }
 
 /** The sandboxed artifact frame plus the comments panel beside it (overlay on narrow screens). */
-export function ViewerBody({ frameSrc, title, ...panel }: { frameSrc: string; title: string } & PanelProps) {
+export function ViewerBody({ frameSrc, title, openLink, ...panel }: { frameSrc: string; title: string; openLink: OpenLink } & PanelProps) {
   const { open } = useContext(CommentsCtx);
+  const router = useRouter();
+
+  // Links the frame can't open itself (sibling artifacts): only from our own frame, validated, resolved by the server.
+  useEffect(() => {
+    const onMessage = async (e: MessageEvent) => {
+      if (e.source !== frameWindow()) return;
+      const href = parseOpenMessage(e.data);
+      if (!href) return;
+      const r = await openLink(panel.artifactId, href);
+      if (r.url) router.push(r.url);
+      else toast.error(r.error ?? 'Something went wrong');
+    };
+    window.addEventListener('message', onMessage);
+    return () => window.removeEventListener('message', onMessage);
+  }, [openLink, panel.artifactId, router]);
   return (
     <div className="relative flex min-h-0 flex-1">
       <div className="relative min-w-0 flex-1">

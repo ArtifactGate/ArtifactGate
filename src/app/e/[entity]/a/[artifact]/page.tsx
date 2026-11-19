@@ -14,7 +14,7 @@ import { tagEditorData, tagsFor } from '@/domain/tags';
 import { KindBadge } from '@/web/kind-icon';
 import { TagEditor, TagList } from '@/web/tags';
 import {
-  addCommentForm, deleteArtifactForm, deleteCommentForm, editCommentForm, moveArtifactForm, NONE, replyCommentForm, resolveCommentForm, setTagsForm,
+  addCommentForm, deleteArtifactForm, deleteCommentForm, editCommentForm, moveArtifactForm, NONE, openArtifactLink, replyCommentForm, resolveCommentForm, setTagsForm,
 } from '@/web/actions';
 import { CommentsProvider, CommentsToggle, ViewerBody } from '@/web/comments';
 import { ChromeProvider, CollapseToolbarButton, PresentButton, PrintButton, ViewerToolbar } from '@/web/viewer-chrome';
@@ -129,6 +129,7 @@ export default async function ArtifactPage({ params, searchParams }: PageProps<'
         threads={threads}
         canComment={roleAtLeast(v.role, 'commenter')}
         actions={{ add: addCommentForm, reply: replyCommentForm, edit: editCommentForm, remove: deleteCommentForm, resolve: resolveCommentForm }}
+        openLink={openArtifactLink}
       />
     </main>
     </ChromeProvider>
