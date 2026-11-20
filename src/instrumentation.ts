@@ -17,13 +17,19 @@ export async function register() {
   setTimeout(gc, 5 * 60_000).unref(); // also shortly after boot, so frequently redeployed servers still collect
   setInterval(gc, DAY).unref();
 
-  // Docs seeding and group sync need a working context. If the database isn't reachable at boot, keep trying
-  // (logged) instead of silently never starting them for the life of the process.
-  const start = (ctx: Awaited<ReturnType<typeof getCtx>>) => startJobs(ctx).catch((err) => ctx.log.error({ err: String(err) }, 'startup jobs failed'));
-  const tryStart = () => getCtx().then(start, (err) => {
-    console.error('startup jobs waiting for the database:', String(err));
-    setTimeout(tryStart, 30_000).unref();
-  });
+  // Docs seeding and group sync need a working context. If the database isn't reachable at boot, keep trying with
+  // a growing delay (30 s → 10 min) instead of silently never starting them. Invalid config can't fix itself: no retry.
+  const { ConfigError } = await import('./config');
+  let delay = 30_000;
+  const tryStart = (): Promise<void> => getCtx().then(
+    (ctx) => startJobs(ctx).catch((err) => ctx.log.error({ err: String(err) }, 'startup jobs failed')),
+    (err) => {
+      if (err instanceof ConfigError) return console.error('startup jobs not started: invalid configuration:', err.message);
+      console.error(`startup jobs waiting for the database (retry in ${delay / 1000}s):`, String(err));
+      setTimeout(tryStart, delay).unref();
+      delay = Math.min(delay * 2, 10 * 60_000);
+    },
+  );
   await tryStart();
 }
 

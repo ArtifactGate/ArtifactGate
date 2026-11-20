@@ -185,7 +185,8 @@ export async function updateEntitySettings(
   await requireEntityAdmin(ctx, actor, entityId);
   const set: { name?: string; allow_external_sharing?: 0 | 1 } = {};
   if (input.name !== undefined) {
-    checkEntityName(input.name);
+    const cur = await ctx.db.selectFrom('entities').select('name').where('id', '=', entityId).executeTakeFirst();
+    if (input.name.trim() !== cur?.name) checkEntityName(input.name); // an older, longer name can stay while other settings change
     set.name = input.name.trim();
   }
   if (input.allowExternalSharing !== undefined) set.allow_external_sharing = input.allowExternalSharing ? 1 : 0;

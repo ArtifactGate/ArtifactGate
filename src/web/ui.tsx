@@ -144,7 +144,15 @@ export function AuthForm({ action, children, className }: { action: ServerAction
  */
 export function KeepInput(props: Omit<ComponentProps<typeof Input>, 'value' | 'defaultValue' | 'onChange'>) {
   const [value, setValue] = useState('');
-  return <Input {...props} value={value} onChange={(e) => setValue(e.target.value)} />;
+  const ref = useRef<HTMLInputElement>(null);
+  // Autofill can set the field without an input event: take the field's own value when the form is submitted.
+  useEffect(() => {
+    const form = ref.current?.form;
+    const capture = () => ref.current && setValue(ref.current.value);
+    form?.addEventListener('submit', capture, true);
+    return () => form?.removeEventListener('submit', capture, true);
+  }, []);
+  return <Input {...props} ref={ref} value={value} onChange={(e) => setValue(e.target.value)} />;
 }
 
 export function CopyButton({ text, label = 'Copy', className }: { text: string; label?: string; className?: string }) {

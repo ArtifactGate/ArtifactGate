@@ -29,6 +29,11 @@ export function tryAttempt(keys: string[], now = Date.now()): boolean {
   return true;
 }
 export const clearAttempts = (keys: string[]) => keys.forEach((k) => fails.delete(k));
+/** Takes back one counted attempt (a success shouldn't count against a shared key such as the client IP). */
+export const undoAttempt = (keys: string[]) => keys.forEach((k) => {
+  const e = fails.get(k);
+  if (e && e.count > 0) e.count--;
+});
 
 export type PasswordLoginResult = { userId: string } | { refused: 'invalid' | 'locked' | 'disabled' };
 
@@ -67,8 +72,10 @@ export async function passwordLogin(ctx: Ctx, input: { email: string; password: 
   }
   if (!result.ok) return fail(row.id);
 
-  // Only this account's counter: clearing the IP's would let one valid login reset an attacker's guesses at others.
+  // This account's counter is cleared; the IP's only loses this one attempt. Clearing it would let one valid login wipe
+  // an attacker's guesses at other accounts; keeping the count would lock out an office NAT after 5 good sign-ins.
   clearAttempts([`email:${email}`]);
+  if (input.ip) undoAttempt([`ip:${input.ip}`]);
   if (result.needsRehash) {
     const h = await hashWithCheckedPepper(ctx, input.password);
     await ctx.db.updateTable('password_credentials').set({ ...h, updated_at: new Date().toISOString() }).where('user_id', '=', row.id).execute();

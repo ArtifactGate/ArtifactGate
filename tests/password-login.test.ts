@@ -90,8 +90,20 @@ describe('passwordLogin', () => {
     const { ctx, id, email, ip } = await setup();
     await withPassword(ctx, id);
     for (let i = 0; i < 4; i++) await passwordLogin(ctx, { email: `victim${i}-${n}@x.com`, password: 'guess guess guess', ip });
-    expect(await passwordLogin(ctx, { email, password: PW, ip })).toEqual({ userId: id }); // the 5th attempt from this IP
+    expect(await passwordLogin(ctx, { email, password: PW, ip })).toEqual({ userId: id }); // gives back only its own count
+    // Had the success cleared the IP counter, 5 more guesses would be evaluated; instead only one is.
+    expect(await passwordLogin(ctx, { email: `victim8-${n}@x.com`, password: 'guess guess guess', ip })).toEqual({ refused: 'invalid' });
     expect(await passwordLogin(ctx, { email: `victim9-${n}@x.com`, password: 'guess guess guess', ip })).toEqual({ refused: 'locked' });
+  });
+
+  it('many correct sign-ins from one IP (office NAT) are never locked out', async () => {
+    const { ctx, ip } = await setup();
+    for (let i = 0; i < 8; i++) {
+      const u = `nat${i}-${n}`;
+      await seed(ctx.db).user(u);
+      await withPassword(ctx, u);
+      expect(await passwordLogin(ctx, { email: `${u}@x.com`, password: PW, ip })).toEqual({ userId: u });
+    }
   });
 
   it('old pepper version logs in and the hash is upgraded', async () => {
