@@ -109,6 +109,8 @@ async function decide(
     if (!(await isPreProvisioned(trx, existing, email))) throw new Refuse('link_required', false, true);
     if (existing.status !== 'active') throw new Refuse('inactive', false, true);
     await bindTo(existing.id);
+    // A sign-in joined an existing account: as visible in the audit log as an explicit link.
+    await recordAudit(ctx, { actor: SYSTEM, action: 'identity.linked', targetType: 'user', targetId: existing.id, metadata: { idpId, issuer: claims.iss, email, via: 'first_sign_in' } }, trx);
     await acceptInvitesForEmail(ctx, trx, existing.id, email);
     return { userId: existing.id, rule: 4 };
   }

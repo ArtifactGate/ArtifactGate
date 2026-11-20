@@ -82,6 +82,9 @@ describe('loadConfig oidc', () => {
   });
   it('rejects issuer without client id and vice versa', () => {
     expect(() => loadConfig({ ...base, OIDC_ISSUER: 'https://i.example.com' })).toThrow(ConfigError);
+    expect(() => loadConfig({ ...base, OIDC_ISSUER: 'not a url', OIDC_CLIENT_ID: 'c' })).toThrow(/OIDC_ISSUER: must be a URL/);
+    expect(() => loadConfig({ ...base, OIDC_ISSUER: 'http://idp.example.com', OIDC_CLIENT_ID: 'c' })).toThrow(/OIDC_ISSUER: must be https/);
+    expect(loadConfig({ ...base, OIDC_ISSUER: 'http://localhost:4000', OIDC_CLIENT_ID: 'c' }).oidc?.issuer).toBe('http://localhost:4000');
     expect(() => loadConfig({ ...base, OIDC_CLIENT_ID: 'c' })).toThrow(ConfigError);
   });
 });

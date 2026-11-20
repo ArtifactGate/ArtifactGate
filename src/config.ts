@@ -93,6 +93,14 @@ export function loadConfig(env: Env): Config {
   const oidcClientId = env.OIDC_CLIENT_ID?.trim();
   const oidcSecret = readSecretish(env, 'OIDC_CLIENT_SECRET', problems);
   if (!!oidcIssuer !== !!oidcClientId) problems.push('OIDC_ISSUER and OIDC_CLIENT_ID: set both or neither');
+  if (oidcIssuer) {
+    // Same rule as Admin → Sign-in providers: https, or http only for a local dev provider. Caught at boot, not at first login.
+    let u: URL | null = null;
+    try { u = new URL(oidcIssuer); } catch { problems.push('OIDC_ISSUER: must be a URL'); }
+    if (u && u.protocol !== 'https:' && !(u.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(u.hostname))) {
+      problems.push('OIDC_ISSUER: must be https (http only for localhost)');
+    }
+  }
 
   const pepper = readSecretish(env, 'PASSWORD_PEPPER', problems);
   const pepperVersion = positiveInt(env, 'PASSWORD_PEPPER_VERSION', 1, problems);

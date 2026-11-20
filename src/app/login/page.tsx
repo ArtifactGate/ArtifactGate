@@ -11,7 +11,7 @@ import { Separator } from '@/components/ui/separator';
 import { passwordLoginForm } from '@/web/auth-actions';
 import { AuthCard, Field } from '@/web/page';
 import { loginErrorMessage, optionalUser } from '@/web/session';
-import { AuthForm } from '@/web/ui';
+import { AuthForm, KeepInput } from '@/web/ui';
 
 export const metadata: Metadata = { title: 'Sign in' };
 
@@ -37,7 +37,7 @@ export default async function LoginPage({ searchParams }: PageProps<'/login'>) {
         <AuthForm action={passwordLoginForm}>
           <input type="hidden" name="returnTo" value={returnTo} />
           <Field label="Email" htmlFor="login-email">
-            <Input id="login-email" type="email" name="email" required autoComplete="username" />
+            <KeepInput id="login-email" type="email" name="email" required autoComplete="username" />
           </Field>
           <Field label="Password" htmlFor="login-password">
             <Input id="login-password" type="password" name="password" required autoComplete="current-password" />

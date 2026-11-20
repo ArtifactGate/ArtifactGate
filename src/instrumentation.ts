@@ -17,16 +17,23 @@ export async function register() {
   setTimeout(gc, 5 * 60_000).unref(); // also shortly after boot, so frequently redeployed servers still collect
   setInterval(gc, DAY).unref();
 
-  const ctx = await getCtx().catch(() => null);
+  // Docs seeding and group sync need a working context. If the database isn't reachable at boot, keep trying
+  // (logged) instead of silently never starting them for the life of the process.
+  const start = (ctx: Awaited<ReturnType<typeof getCtx>>) => startJobs(ctx).catch((err) => ctx.log.error({ err: String(err) }, 'startup jobs failed'));
+  const tryStart = () => getCtx().then(start, (err) => {
+    console.error('startup jobs waiting for the database:', String(err));
+    setTimeout(tryStart, 30_000).unref();
+  });
+  await tryStart();
+}
 
+async function startJobs(ctx: Awaited<ReturnType<typeof import('./runtime').getCtx>>) {
   // Built-in User/Admin guides: first start creates them, later starts publish a new version when docs/ changed.
-  if (ctx) {
-    const { seedBuiltinDocs } = await import('./jobs/builtin-docs');
-    seedBuiltinDocs(ctx).then((r) => ctx.log.info(r, 'built-in docs checked'), (err) => ctx.log.error({ err: String(err) }, 'built-in docs failed'));
-  }
+  const { seedBuiltinDocs } = await import('./jobs/builtin-docs');
+  seedBuiltinDocs(ctx).then((r) => ctx.log.info(r, 'built-in docs checked'), (err) => ctx.log.error({ err: String(err) }, 'built-in docs failed'));
 
   // Google group sync. ponytail: same single-replica in-process timer as gc; leader lock if scaled out.
-  if (ctx?.config.google) {
+  if (ctx.config.google) {
     const { runGroupSync } = await import('./jobs/group-sync');
     let running = false;
     const sync = async () => {

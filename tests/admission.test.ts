@@ -137,6 +137,10 @@ describe('admitLogin', () => {
     if (!('userId' in r)) throw new Error(`refused: ${r.refused}`);
     expect(await identities(ctx)).toMatchObject([{ user_id: r.userId, issuer: ISS, subject: 'sub-1' }]);
     expect(await admitLogin(ctx, { idpId: 'idp1', claims: claims() })).toEqual(r); // now rule 1
+    const linked = await ctx.db.selectFrom('audit_events').select(['target_id', 'metadata']).where('action', '=', 'identity.linked').execute();
+    expect(linked).toHaveLength(1); // the bind is audited once (rule 1 afterwards adds nothing)
+    expect(linked[0].target_id).toBe(r.userId);
+    expect(JSON.parse(linked[0].metadata!)).toMatchObject({ via: 'first_sign_in', issuer: ISS });
 
     await s.user('carl'); await s.member('acme', 'carl', 'admin'); // pnpm admin create-entity --admin-email
     expect(await admitLogin(ctx, { idpId: 'idp1', claims: claims({ sub: 'c', email: 'carl@x.com' }) })).toEqual({ userId: 'carl' });

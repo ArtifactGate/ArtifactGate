@@ -171,6 +171,13 @@ describe('user admin', () => {
     expect(await audits(ctx)).toEqual(expect.arrayContaining(['user.deactivated', 'user.reactivated']));
   });
 
+  it('entity names are capped at 100 characters', async () => {
+    const { ctx } = await setup();
+    const { createEntity } = await import('@/domain/entities');
+    await expect(createEntity(ctx, root, { slug: 'long', name: 'x'.repeat(101) })).rejects.toThrow(/at most 100/);
+    await expect(updateEntitySettings(ctx, root, 'e1', { name: 'y'.repeat(101) })).rejects.toThrow(/at most 100/);
+  });
+
   it('an admin cannot deactivate themselves or the last instance admin', async () => {
     const { ctx } = await setup();
     await expect(deactivateUser(ctx, root, 'root')).rejects.toThrow(Conflict);

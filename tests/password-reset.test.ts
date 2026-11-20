@@ -79,11 +79,40 @@ describe('forgot / reset password', () => {
     await expect(resetPassword(ctx, { token: url.split('/reset/')[1], password: PW })).rejects.toThrow(/not valid/);
   });
 
-  it('throttled: 3 per hour per email', async () => {
+  it('throttled: 3 per hour per email from one place; others elsewhere can\'t use up that budget; 10 per hour per email overall', async () => {
     const { ctx, email, sent } = await setup({ mail: true });
-    for (let i = 0; i < 5; i++) await requestPasswordReset(ctx, { email, ip: `172.16.${n}.${i}` });
+    const mine = `172.17.${n}.1`;
+    for (let i = 0; i < 5; i++) await requestPasswordReset(ctx, { email, ip: mine });
     await new Promise((r) => setTimeout(r, 20));
     expect(sent).toHaveLength(3);
+    for (let i = 0; i < 20; i++) await requestPasswordReset(ctx, { email, ip: `172.18.${n}.${i}` }); // a stranger, many IPs
+    await new Promise((r) => setTimeout(r, 20));
+    // Mailbox ceiling (10/hour per email) counts every request, the 2 refused ones above too: 5 more get through.
+    expect(sent).toHaveLength(8);
+  });
+
+  it('without a trusted client IP: 3 per hour per email', async () => {
+    const { ctx, email, sent } = await setup({ mail: true });
+    for (let i = 0; i < 5; i++) await requestPasswordReset(ctx, { email, ip: null });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(sent).toHaveLength(3);
+  });
+
+  it('a completed reset clears the sign-in lockout for that email', async () => {
+    const { ctx, id, email } = await setup({ mail: true });
+    for (let i = 0; i < 5; i++) await passwordLogin(ctx, { email, password: 'wrong wrong wrong', ip: null });
+    expect(await passwordLogin(ctx, { email, password: PW, ip: null })).toEqual({ refused: 'locked' });
+    const link = await adminResetLink(ctx, { userId: 'boss' }, id);
+    await resetPassword(ctx, { token: link.split('/reset/')[1], password: PW });
+    expect(await passwordLogin(ctx, { email, password: PW, ip: null })).toEqual({ userId: id });
+  });
+
+  it('a missing pepper during reset is a clear error, not a crash, and keeps the link', async () => {
+    const { ctx, id } = await setup();
+    const link = await adminResetLink(ctx, { userId: 'boss' }, id);
+    await ctx.db.insertInto('password_peppers').values({ version: ctx.config.password!.version, fingerprint: 'not-this-pepper', created_at: new Date().toISOString() } as never)
+      .onConflict((oc) => oc.column('version').doUpdateSet({ fingerprint: 'not-this-pepper' } as never)).execute();
+    await expect(resetPassword(ctx, { token: link.split('/reset/')[1], password: PW })).rejects.toThrow(/temporarily unavailable/);
   });
 
   it('a new reset link invalidates the previous one; expired links are refused', async () => {

@@ -1,11 +1,12 @@
 'use client';
 
-import { useActionState, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useActionState, useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import { CheckIcon, CopyIcon } from 'lucide-react';
 import { toast } from 'sonner';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
   AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
@@ -135,6 +136,15 @@ export function AuthForm({ action, children, className }: { action: ServerAction
       <fieldset disabled={pending} className="contents">{children}</fieldset>
     </form>
   );
+}
+
+/**
+ * A text input that keeps what was typed across AuthForm submissions (React resets uncontrolled fields after a form
+ * action). For non-secret fields only, like the sign-in email after a wrong password.
+ */
+export function KeepInput(props: Omit<ComponentProps<typeof Input>, 'value' | 'defaultValue' | 'onChange'>) {
+  const [value, setValue] = useState('');
+  return <Input {...props} value={value} onChange={(e) => setValue(e.target.value)} />;
 }
 
 export function CopyButton({ text, label = 'Copy', className }: { text: string; label?: string; className?: string }) {
