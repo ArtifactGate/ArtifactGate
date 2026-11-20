@@ -76,13 +76,34 @@ describe('passwordLogin', () => {
     expect(await passwordLogin(ctx, { email: `spray9-${n}@x.com`, password: PW, ip })).toEqual({ refused: 'locked' });
   });
 
-  it('success clears the failure count', async () => {
-    const { ctx, id, email, ip } = await setup();
+  it('success clears the failure count for that email', async () => {
+    const { ctx, id, email } = await setup();
+    const ip = null; // the email counter alone (a success never clears the IP's, see below)
     await withPassword(ctx, id);
     for (let i = 0; i < 4; i++) await passwordLogin(ctx, { email, password: 'wrong wrong wrong', ip });
     expect(await passwordLogin(ctx, { email, password: PW, ip })).toEqual({ userId: id });
     for (let i = 0; i < 4; i++) await passwordLogin(ctx, { email, password: 'wrong wrong wrong', ip });
     expect(await passwordLogin(ctx, { email, password: PW, ip })).toEqual({ userId: id });
+  });
+
+  it('a successful login does not reset the per-IP counter (no laundering guesses at other accounts)', async () => {
+    const { ctx, id, email, ip } = await setup();
+    await withPassword(ctx, id);
+    for (let i = 0; i < 4; i++) await passwordLogin(ctx, { email: `victim${i}-${n}@x.com`, password: 'guess guess guess', ip });
+    expect(await passwordLogin(ctx, { email, password: PW, ip })).toEqual({ userId: id }); // gives back only its own count
+    // Had the success cleared the IP counter, 5 more guesses would be evaluated; instead only one is.
+    expect(await passwordLogin(ctx, { email: `victim8-${n}@x.com`, password: 'guess guess guess', ip })).toEqual({ refused: 'invalid' });
+    expect(await passwordLogin(ctx, { email: `victim9-${n}@x.com`, password: 'guess guess guess', ip })).toEqual({ refused: 'locked' });
+  });
+
+  it('many correct sign-ins from one IP (office NAT) are never locked out', async () => {
+    const { ctx, ip } = await setup();
+    for (let i = 0; i < 8; i++) {
+      const u = `nat${i}-${n}`;
+      await seed(ctx.db).user(u);
+      await withPassword(ctx, u);
+      expect(await passwordLogin(ctx, { email: `${u}@x.com`, password: PW, ip })).toEqual({ userId: u });
+    }
   });
 
   it('old pepper version logs in and the hash is upgraded', async () => {
@@ -137,6 +158,22 @@ describe('setPassword / changePassword', () => {
     expect(await getSessionUser(ctx, cur.cookieValue)).not.toBeNull();
     expect(await passwordLogin(ctx, { email, password: 'new password 2026 x', ip })).toEqual({ userId: id });
     expect(await audits(ctx, 'password.changed')).toHaveLength(1);
+  });
+});
+
+describe('reset links vs new passwords', () => {
+  it('setting or changing a password kills outstanding reset links', async () => {
+    const { ctx, id } = await setup();
+    const { adminResetLink, resetPassword } = await import('@/auth/password-reset');
+    await seed(ctx.db).user('boss', { admin: true });
+    const s = await createSession(ctx, id);
+    const sid = (await getSessionUser(ctx, s.cookieValue))!.sessionId;
+    const link1 = (await adminResetLink(ctx, { userId: 'boss' }, id)).split('/reset/')[1];
+    await setPassword(ctx, { userId: id }, { password: PW, keepSessionId: sid });
+    await expect(resetPassword(ctx, { token: link1, password: 'another fine phrase 9' })).rejects.toThrow(/not valid/);
+    const link2 = (await adminResetLink(ctx, { userId: 'boss' }, id)).split('/reset/')[1];
+    await changePassword(ctx, { userId: id }, { current: PW, next: 'brand new phrase 77', keepSessionId: sid });
+    await expect(resetPassword(ctx, { token: link2, password: 'another fine phrase 9' })).rejects.toThrow(/not valid/);
   });
 });
 

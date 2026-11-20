@@ -17,16 +17,29 @@ export async function register() {
   setTimeout(gc, 5 * 60_000).unref(); // also shortly after boot, so frequently redeployed servers still collect
   setInterval(gc, DAY).unref();
 
-  const ctx = await getCtx().catch(() => null);
+  // Docs seeding and group sync need a working context. If the database isn't reachable at boot, keep trying with
+  // a growing delay (30 s → 10 min) instead of silently never starting them. Invalid config can't fix itself: no retry.
+  const { ConfigError } = await import('./config');
+  let delay = 30_000;
+  const tryStart = (): Promise<void> => getCtx().then(
+    (ctx) => startJobs(ctx).catch((err) => ctx.log.error({ err: String(err) }, 'startup jobs failed')),
+    (err) => {
+      if (err instanceof ConfigError) return console.error('startup jobs not started: invalid configuration:', err.message);
+      console.error(`startup jobs waiting for the database (retry in ${delay / 1000}s):`, String(err));
+      setTimeout(tryStart, delay).unref();
+      delay = Math.min(delay * 2, 10 * 60_000);
+    },
+  );
+  await tryStart();
+}
 
+async function startJobs(ctx: Awaited<ReturnType<typeof import('./runtime').getCtx>>) {
   // Built-in User/Admin guides: first start creates them, later starts publish a new version when docs/ changed.
-  if (ctx) {
-    const { seedBuiltinDocs } = await import('./jobs/builtin-docs');
-    seedBuiltinDocs(ctx).then((r) => ctx.log.info(r, 'built-in docs checked'), (err) => ctx.log.error({ err: String(err) }, 'built-in docs failed'));
-  }
+  const { seedBuiltinDocs } = await import('./jobs/builtin-docs');
+  seedBuiltinDocs(ctx).then((r) => ctx.log.info(r, 'built-in docs checked'), (err) => ctx.log.error({ err: String(err) }, 'built-in docs failed'));
 
   // Google group sync. ponytail: same single-replica in-process timer as gc; leader lock if scaled out.
-  if (ctx?.config.google) {
+  if (ctx.config.google) {
     const { runGroupSync } = await import('./jobs/group-sync');
     let running = false;
     const sync = async () => {

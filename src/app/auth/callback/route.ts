@@ -35,7 +35,9 @@ export async function GET(req: NextRequest) {
     const s = await createSession(ctx, r.userId);
     return redirect(login.returnTo, sessionCookie(ctx.config, s.cookieValue, s.expiresAt));
   } catch (e) {
-    if (!(e instanceof LoginError)) throw e;
-    return redirect(`/login?error=${e.reason}`);
+    if (e instanceof LoginError) return redirect(`/login?error=${e.reason}`);
+    // Anything unexpected: logged, and the person lands on the sign-in page with the attempt cookie cleared (not a bare 500).
+    ctx.log.error({ err: e instanceof Error ? e.stack : String(e) }, 'login callback failed');
+    return redirect('/login?error=failed');
   }
 }

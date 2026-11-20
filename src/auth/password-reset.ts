@@ -10,6 +10,7 @@ import { sendMail } from './mailer';
 import { checkPasswordPolicy, verifyPassword } from './passwords';
 import { hashWithCheckedPepper } from './pepper-check';
 import { rateLimiter } from '@/ops/rate-limit';
+import { clearAttempts, pepperSafe } from './password-login';
 
 // admin_reset = a link an instance admin copies by hand: it resets the password but proves nothing about the mailbox.
 type Purpose = 'reset' | 'admin_reset' | 'verify';
@@ -51,17 +52,22 @@ async function consumeToken(trx: Transaction<DB>, token: string, purposes: Purpo
   if (Number(r.numUpdatedRows) !== 1) throw invalid();
 }
 
-// Reset-request limits: 3 / hour / email, 10 / hour / IP. ponytail: in-memory per process, like the login throttle.
+// Reset-request limits. With a trusted client IP: 3 / hour per (email, IP), so one other IP can't use up someone's
+// budget; a 10 / hour ceiling per email caps mailbox flooding (an attacker with 4+ IPs can still reach that ceiling and
+// block requests for the rest of the hour); 10 / hour per IP. Without a client IP: 3 / hour per email.
+// ponytail: in-memory per process, like the login throttle.
 const perEmail = rateLimiter({ windowMs: 3600e3, max: 3 });
+const perEmailCeiling = rateLimiter({ windowMs: 3600e3, max: 10 });
 const perIp = rateLimiter({ windowMs: 3600e3, max: 10 });
 
 /** "Forgot password". Always resolves the same way; mails a link only to an active account, in the background. */
 export async function requestPasswordReset(ctx: Ctx, input: { email: string; ip: string | null }): Promise<void> {
   const email = input.email.trim().toLowerCase();
   // Both counters advance before deciding (no short-circuit), so one key can't be probed through the other.
-  const okEmail = perEmail.hit(email).ok;
+  const okEmail = perEmail.hit(input.ip ? `${email}\n${input.ip}` : email).ok;
+  const okCeiling = input.ip ? perEmailCeiling.hit(email).ok : true;
   const okIp = input.ip ? perIp.hit(input.ip).ok : true;
-  if (!okEmail || !okIp || !ctx.config.password) return;
+  if (!okEmail || !okCeiling || !okIp || !ctx.config.password) return;
   const u = await ctx.db.selectFrom('users').select(['id', 'status']).where('email', '=', email).executeTakeFirst();
   if (!u || u.status !== 'active') return;
   const token = await issueToken(ctx, u.id, 'reset');
@@ -88,7 +94,7 @@ export async function resetPassword(ctx: Ctx, input: { token: string; password: 
   const u = await peekToken(ctx, input.token, KIN.reset);
   const problem = checkPasswordPolicy(input.password, u.email);
   if (problem) throw new InvalidInput(problem, 'password'); // before consuming, so a weak first try keeps the link usable
-  const h = await hashWithCheckedPepper(ctx, input.password);
+  const h = await pepperSafe(ctx, () => hashWithCheckedPepper(ctx, input.password));
   await ctx.db.transaction().execute(async (trx) => {
     await consumeToken(trx, input.token, [u.purpose], u.id);
     const at = iso();
@@ -106,6 +112,7 @@ export async function resetPassword(ctx: Ctx, input: { token: string; password: 
     await trx.deleteFrom('sessions').where('user_id', '=', u.id).execute();
     await recordAudit(ctx, { actor: SYSTEM, action: 'password.reset.completed', targetType: 'user', targetId: u.id, metadata: { via: u.purpose } }, trx);
   });
+  clearAttempts([`email:${u.email}`]); // a fresh password starts with a clean sign-in counter
   return { userId: u.id };
 }
 

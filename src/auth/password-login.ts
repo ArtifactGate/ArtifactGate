@@ -1,3 +1,5 @@
+import type { Transaction } from 'kysely';
+import type { DB } from '@/db/types';
 import { recordAudit } from '@/domain/audit';
 import { SYSTEM, type Actor, type Ctx } from '@/domain/ctx';
 import { Conflict, Forbidden, InvalidInput, NotFound } from '@/domain/errors';
@@ -27,6 +29,11 @@ export function tryAttempt(keys: string[], now = Date.now()): boolean {
   return true;
 }
 export const clearAttempts = (keys: string[]) => keys.forEach((k) => fails.delete(k));
+/** Takes back one counted attempt (a success shouldn't count against a shared key such as the client IP). */
+export const undoAttempt = (keys: string[]) => keys.forEach((k) => {
+  const e = fails.get(k);
+  if (e && e.count > 0) e.count--;
+});
 
 export type PasswordLoginResult = { userId: string } | { refused: 'invalid' | 'locked' | 'disabled' };
 
@@ -65,7 +72,10 @@ export async function passwordLogin(ctx: Ctx, input: { email: string; password: 
   }
   if (!result.ok) return fail(row.id);
 
-  clearAttempts(keys);
+  // This account's counter is cleared; the IP's only loses this one attempt. Clearing it would let one valid login wipe
+  // an attacker's guesses at other accounts; keeping the count would lock out an office NAT after 5 good sign-ins.
+  clearAttempts([`email:${email}`]);
+  if (input.ip) undoAttempt([`ip:${input.ip}`]);
   if (result.needsRehash) {
     const h = await hashWithCheckedPepper(ctx, input.password);
     await ctx.db.updateTable('password_credentials').set({ ...h, updated_at: new Date().toISOString() }).where('user_id', '=', row.id).execute();
@@ -94,6 +104,21 @@ const revokeOthers = (ctx: Ctx, userId: string, keepSessionId: string | null) =>
 
 const FRESH_MS = 10 * 60e3;
 
+/** A missing/changed pepper is the operator's problem: a clear message for the user (and the log), never a 500. */
+export async function pepperSafe<T>(ctx: Ctx, f: () => Promise<T>): Promise<T> {
+  try {
+    return await f();
+  } catch (e) {
+    if (!(e instanceof PepperMissingError)) throw e;
+    ctx.log.error(`password change refused: ${e.message}`);
+    throw new InvalidInput('Passwords are temporarily unavailable. Ask an administrator.', 'password');
+  }
+}
+
+/** A new password makes any reset link sent before it pointless (and a leaked one dangerous). */
+const killResetLinks = (trx: Transaction<DB>, userId: string) =>
+  trx.deleteFrom('auth_tokens').where('user_id', '=', userId).where('purpose', 'in', ['reset', 'admin_reset']).where('used_at', 'is', null).execute();
+
 /**
  * Store a password for a user who has none (e.g. SSO user adding one). Other sessions are signed out.
  * Needs a sign-in from the last 10 minutes: otherwise an old or stolen session could mint a credential that outlives
@@ -106,8 +131,9 @@ export async function setPassword(ctx: Ctx, actor: Actor, input: { password: str
     throw new InvalidInput('For your security, sign out and sign in again, then set your password within 10 minutes.', 'password');
   }
   policy(input.password, u.email);
-  const h = await hashWithCheckedPepper(ctx, input.password);
+  const h = await pepperSafe(ctx, () => hashWithCheckedPepper(ctx, input.password));
   await ctx.db.transaction().execute(async (trx) => {
+    await killResetLinks(trx, u.id);
     const r = await trx.insertInto('password_credentials').values({ user_id: u.id, ...h, updated_at: new Date().toISOString() })
       .onConflict((oc) => oc.column('user_id').doNothing()).returning('user_id').executeTakeFirst();
     if (!r) throw new Conflict('a password is already set; change it instead');
@@ -123,13 +149,17 @@ export async function changePassword(ctx: Ctx, actor: Actor, input: { current: s
   if (!tryAttempt(keys)) throw new InvalidInput('Too many attempts. Try again in 15 minutes.', 'current');
   const row = await ctx.db.selectFrom('password_credentials').select(['hash', 'pepper_version']).where('user_id', '=', u.id).executeTakeFirst();
   if (!row) throw new InvalidInput('No password is set yet.', 'current');
-  const { ok } = await verifyPassword(ctx.config, input.current, row);
+  const { ok } = await pepperSafe(ctx, async () => {
+    await checkPepper(ctx, Number(row.pepper_version));
+    return verifyPassword(ctx.config, input.current, row);
+  });
   if (!ok) throw new InvalidInput('Current password is incorrect.', 'current');
   clearAttempts(keys);
   policy(input.next, u.email);
-  const h = await hashWithCheckedPepper(ctx, input.next);
+  const h = await pepperSafe(ctx, () => hashWithCheckedPepper(ctx, input.next));
   await ctx.db.transaction().execute(async (trx) => {
     await trx.updateTable('password_credentials').set({ ...h, updated_at: new Date().toISOString() }).where('user_id', '=', u.id).execute();
+    await killResetLinks(trx, u.id);
     await recordAudit(ctx, { actor, action: 'password.changed', targetType: 'user', targetId: u.id }, trx);
   });
   await revokeOthers(ctx, u.id, input.keepSessionId);

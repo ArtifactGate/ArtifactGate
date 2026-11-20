@@ -9,6 +9,11 @@ import { isSystem, type Actor, type AnyActor, type Ctx } from './ctx';
 import { Conflict, Forbidden, InvalidInput, NotFound } from './errors';
 
 const SLUG = /^[a-z0-9][a-z0-9-]{0,62}$/;
+const NAME_MAX = 100;
+function checkEntityName(name: string): void {
+  if (!name.trim()) throw new InvalidInput('name required', 'name');
+  if (name.trim().length > NAME_MAX) throw new InvalidInput(`name must be at most ${NAME_MAX} characters`, 'name');
+}
 
 /**
  * Creates an entity; with `adminUserId`, its first admin is added in the same transaction (never an admin-less
@@ -23,7 +28,7 @@ export async function createEntity(
     throw new Forbidden('only instance admins can create entities');
   }
   if (!SLUG.test(input.slug)) throw new InvalidInput('slug must be lowercase letters, digits, dashes', 'slug');
-  if (!input.name.trim()) throw new InvalidInput('name required', 'name');
+  checkEntityName(input.name);
   const id = crypto.randomUUID();
   const work = async (t: Transaction<DB>) => {
     const exists = await t.selectFrom('entities').select('id').where('slug', '=', input.slug).executeTakeFirst();
@@ -180,7 +185,8 @@ export async function updateEntitySettings(
   await requireEntityAdmin(ctx, actor, entityId);
   const set: { name?: string; allow_external_sharing?: 0 | 1 } = {};
   if (input.name !== undefined) {
-    if (!input.name.trim()) throw new InvalidInput('name required', 'name');
+    const cur = await ctx.db.selectFrom('entities').select('name').where('id', '=', entityId).executeTakeFirst();
+    if (input.name.trim() !== cur?.name) checkEntityName(input.name); // an older, longer name can stay while other settings change
     set.name = input.name.trim();
   }
   if (input.allowExternalSharing !== undefined) set.allow_external_sharing = input.allowExternalSharing ? 1 : 0;

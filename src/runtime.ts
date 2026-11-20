@@ -14,10 +14,15 @@ export function getCtx(): Promise<Ctx> {
     const config = loadConfig(process.env);
     const log = pino({ level: process.env.LOG_LEVEL ?? 'info' });
     const db = createDb(config.db, { onPoolError: (err) => log.warn({ err }, 'postgres pool: idle client error (reconnects on next query)') });
-    await migrateToLatest(db);
-    const ctx: Ctx = { config, db, blobs: createBlobStore(config.storage), log };
-    await bootstrapIdpFromEnv(ctx);
-    return ctx;
+    try {
+      await migrateToLatest(db);
+      const ctx: Ctx = { config, db, blobs: createBlobStore(config.storage), log };
+      await bootstrapIdpFromEnv(ctx);
+      return ctx;
+    } catch (e) {
+      await db.destroy().catch(() => {}); // a failed boot must not leave its connection pool behind (retries would pile them up)
+      throw e;
+    }
   })();
   ctxPromise.catch(() => (ctxPromise = undefined)); // retry on next request after a failed boot
   return ctxPromise;
