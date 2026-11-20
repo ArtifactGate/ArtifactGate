@@ -158,18 +158,31 @@ describe('seedBuiltinDocs', () => {
   it('a crash after creating the entity (or project) but before recording it reuses those rows, no orphan', async () => {
     const sys = await ensureUser(ctx, SYSTEM, { email: 'docs@artifactgate.invalid', name: 'ArtifactGate' });
     await setSetting(ctx.db, 'docs.system_user', sys.id);
-    await createEntity(ctx, SYSTEM, { slug: 'artifactgate', name: 'ArtifactGate' }); // created, never recorded
+    await setSetting(ctx.db, 'docs.entity_pending', 'artifactgate'); // the run notes the slug first…
+    await createEntity(ctx, SYSTEM, { slug: 'artifactgate', name: 'ArtifactGate' }); // …creates it, then crashes before recording
     expect((await seedBuiltinDocs(ctx, { docsRoot: root })).seeded).toBe(true);
     expect(await ctx.db.selectFrom('entities').select('slug').execute()).toEqual([{ slug: 'artifactgate' }]);
     expect(await ctx.db.selectFrom('projects').select('id').execute()).toHaveLength(2);
   });
 
-  it('never adopts a real entity that happens to be called ArtifactGate', async () => {
-    const owner = await user('boss@x.com');
-    const { id } = await createEntity(ctx, SYSTEM, { slug: 'artifactgate', name: 'ArtifactGate' });
-    await ctx.db.insertInto('entity_members').values({ entity_id: id, user_id: owner.userId, role: 'admin', source: 'direct', created_at: new Date().toISOString() }).execute();
+  it('never adopts a real entity called ArtifactGate, even an empty one created before the docs run', async () => {
+    await createEntity(ctx, SYSTEM, { slug: 'artifactgate', name: 'ArtifactGate' }); // e.g. `pnpm admin create-entity`, members to come
     await seedBuiltinDocs(ctx, { docsRoot: root });
     expect((await ctx.db.selectFrom('entities').select('slug').orderBy('slug').execute()).map((e) => e.slug)).toEqual(['artifactgate', 'artifactgate-docs']);
+    const real = await ctx.db.selectFrom('entities').select('id').where('slug', '=', 'artifactgate').executeTakeFirstOrThrow();
+    expect(await ctx.db.selectFrom('projects').select('id').where('entity_id', '=', real.id).execute()).toEqual([]);
+    expect(await ctx.db.selectFrom('entity_members').select('user_id').where('entity_id', '=', real.id).execute()).toEqual([]);
+  });
+
+  it('a guide published before a crash and deleted before the restart is recorded, not recreated', async () => {
+    await seedBuiltinDocs(ctx, { docsRoot: root });
+    const guide = (await getSetting(ctx.db, 'docs.user_guide'))!;
+    // Simulate: crash after publishing (step not recorded), then an admin deleted the guide.
+    await ctx.db.deleteFrom('instance_settings').where('key', 'in', ['docs.user_guide', 'docs.seeded']).execute();
+    await ctx.db.updateTable('artifacts').set({ deleted_at: new Date().toISOString() }).where('id', '=', guide).execute();
+    await seedBuiltinDocs(ctx, { docsRoot: root });
+    expect(await getSetting(ctx.db, 'docs.user_guide')).toBe(guide);
+    expect(await ctx.db.selectFrom('artifacts').select('id').where('title', '=', 'User guide').execute()).toHaveLength(1);
   });
 
   it('audits the built-in shares: existing users at first run, then each new user', async () => {

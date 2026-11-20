@@ -6,7 +6,7 @@ import { getSetting } from './instance-settings';
 
 /** instance_settings keys for the built-in guides (written by src/jobs/builtin-docs.ts). */
 export const DOCS_KEYS = {
-  systemUser: 'docs.system_user', entity: 'docs.entity', seeded: 'docs.seeded',
+  systemUser: 'docs.system_user', entity: 'docs.entity', entityPending: 'docs.entity_pending', seeded: 'docs.seeded',
   userProject: 'docs.user_project', userGuide: 'docs.user_guide', adminProject: 'docs.admin_project', adminGuide: 'docs.admin_guide',
 } as const;
 

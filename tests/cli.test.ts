@@ -116,7 +116,23 @@ describe('ag cli', () => {
     expect((await ag(['search', 'x', '--limit', '0'])).code).toBe(2);
   });
 
-  it('skips symlinks in a published folder and says so; refuses an empty --quote; no stack for local file errors', async () => {
+  // Root reads any file, so the permission error can't happen: skipped visibly instead of passing without checking.
+  it.skipIf(process.getuid?.() === 0)('a local file error prints the message, not a stack trace', async () => {
+    const unreadable = path.join(dir, 'locked');
+    await fs.mkdir(unreadable);
+    await fs.writeFile(path.join(unreadable, 'index.html'), 'x');
+    await fs.chmod(path.join(unreadable, 'index.html'), 0o000);
+    try {
+      const r = await ag(['publish', unreadable, '--entity', 'acme', '--title', 'Locked']);
+      expect(r.code).toBe(1);
+      expect(r.err).toMatch(/^ag: EACCES/);
+      expect(r.err).not.toMatch(/\n\s+at /);
+    } finally {
+      await fs.chmod(path.join(unreadable, 'index.html'), 0o600);
+    }
+  });
+
+  it('skips symlinks in a published folder and says so; refuses an empty --quote', async () => {
     const site = path.join(dir, 'linked');
     await fs.mkdir(site);
     await fs.writeFile(path.join(site, 'index.html'), '<h1>x</h1>');
@@ -132,20 +148,6 @@ describe('ag cli', () => {
     expect(empty.code).toBe(2);
     expect(empty.err).toMatch(/--quote must not be empty/);
 
-    const unreadable = path.join(dir, 'locked');
-    await fs.mkdir(unreadable);
-    await fs.writeFile(path.join(unreadable, 'index.html'), 'x');
-    await fs.chmod(path.join(unreadable, 'index.html'), 0o000);
-    try {
-      const r = await ag(['publish', unreadable, '--entity', 'acme', '--title', 'Locked']);
-      if (process.getuid?.() !== 0) { // root reads anything
-        expect(r.code).toBe(1);
-        expect(r.err).toMatch(/^ag: EACCES/);
-        expect(r.err).not.toMatch(/\n\s+at /);
-      }
-    } finally {
-      await fs.chmod(path.join(unreadable, 'index.html'), 0o600);
-    }
   });
 
   it('runs the comment loop', async () => {
