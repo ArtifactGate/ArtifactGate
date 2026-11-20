@@ -7,7 +7,7 @@ Backlog §2 Sharing / organisation: "Project rename, archive/unarchive" and "Bro
 - Web: project page **Manage** popover (owner) → Name field + Save. MCP `rename_project {entity, project, name}`; CLI `ag project rename <entity> <project> <name>`.
 
 ## Archive (option A: hidden + read-only)
-- `projects.archived_at` (new migration `0010_project_archive`, text ISO, null = active). Owners archive/unarchive; audit `project.archived` / `project.unarchived`.
+- `projects.archived_at` (new migration `0011_project_archive`, text ISO, null = active). Owners archive/unarchive; audit `project.archived` / `project.unarchived`.
 - **Read-only:** while archived, refused with `Conflict('project is archived')`: publishing a new artifact into it (incl. MCP publish to that project slug), new versions / restores of artifacts in it, moving an artifact into it. Still allowed: viewing, diff, download, comments, sharing, tags, moving an artifact **out**, deleting, unarchive.
 - **Hidden:** the entity page leaves archived projects out unless the "archived" chip is on (`?archived=1`); the project page shows an "Archived" badge + a short banner with Unarchive for owners. MCP `list_projects` returns `archived: true|false` and leaves archived ones out unless `include_archived: true`. Artifacts inside stay reachable by link/search.
 - MCP `archive_project` / `unarchive_project {entity, project}`; CLI `ag project archive|unarchive <entity> <project>`.

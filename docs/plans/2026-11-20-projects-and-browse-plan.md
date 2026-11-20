@@ -18,7 +18,7 @@
 5. Rename keeps the slug; a whitespace-only name is refused.
 
 ### Task 1: migration + domain (rename, archive, write guards)
-Files: `src/db/migrations/0010_project_archive.ts`, `src/db/migrate.ts`, `src/db/types.ts` (`archived_at: string | null`), `src/domain/projects.ts` (`Project.archived_at`; `renameProject(ctx, actor, {projectId, name})`, `setProjectArchived(ctx, actor, {projectId, archived})`, `assertProjectActive(ctx, projectId)`), `src/domain/artifacts.ts` (guards in `publishArtifact`, `insertVersion` callers, `moveArtifact` target), `src/domain/audit-log.ts` labels; tests `tests/projects.test.ts` (new).
+Files: `src/db/migrations/0011_project_archive.ts`, `src/db/migrate.ts`, `src/db/types.ts` (`archived_at: string | null`), `src/domain/projects.ts` (`Project.archived_at`; `renameProject(ctx, actor, {projectId, name})`, `setProjectArchived(ctx, actor, {projectId, archived})`, `assertProjectActive(ctx, projectId)`), `src/domain/artifacts.ts` (guards in `publishArtifact`, `insertVersion` callers, `moveArtifact` target), `src/domain/audit-log.ts` labels; tests `tests/projects.test.ts` (new).
 - [ ] Tests RED: rename (owner ok, slug kept, editor Forbidden, stranger NotFound, blank InvalidInput, audit row); archive/unarchive (owner, audit, idempotent); archived refuses publish-into, update, restore, move-in with Conflict; allows comment, move-out, delete; unarchive re-enables publish.
 - [ ] Implement → GREEN; `pnpm test` + `pnpm test:pg`. Commit.
 
