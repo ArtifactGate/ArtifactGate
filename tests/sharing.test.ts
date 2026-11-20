@@ -234,4 +234,23 @@ describe.skipIf(process.env.TEST_DB_DIALECT !== 'postgres')('last admin/owner gu
     }, () => deactivateUser(ctx, { userId: 'root' }, 'bob'));
     expect(r).toBeInstanceOf(Conflict);
   });
+
+  it('group sync waits for the entity lock (same lock as the manual last-admin check)', async () => {
+    const { ctx } = await setup();
+    const { reconcileTarget } = await import('@/jobs/group-sync');
+    let done = false;
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    let locked!: () => void;
+    const isLocked = new Promise<void>((r) => (locked = r));
+    const other = ctx.db.transaction().execute(async (trx) => { await lockRow(trx, 'entities', 'e1'); locked(); await held; });
+    await isLocked;
+    const sync = ctx.db.transaction().execute((trx) => reconcileTarget(ctx, trx, { scope: 'entity', targetId: 'e1' })).then(() => { done = true; });
+    await new Promise((r) => setTimeout(r, 150));
+    expect(done).toBe(false);
+    release();
+    await other;
+    await sync;
+    expect(done).toBe(true);
+  });
 });

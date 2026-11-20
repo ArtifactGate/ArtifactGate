@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { decryptSecret, encryptSecret } from '@/crypto';
+import { forgetProviderKeys } from '@/auth/jwks-cache';
 import { recordAudit } from '@/domain/audit';
 import { isInstanceAdmin } from '@/domain/access';
 import { isSystem, SYSTEM, type AnyActor, type Ctx } from '@/domain/ctx';
@@ -62,8 +63,9 @@ export async function updateIdp(ctx: Ctx, actor: AnyActor, id: string, patch: Pa
   if (patch.enabled !== undefined) set.enabled = patch.enabled ? 1 : 0;
   if (!Object.keys(set).length) return;
   await ctx.db.transaction().execute(async (trx) => {
-    const r = await trx.updateTable('identity_providers').set(set).where('id', '=', id).executeTakeFirst();
-    if (!Number(r.numUpdatedRows)) throw new NotFound('identity provider');
+    const r = await trx.updateTable('identity_providers').set(set).where('id', '=', id).returning('issuer').executeTakeFirst();
+    if (!r) throw new NotFound('identity provider');
+    forgetProviderKeys(r.issuer);
     await recordAudit(ctx, { actor, action: 'idp.updated', targetType: 'idp', targetId: id, metadata: { fields: Object.keys(patch) } }, trx);
   });
 }

@@ -84,6 +84,10 @@ describe('oidc login', () => {
       await completeLogin(ctx, { callbackUrl, attemptId });
     }
     expect(idp.hits['/jwks']).toBe(1);
+    await updateIdp(ctx, { userId: 'admin' }, idpId, { name: 'Stub (edited)' }); // editing a provider drops its cached keys
+    const { attemptId, callbackUrl } = await start(ctx, idpId);
+    await completeLogin(ctx, { callbackUrl, attemptId });
+    expect(idp.hits['/jwks']).toBe(2);
   });
 
   it('RFC 9207: an "iss" in the callback that is not the provider\'s -> denied', async () => {

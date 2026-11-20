@@ -1,3 +1,4 @@
+import { lockRow } from '@/db/lock';
 import crypto from 'node:crypto';
 import { sql, type Kysely, type Transaction } from 'kysely';
 import type { DB } from '@/db/types';
@@ -61,7 +62,8 @@ async function setStatus(ctx: Ctx, actor: Actor, userId: string, status: 'active
   await ctx.db.transaction().execute(async (trx) => {
     if (status === 'deactivated') {
       // Lock every active instance admin row, then count: two admins deactivating each other can't both pass.
-      await trx.updateTable('users').set((eb) => ({ id: eb.ref('id') })).where('is_instance_admin', '=', 1).where('status', '=', 'active').execute();
+      const admins = await trx.selectFrom('users').select('id').where('is_instance_admin', '=', 1).where('status', '=', 'active').orderBy('id').execute();
+      for (const a of admins) await lockRow(trx, 'users', a.id); // one at a time in id order: no lock-order deadlock
       const target = await trx.selectFrom('users').select(['is_instance_admin', 'status']).where('id', '=', userId).executeTakeFirst();
       if (target && Number(target.is_instance_admin) === 1 && target.status === 'active') {
         const n = Number((await trx.selectFrom('users').select((eb) => eb.fn.countAll().as('n'))

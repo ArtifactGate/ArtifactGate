@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import * as client from 'openid-client';
 import { getIdpWithSecret } from '@/auth/idps';
+import { jwksByIssuer } from '@/auth/jwks-cache';
 import { cookieHeader } from '@/auth/sessions';
 import type { Ctx } from '@/domain/ctx';
 
@@ -49,9 +50,6 @@ function serverMetadata(issuer: string): Promise<client.ServerMetadata> {
   return meta;
 }
 
-// Provider signing keys per issuer, per process: each login builds a fresh Configuration, which would otherwise refetch
-// the JWKS every time. openid-client still refetches on an unknown `kid` (key rotation) and after its own max age.
-const jwksByIssuer = new Map<string, client.ExportedJWKSCache>();
 
 async function providerClient(ctx: Ctx, idpId: string) {
   const idp = await getIdpWithSecret(ctx, idpId);

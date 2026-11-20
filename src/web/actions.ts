@@ -396,7 +396,11 @@ export async function addIdpForm(_: ActionState, fd: FormData) {
 }
 
 /** Only fields present in the form change; a blank secret keeps the stored one, `noSecret` clears it (public client). */
-export const updateIdpAction: Core<void> = (ctx, user, fd) => updateIdp(ctx, currentActor(user), req(fd, 'id'), {
+export const updateIdpAction: Core<void> = async (ctx, user, fd) => {
+  if (fd.has('noSecret') && str(fd, 'clientSecret')) throw new InvalidInput('Either type a new secret or remove it, not both', 'clientSecret');
+  return updateIdpPatch(ctx, user, fd);
+};
+const updateIdpPatch: Core<void> = (ctx, user, fd) => updateIdp(ctx, currentActor(user), req(fd, 'id'), {
   ...(fd.has('name') && { name: str(fd, 'name') }),
   ...(fd.has('clientId') && { clientId: str(fd, 'clientId') }),
   ...(str(fd, 'clientSecret') && { clientSecret: str(fd, 'clientSecret') }),
