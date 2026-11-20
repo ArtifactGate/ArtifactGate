@@ -5,7 +5,7 @@ import { Conflict, Forbidden, InvalidInput, NotFound } from '@/domain/errors';
 import { countVersions } from '@/domain/artifacts';
 import { resolveEntity } from '@/domain/entities';
 import { getProject } from '@/domain/projects';
-import { addCommentAction, addIdpAction, cancelDispatchAction, deleteTagAction, enqueueDispatchAction, mergeTagsAction, renameTagAction, setTagsAction, createEntityAction, replyCommentAction, resolveCommentAction, createProjectAction, createTokenAction, deleteArtifactAction, inviteMemberAction, moveArtifactAction, restoreArtifactAction, restoreVersionAction, shareAction } from '@/web/actions';
+import { renameProjectAction, setProjectArchivedAction, addCommentAction, addIdpAction, cancelDispatchAction, deleteTagAction, enqueueDispatchAction, mergeTagsAction, renameTagAction, setTagsAction, createEntityAction, replyCommentAction, resolveCommentAction, createProjectAction, createTokenAction, deleteArtifactAction, inviteMemberAction, moveArtifactAction, restoreArtifactAction, restoreVersionAction, shareAction } from '@/web/actions';
 import { seed, testCtx } from './helpers/seed';
 
 let ctx: Ctx;
@@ -28,6 +28,17 @@ const form = (o: Record<string, string>) => {
 };
 
 describe('web action cores', () => {
+  it('renameProjectAction renames; setProjectArchivedAction archives and unarchives', async () => {
+    const { id } = await createProjectAction(ctx, as('alice'), form({ entityId: 'acme', name: 'Old name' }));
+    await renameProjectAction(ctx, as('alice'), form({ projectId: id, name: 'New name' }));
+    expect(await ctx.db.selectFrom('projects').select(['name', 'slug']).where('id', '=', id).executeTakeFirstOrThrow()).toEqual({ name: 'New name', slug: 'old-name' });
+    await setProjectArchivedAction(ctx, as('alice'), form({ projectId: id, archived: '1' }));
+    expect((await ctx.db.selectFrom('projects').select('archived_at').where('id', '=', id).executeTakeFirstOrThrow()).archived_at).not.toBeNull();
+    await setProjectArchivedAction(ctx, as('alice'), form({ projectId: id, archived: '0' }));
+    expect((await ctx.db.selectFrom('projects').select('archived_at').where('id', '=', id).executeTakeFirstOrThrow()).archived_at).toBeNull();
+    await expect(renameProjectAction(ctx, as('bob'), form({ projectId: id, name: 'x' }))).rejects.toBeInstanceOf(NotFound);
+  });
+
   it('createProjectAction creates and returns slug', async () => {
     const r = await createProjectAction(ctx, as('alice'), form({ entityId: 'acme', name: 'Design Review' }));
     expect(r.slug).toBe('design-review');

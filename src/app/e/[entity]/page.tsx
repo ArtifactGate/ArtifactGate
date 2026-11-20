@@ -1,7 +1,7 @@
 import { entityTitle } from '@/web/titles';
 import Form from 'next/form';
 import Link from 'next/link';
-import { PlusIcon, SearchIcon, SettingsIcon, Share2Icon, XIcon } from 'lucide-react';
+import { ArchiveIcon, MessageSquareIcon, PlusIcon, SearchIcon, SettingsIcon, Share2Icon, XIcon } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -20,7 +20,7 @@ import { KindIcon } from '@/web/kind-icon';
 import { TagList } from '@/web/tags';
 import { ActionForm } from '@/web/ui';
 
-type View = { q: string; tags: string[]; match: 'all' | 'any'; deep: boolean; sort: 'updated' | 'name' };
+type View = { q: string; tags: string[]; match: 'all' | 'any'; deep: boolean; sort: 'updated' | 'name' | 'comments'; open: boolean; archived: boolean };
 
 const list = (v: unknown) => (Array.isArray(v) ? v : typeof v === 'string' ? [v] : []).filter((x): x is string => typeof x === 'string' && !!x.trim());
 
@@ -32,7 +32,9 @@ function href(slug: string, v: View, patch: Partial<View>): string {
   for (const t of n.tags) p.append('tag', t);
   if (n.tags.length && n.match === 'any') p.set('match', 'any');
   if (n.tags.length && n.deep) p.set('deep', '1');
-  if (n.sort === 'name') p.set('sort', 'name');
+  if (n.sort !== 'updated') p.set('sort', n.sort);
+  if (n.open) p.set('open', '1');
+  if (n.archived) p.set('archived', '1');
   const qs = p.toString();
   return `/e/${slug}${qs ? `?${qs}` : ''}`;
 }
@@ -68,11 +70,13 @@ export default async function EntityPage({ params, searchParams }: PageProps<'/e
     tags: list(sp.tag),
     match: sp.match === 'any' ? 'any' : 'all',
     deep: sp.deep === '1',
-    sort: sp.sort === 'name' ? 'name' : 'updated',
+    sort: sp.sort === 'name' || sp.sort === 'comments' ? sp.sort : 'updated',
+    open: sp.open === '1',
+    archived: sp.archived === '1',
   };
-  const filtered = !!(view.q || view.tags.length);
+  const filtered = !!(view.q || view.tags.length || view.open || view.archived);
   const [items, tags, trash] = await Promise.all([
-    browseEntity(ctx, actor, { entityId: e.id, ...view }),
+    browseEntity(ctx, actor, { entityId: e.id, ...view, openOnly: view.open }),
     listTags(ctx, actor, e.id),
     listDeletedArtifacts(ctx, actor, { entityId: e.id }),
   ]);
@@ -105,7 +109,9 @@ export default async function EntityPage({ params, searchParams }: PageProps<'/e
             {view.tags.map((t) => <input key={t} type="hidden" name="tag" value={t} />)}
             {view.tags.length > 0 && view.match === 'any' && <input type="hidden" name="match" value="any" />}
             {view.tags.length > 0 && view.deep && <input type="hidden" name="deep" value="1" />}
-            {view.sort === 'name' && <input type="hidden" name="sort" value="name" />}
+            {view.sort !== 'updated' && <input type="hidden" name="sort" value={view.sort} />}
+            {view.open && <input type="hidden" name="open" value="1" />}
+            {view.archived && <input type="hidden" name="archived" value="1" />}
             <Input key={view.q} type="search" name="q" defaultValue={view.q} placeholder="Search titles and content" aria-label="Search titles and content" className="h-8" />
             <Button variant="outline" size="icon" type="submit" aria-label="Search"><SearchIcon /></Button>
           </Form>
@@ -136,12 +142,18 @@ export default async function EntityPage({ params, searchParams }: PageProps<'/e
               <Chip active={view.deep} href={href(e.slug, view, { deep: !view.deep })}>Include artifacts in matching projects</Chip>
             )}
             <span className="flex items-center gap-1">
+              Show
+              <Chip active={view.open} href={href(e.slug, view, { open: !view.open })}><MessageSquareIcon className="size-3" />open comments</Chip>
+              <Chip active={view.archived} href={href(e.slug, view, { archived: !view.archived })}><ArchiveIcon className="size-3" />archived</Chip>
+            </span>
+            <span className="flex items-center gap-1">
               Sort
               <Chip active={view.sort === 'updated'} href={href(e.slug, view, { sort: 'updated' })}>recent</Chip>
               <Chip active={view.sort === 'name'} href={href(e.slug, view, { sort: 'name' })}>name</Chip>
+              <Chip active={view.sort === 'comments'} href={href(e.slug, view, { sort: 'comments' })}>latest comment</Chip>
             </span>
             {filtered && (
-              <Link href={href(e.slug, view, { q: '', tags: [], match: 'all', deep: false })} className="inline-flex items-center gap-1 hover:text-foreground">
+              <Link href={href(e.slug, view, { q: '', tags: [], match: 'all', deep: false, open: false, archived: false })} className="inline-flex items-center gap-1 hover:text-foreground">
                 <XIcon className="size-3.5" />Clear filters
               </Link>
             )}
@@ -160,6 +172,12 @@ export default async function EntityPage({ params, searchParams }: PageProps<'/e
                         {view.q ? <Highlight text={i.title} query={view.q} /> : i.title}
                       </Link>
                       {i.match === 'content' && <Badge variant="outline">content match</Badge>}
+                      {i.archived && <Badge variant="secondary"><ArchiveIcon />archived</Badge>}
+                      {i.openComments > 0 && (
+                        <Badge variant="outline" title={`${i.openComments} open comment thread${i.openComments === 1 ? '' : 's'}`}>
+                          <MessageSquareIcon />{i.openComments}<span className="sr-only"> open comment thread{i.openComments === 1 ? '' : 's'}</span>
+                        </Badge>
+                      )}
                     </div>
                     {view.q && i.snippet && (
                       <p className="line-clamp-2 text-xs text-muted-foreground">
@@ -169,6 +187,7 @@ export default async function EntityPage({ params, searchParams }: PageProps<'/e
                     <span className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                       {i.projectName && <span>in {i.projectName}</span>}
                       <span>updated {fmtDate(i.updatedAt)}</span>
+                      {i.lastCommentAt && <span>commented {fmtDate(i.lastCommentAt)}</span>}
                       <TagList tags={i.tags} />
                     </span>
                   </div>

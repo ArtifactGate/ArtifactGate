@@ -14,7 +14,7 @@ import { createInvite, revokeInvite } from '@/domain/invites';
 import { deleteArtifact, moveArtifact, restoreArtifact, restoreVersion, type Version } from '@/domain/artifacts';
 import { addComment, deleteComment, editComment, replyComment, setResolved, type Anchor } from '@/domain/comments';
 import { cancelDispatch, enqueueDispatch } from '@/domain/dispatch';
-import { createProject } from '@/domain/projects';
+import { createProject, renameProject, setProjectArchived } from '@/domain/projects';
 import { createGroupGrant, deleteGroupGrant, setGroupGrantRole } from '@/domain/group-grants';
 import { linkDomain, unlinkDomain } from '@/domain/entity-domains';
 import { deleteTag, mergeTags, renameTag, setTags } from '@/domain/tags';
@@ -113,6 +113,20 @@ export const createProjectAction: Core<{ id: string; slug: string }> = async (ct
 export async function createProjectForm(_: ActionState, fd: FormData) {
   'use server';
   return run(createProjectAction, fd, (r) => ({ ok: `Project “${r.slug}” created.` }));
+}
+
+export const renameProjectAction: Core<void> = (ctx, user, fd) => renameProject(ctx, currentActor(user), { projectId: req(fd, 'projectId'), name: str(fd, 'name') });
+export async function renameProjectForm(_: ActionState, fd: FormData) {
+  'use server';
+  return run(renameProjectAction, fd, () => ({ ok: 'Renamed.' }));
+}
+
+/** archived = '1' archives, anything else unarchives. */
+export const setProjectArchivedAction: Core<void> = (ctx, user, fd) =>
+  setProjectArchived(ctx, currentActor(user), { projectId: req(fd, 'projectId'), archived: str(fd, 'archived') === '1' });
+export async function setProjectArchivedForm(_: ActionState, fd: FormData) {
+  'use server';
+  return run(setProjectArchivedAction, fd, () => ({ ok: str(fd, 'archived') === '1' ? 'Archived. It no longer takes new artifacts or versions.' : 'Unarchived.' }));
 }
 
 // ── Artifacts ───────────────────────────────────────────────────────────────
