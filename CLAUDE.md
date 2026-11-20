@@ -39,8 +39,8 @@ Next.js (App Router) + TypeScript, Tailwind v4 + shadcn/ui (Radix base, zinc neu
 - `pnpm.neverBuiltDependencies: [better-sqlite3]`: it loads its bundled Node-API prebuilds; the node-gyp rebuild only fails on Alpine.
 - Cache Components prerenders GET route handlers at build until they touch the request/DB/`connection()`: a handler that needs `getCtx()` must touch the request first (`void req.url`) or `await connection()`, else `next build` needs runtime config. `pnpm build` must work with no env (CI checks it).
 - `/healthz` (static), `/readyz` (DB + storage) pass the proxy on any Host but the content host.
-- Rate limits: `src/ops/rate-limit.ts` (`LIMITS`, state per ctx via `limitsFor`). Per-IP limits only with `CLIENT_IP_HEADER`.
-- CI `.github/workflows/ci.yml`: tests (SQLite + Postgres service) on pushes to main and on PRs; image to GHCR from main (amd64 + arm64 via QEMU: private repo). Actions pinned by SHA; Dependabot for actions, Dockerfile, compose.
+- Rate limits: `src/ops/rate-limit.ts` (`LIMITS`, state per ctx via `limitsFor`). Per-IP limits only with `CLIENT_IP_HEADER`. MCP bad tokens: lookups in flight count toward the per-IP cap only once that IP has a failure (`src/mcp/http.ts`), so clean IPs are never throttled by concurrency.
+- CI `.github/workflows/ci.yml`: tests (SQLite + Postgres service) on pushes to main and on PRs; image to GHCR from main (amd64 + arm64 via QEMU: private repo). Actions pinned by SHA; Dependabot for actions, Dockerfile, compose and npm (incl. `packageManager`, which the Dockerfile installs). CI's Postgres service image must equal `docker-compose.postgres.yml`'s (`tests/ci.test.ts`).
 
 ## Rules
 - Every query must work on both dialects. Portable column types only: ids `text`, timestamps ISO-8601 `text`, booleans `integer` 0/1, JSON `text`. Run both suites before committing DB changes.

@@ -1,7 +1,7 @@
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
 import { clientIp } from '@/auth/client-ip';
 import { authenticateBearer } from '@/auth/tokens';
-import { limitsFor, tooMany } from '@/ops/rate-limit';
+import { LIMITS, limitsFor, tooMany } from '@/ops/rate-limit';
 import type { Ctx } from '@/domain/ctx';
 import { buildMcpServer } from './server';
 
@@ -28,20 +28,45 @@ async function readCapped(req: Request, limit: number): Promise<Buffer | null> {
   return Buffer.concat(chunks);
 }
 
+const running = new WeakMap<Ctx, Map<string, number>>();
+const inFlight = (ctx: Ctx) => {
+  let m = running.get(ctx);
+  if (!m) running.set(ctx, (m = new Map()));
+  return m;
+};
+/** Runs a token lookup while counting it as in flight for `ip`; always released, even when the lookup throws. */
+async function lookupCounted<T>(ctx: Ctx, ip: string | null, f: () => Promise<T>): Promise<T> {
+  if (!ip) return f();
+  const m = inFlight(ctx);
+  m.set(ip, (m.get(ip) ?? 0) + 1);
+  try {
+    return await f();
+  } finally {
+    const n = (m.get(ip) ?? 1) - 1;
+    if (n > 0) m.set(ip, n);
+    else m.delete(ip);
+  }
+}
+
 /** Stateless Streamable HTTP: authenticate, cap the body, build a per-request server, answer. */
 export async function handleMcp(ctx: Ctx, req: Request): Promise<Response> {
   const limits = limitsFor(ctx);
   const ip = clientIp(req.headers, ctx.config.clientIpHeader); // null without a trusted proxy header: no per-IP limit
-  // Reserve a failure slot before the token lookup (check and count in one step, no await in between), so a
-  // blocked IP never reaches the database and a concurrent burst can't overshoot; a valid token gives the slot back.
-  const at = Date.now();
+  // Blocked = `max` bad tokens in the window. Lookups still running count too, but only for an IP that already sent a
+  // bad token: a burst can't overshoot the cap, and clean IPs (parallel agents behind one NAT) are never throttled by
+  // their own concurrency. ponytail: the very first burst from a clean IP may overshoot once (token lookups are one
+  // indexed read; tokens are 256-bit, so this only caps load).
   if (ip) {
-    const reserved = limits.mcpAuthFailPerIp.hit(ip, at);
-    if (!reserved.ok) return tooMany(reserved.retryAfterSec);
+    const failed = limits.mcpAuthFailPerIp.count(ip);
+    const running = inFlight(ctx).get(ip) ?? 0;
+    const blocked = limits.mcpAuthFailPerIp.check(ip) || (failed > 0 && failed + running >= LIMITS.mcpAuthFailPerIp.max ? 1 : 0);
+    if (blocked) return tooMany(blocked);
   }
-  const actor = await authenticateBearer(ctx, req.headers.get('authorization'), ip ?? undefined);
-  if (!actor) return json(401, { error: 'unauthorized' }, { 'www-authenticate': 'Bearer realm="artifactgate"' });
-  if (ip) limits.mcpAuthFailPerIp.undo(ip, at);
+  const actor = await lookupCounted(ctx, ip, () => authenticateBearer(ctx, req.headers.get('authorization'), ip ?? undefined));
+  if (!actor) {
+    if (ip) limits.mcpAuthFailPerIp.hit(ip);
+    return json(401, { error: 'unauthorized' }, { 'www-authenticate': 'Bearer realm="artifactgate"' });
+  }
   const perToken = limits.mcpPerToken.hit(actor.tokenId ?? actor.userId);
   if (!perToken.ok) return tooMany(perToken.retryAfterSec);
 
