@@ -5,8 +5,8 @@ import type { ArtifactsTable, DB, VersionsTable } from '@/db/types';
 import { effectiveRole, isEntityMember, isInstanceAdmin, requireEntityCreator, requireRole, visibleProjectId } from './access';
 import { recordAudit } from './audit';
 import type { Actor, Ctx } from './ctx';
-import { Forbidden, InvalidInput, NotFound } from './errors';
-import { contentTypeFor, normalizeFilePath } from './paths';
+import { Conflict, Forbidden, InvalidInput, NotFound } from './errors';
+import { contentTypeFor, isTextPath, normalizeFilePath } from './paths';
 import { slugify, uniqueSlug } from './slug';
 
 export type FileInput = { path: string; content: string; encoding: 'utf8' | 'base64' };
@@ -95,27 +95,61 @@ export async function publishArtifact(
   });
 }
 
-export async function updateArtifact(ctx: Ctx, actor: Actor, input: { artifactId: string; files: FileInput[]; message?: string }): Promise<Version> {
+/** Appends a version (the only writer after publish). Touching the artifact row first takes a row lock on postgres
+ * (sqlite serializes writers), so concurrent writers queue here: max(number)+1 is gapless and expectedVersion is race-free. */
+async function insertVersion(
+  ctx: Ctx, actor: Actor,
+  input: { artifactId: string; entityId: string; files: FileMeta[]; bodyText: string; message: string | null; expectedVersion?: number; audit?: Record<string, unknown> },
+): Promise<Version> {
+  const now = new Date().toISOString();
+  return ctx.db.transaction().execute(async (trx) => {
+    await trx.updateTable('artifacts').set({ updated_at: now }).where('id', '=', input.artifactId).execute();
+    const { max } = await trx.selectFrom('versions').select(sql<number>`coalesce(max(number), 0)`.as('max')).where('artifact_id', '=', input.artifactId).executeTakeFirstOrThrow();
+    const current = Number(max);
+    if (input.expectedVersion !== undefined && input.expectedVersion !== current) throw new Conflict(`artifact is at v${current}, not v${input.expectedVersion}`);
+    const version: Version = { id: crypto.randomUUID(), artifact_id: input.artifactId, number: current + 1, created_by_user: actor.userId, created_by_token: actor.tokenId ?? null, message: input.message, created_at: now };
+    await trx.insertInto('versions').values(version).execute();
+    await trx.insertInto('version_files').values(input.files.map((f) => ({ version_id: version.id, path: f.path, blob_sha256: f.sha256, size: f.size, content_type: f.contentType }))).execute();
+    await trx.updateTable('artifacts').set({ current_version_id: version.id }).where('id', '=', input.artifactId).execute();
+    await upsertSearchIndex(trx, input.artifactId, version.id, input.bodyText, now);
+    await recordAudit(ctx, { actor, action: 'artifact.versioned', targetType: 'artifact', targetId: input.artifactId, entityId: input.entityId, metadata: { version: version.number, files: input.files.length, ...input.audit } }, trx);
+    return version;
+  });
+}
+
+export async function updateArtifact(ctx: Ctx, actor: Actor, input: { artifactId: string; files: FileInput[]; message?: string; expectedVersion?: number }): Promise<Version> {
   await requireRole(ctx, actor, { type: 'artifact', id: input.artifactId }, 'editor');
   const art = await ctx.db.selectFrom('artifacts').select(['kind', 'entity_id']).where('id', '=', input.artifactId).executeTakeFirstOrThrow();
   const decoded = decodeFiles(ctx, art.kind, input.files);
   const bodyText = extractSearchText(art.kind, decoded);
   const files = await storeFiles(ctx, decoded);
+  return insertVersion(ctx, actor, { artifactId: input.artifactId, entityId: art.entity_id, files, bodyText, message: input.message ?? null, expectedVersion: input.expectedVersion });
+}
 
-  const now = new Date().toISOString();
-  return ctx.db.transaction().execute(async (trx) => {
-    // Touching the artifact row first takes a row lock on postgres (and sqlite serializes writers),
-    // so concurrent updates queue here and max(number)+1 is gapless and unique.
-    await trx.updateTable('artifacts').set({ updated_at: now }).where('id', '=', input.artifactId).execute();
-    const { max } = await trx.selectFrom('versions').select(sql<number>`coalesce(max(number), 0)`.as('max')).where('artifact_id', '=', input.artifactId).executeTakeFirstOrThrow();
-    const version: Version = { id: crypto.randomUUID(), artifact_id: input.artifactId, number: Number(max) + 1, created_by_user: actor.userId, created_by_token: actor.tokenId ?? null, message: input.message ?? null, created_at: now };
-    await trx.insertInto('versions').values(version).execute();
-    await trx.insertInto('version_files').values(files.map((f) => ({ version_id: version.id, path: f.path, blob_sha256: f.sha256, size: f.size, content_type: f.contentType }))).execute();
-    await trx.updateTable('artifacts').set({ current_version_id: version.id }).where('id', '=', input.artifactId).execute();
-    await upsertSearchIndex(trx, input.artifactId, version.id, bodyText, now);
-    await recordAudit(ctx, { actor, action: 'artifact.versioned', targetType: 'artifact', targetId: input.artifactId, entityId: art.entity_id, metadata: { version: version.number, files: files.length } }, trx);
-    return version;
+/** "Make current": a new version with an old version's files (same blobs, nothing re-uploaded). History is never rewritten. */
+export async function restoreVersion(ctx: Ctx, actor: Actor, input: { artifactId: string; version: number; expectedVersion?: number }): Promise<Version> {
+  await requireRole(ctx, actor, { type: 'artifact', id: input.artifactId }, 'editor');
+  const { artifact, version, files } = await getArtifact(ctx, actor, { artifactId: input.artifactId, version: input.version });
+  if (version.id === artifact.current_version_id) throw new InvalidInput(`v${version.number} is already the current version`, 'version');
+  const decoded = await Promise.all(files.filter((f) => isTextPath(f.path)).map(async (f) => {
+    const bytes = await ctx.blobs.get(f.sha256);
+    if (!bytes) throw new Error(`blob ${f.sha256} missing from storage`);
+    return { path: f.path, bytes };
+  }));
+  return insertVersion(ctx, actor, {
+    artifactId: artifact.id, entityId: artifact.entity_id, files, bodyText: extractSearchText(artifact.kind, decoded),
+    message: `Restored from v${version.number}`, expectedVersion: input.expectedVersion, audit: { restored_from: version.number },
   });
+}
+
+/** Every version of an artifact, newest first (viewer+). */
+export async function listVersions(ctx: Ctx, actor: Actor, input: { artifactId: string }): Promise<{ number: number; created_at: string; author: string; message: string | null; files: number }[]> {
+  await requireRole(ctx, actor, { type: 'artifact', id: input.artifactId }, 'viewer');
+  const rows = await ctx.db.selectFrom('versions as v').innerJoin('users as u', 'u.id', 'v.created_by_user')
+    .select((eb) => ['v.number', 'v.message', 'v.created_at', 'u.name as author',
+      eb.selectFrom('version_files as f').select(eb.fn.countAll().as('n')).whereRef('f.version_id', '=', 'v.id').as('files')])
+    .where('v.artifact_id', '=', input.artifactId).orderBy('v.number', 'desc').execute();
+  return rows.map((r) => ({ number: Number(r.number), created_at: r.created_at, author: r.author, message: r.message, files: Number(r.files) }));
 }
 
 export async function getArtifact(ctx: Ctx, actor: Actor, input: { artifactId: string; version?: number }): Promise<{ artifact: Artifact; version: Version; files: FileMeta[] }> {

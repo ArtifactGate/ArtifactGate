@@ -1,5 +1,5 @@
 import { effectiveRole, type Role } from '@/domain/access';
-import { getArtifact, type Artifact, type Version } from '@/domain/artifacts';
+import { getArtifact, listVersions, type Artifact, type Version } from '@/domain/artifacts';
 import type { Actor, Ctx } from '@/domain/ctx';
 import { listPages } from '@/web/pages';
 import { contentUrl, mintContentToken } from './token';
@@ -21,9 +21,7 @@ export type ViewerData = {
 export async function loadViewer(ctx: Ctx, actor: Actor, input: { artifactId: string; version?: number }): Promise<ViewerData> {
   const { artifact, version, files } = await getArtifact(ctx, actor, input); // access-checked (viewer+)
   const role = (await effectiveRole(ctx, actor, { type: 'artifact', id: artifact.id }))!;
-  const versions = await ctx.db.selectFrom('versions as v').innerJoin('users as u', 'u.id', 'v.created_by_user')
-    .select(['v.number', 'v.message', 'v.created_at', 'u.name as author'])
-    .where('v.artifact_id', '=', artifact.id).orderBy('v.number', 'desc').execute();
+  const versions = await listVersions(ctx, actor, { artifactId: artifact.id });
   const entity = await ctx.db.selectFrom('entities').select(['slug', 'name']).where('id', '=', artifact.entity_id).executeTakeFirstOrThrow();
   const project = artifact.project_id
     ? await ctx.db.selectFrom('projects').select(['id', 'slug', 'name']).where('id', '=', artifact.project_id).executeTakeFirstOrThrow()
@@ -34,7 +32,7 @@ export async function loadViewer(ctx: Ctx, actor: Actor, input: { artifactId: st
   return {
     artifact,
     version,
-    versions: versions.map((v) => ({ ...v, number: Number(v.number) })),
+    versions,
     breadcrumb: { entity, ...(project && { project }) },
     frameSrc: contentUrl(ctx.config, { versionId: version.id, token, path: '' }),
     role,

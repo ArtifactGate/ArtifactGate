@@ -2,9 +2,9 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Ctx } from '@/domain/ctx';
-import { getArtifact, listArtifacts, publishArtifact, readArtifactFile, updateArtifact, type FileInput } from '@/domain/artifacts';
+import { getArtifact, listArtifacts, listVersions, publishArtifact, readArtifactFile, restoreVersion, updateArtifact, type FileInput } from '@/domain/artifacts';
 import { createProject } from '@/domain/projects';
-import { Forbidden, InvalidInput, NotFound } from '@/domain/errors';
+import { Conflict, Forbidden, InvalidInput, NotFound } from '@/domain/errors';
 import { seed, testCtx } from './helpers/seed';
 
 let ctx: Ctx;
@@ -167,5 +167,82 @@ describe('projects', () => {
     const share = await ctx.db.selectFrom('share_members').selectAll().where('target_id', '=', p.id).execute();
     expect(share).toMatchObject([{ target_type: 'project', user_id: 'v', role: 'owner' }]);
     await expect(createProject(ctx, { userId: 'x' }, { entityId: 'e1', name: 'Nope' })).rejects.toBeInstanceOf(Forbidden);
+  });
+});
+
+describe('version tools', () => {
+  const m = { userId: 'm' };
+  const twoVersions = async () => {
+    const { artifact } = await publishArtifact(ctx, m, { entityId: 'e1', projectId: 'p1', title: 'V', kind: 'html', files: html('alpha one', [css]) });
+    await updateArtifact(ctx, m, { artifactId: artifact.id, files: html('beta two') });
+    return artifact.id;
+  };
+  const versionCount = async (id: string) => (await ctx.db.selectFrom('versions').select('id').where('artifact_id', '=', id).execute()).length;
+
+  it('restoreVersion creates v3 with v1 files and message "Restored from v1"', async () => {
+    const id = await twoVersions();
+    const blobs = countFiles(blobDir);
+    const v = await restoreVersion(ctx, m, { artifactId: id, version: 1 });
+    expect(v.number).toBe(3);
+    expect(v.message).toBe('Restored from v1');
+    expect(await text(id, 'index.html')).toBe('<h1>alpha one</h1>');
+    expect((await getArtifact(ctx, m, { artifactId: id })).files.map((f) => f.path)).toEqual(['index.html', 'style.css']);
+    expect(countFiles(blobDir)).toBe(blobs);
+  });
+
+  it('restore of the current version is refused', async () => {
+    const id = await twoVersions();
+    await expect(restoreVersion(ctx, m, { artifactId: id, version: 2 })).rejects.toBeInstanceOf(InvalidInput);
+    expect(await versionCount(id)).toBe(2);
+  });
+
+  it('restore needs editor; strangers and missing versions get NotFound', async () => {
+    const id = await twoVersions();
+    await expect(restoreVersion(ctx, { userId: 'v' }, { artifactId: id, version: 1 })).rejects.toBeInstanceOf(Forbidden);
+    await expect(restoreVersion(ctx, { userId: 'stranger' }, { artifactId: id, version: 1 })).rejects.toBeInstanceOf(NotFound);
+    await expect(restoreVersion(ctx, m, { artifactId: id, version: 9 })).rejects.toBeInstanceOf(NotFound);
+    expect(await versionCount(id)).toBe(2);
+  });
+
+  it('restore updates the search index', async () => {
+    const id = await twoVersions();
+    await restoreVersion(ctx, m, { artifactId: id, version: 1 });
+    const row = await ctx.db.selectFrom('artifact_search').selectAll().where('artifact_id', '=', id).executeTakeFirstOrThrow();
+    expect(row.body_text).toContain('alpha one');
+    expect(row.body_text).not.toContain('beta two');
+  });
+
+  it('restore honours expectedVersion', async () => {
+    const id = await twoVersions();
+    await expect(restoreVersion(ctx, m, { artifactId: id, version: 1, expectedVersion: 1 })).rejects.toThrow('artifact is at v2, not v1');
+  });
+
+  it('expectedVersion mismatch is a Conflict naming the current version', async () => {
+    const id = await twoVersions();
+    const p = updateArtifact(ctx, m, { artifactId: id, files: html('c'), expectedVersion: 1 });
+    await expect(p).rejects.toBeInstanceOf(Conflict);
+    await expect(updateArtifact(ctx, m, { artifactId: id, files: html('c'), expectedVersion: 1 })).rejects.toThrow('artifact is at v2, not v1');
+    expect((await updateArtifact(ctx, m, { artifactId: id, files: html('c'), expectedVersion: 2 })).number).toBe(3);
+  });
+
+  it('parallel updates with the same expectedVersion: exactly one wins', async () => {
+    const { artifact } = await publishArtifact(ctx, m, { entityId: 'e1', projectId: 'p1', title: 'P', kind: 'html', files: html('1') });
+    const r = await Promise.allSettled([
+      updateArtifact(ctx, m, { artifactId: artifact.id, files: html('a'), expectedVersion: 1 }),
+      updateArtifact(ctx, m, { artifactId: artifact.id, files: html('b'), expectedVersion: 1 }),
+    ]);
+    expect(r.filter((x) => x.status === 'fulfilled')).toHaveLength(1);
+    const rejected = r.find((x) => x.status === 'rejected') as PromiseRejectedResult;
+    expect(rejected.reason).toBeInstanceOf(Conflict);
+    expect(await versionCount(artifact.id)).toBe(2);
+  });
+
+  it('listVersions is newest first with author and file counts; strangers get NotFound', async () => {
+    const id = await twoVersions();
+    const list = await listVersions(ctx, { userId: 'v' }, { artifactId: id });
+    expect(list.map((x) => [x.number, x.files])).toEqual([[2, 1], [1, 2]]);
+    expect(list[0]).toMatchObject({ message: null });
+    expect(typeof list[0].author).toBe('string');
+    await expect(listVersions(ctx, { userId: 'stranger' }, { artifactId: id })).rejects.toBeInstanceOf(NotFound);
   });
 });
