@@ -9,6 +9,19 @@ export function listPages(paths: string[], entry: string): string[] {
 
 export const pageLabel = (path: string, entry: string): string => (path === entry ? 'Start' : path.replace(DOC, ''));
 
+export type PageEntry = { kind: 'folder'; folder: string } | { kind: 'page'; path: string; label: string; nested: boolean };
+
+/** Sidebar rows: root pages first (entry first, as listed), then each folder (sorted) as a heading followed by its pages. */
+export function groupPages(pages: string[], entry: string): PageEntry[] {
+  const dir = (p: string) => p.slice(0, Math.max(p.lastIndexOf('/'), 0));
+  const row = (p: string): PageEntry => ({ kind: 'page', path: p, label: p === entry ? 'Start' : p.slice(p.lastIndexOf('/') + 1).replace(DOC, ''), nested: !!dir(p) });
+  const folders = [...new Set(pages.map(dir).filter(Boolean))].sort();
+  return [
+    ...pages.filter((p) => !dir(p)).map(row),
+    ...folders.flatMap((f): PageEntry[] => [{ kind: 'folder', folder: f }, ...pages.filter((p) => dir(p) === f).sort().map(row)]),
+  ];
+}
+
 /** Frame URL of a page: the viewer's frameSrc (the version's root) plus the path, each segment encoded. */
 export const pageUrl = (frameSrc: string, path: string): string => frameSrc + path.split('/').map(encodeURIComponent).join('/');
 
