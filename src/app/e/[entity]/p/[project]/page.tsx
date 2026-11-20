@@ -1,6 +1,6 @@
 import { projectTitle } from '@/web/titles';
 import Link from 'next/link';
-import { Share2Icon, UsersIcon } from 'lucide-react';
+import { Share2Icon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { roleAtLeast } from '@/domain/access';
@@ -42,11 +42,7 @@ export default async function ProjectPage({ params }: PageProps<'/e/[entity]/p/[
         actions={(
           <>
             {editor && <TagEditor type="project" id={p.id} current={tags.get(`project:${p.id}`) ?? []} {...editor} action={setTagsForm} />}
-            {roleAtLeast(p.role, 'owner') ? (
-              <Button asChild><Link href={`${projectPath(p.entity_slug, p.slug)}/share`}><Share2Icon />Share</Link></Button>
-            ) : (
-              <Button variant="outline" asChild><Link href={`${projectPath(p.entity_slug, p.slug)}/share`}><UsersIcon />People</Link></Button>
-            )}
+            <Button asChild><Link href={`${projectPath(p.entity_slug, p.slug)}/share`} scroll={false}><Share2Icon />Share</Link></Button>
           </>
         )}
       />

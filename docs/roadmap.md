@@ -26,6 +26,7 @@ Spec: [`2026-11-16-artifactgate-design.md`](specs/2026-11-16-artifactgate-design
 
 - [x] **Version tools** ([`2026-11-20-version-tools-plan.md`](plans/2026-11-20-version-tools-plan.md), design [`2026-11-20-version-tools-design.md`](specs/2026-11-20-version-tools-design.md), 2026-11-20): Make current (restore = new version "Restored from vN"), Download (single file raw / ZIP, no new dependency), diff shows renamed files + binary size/hash, `expected_version` on update/restore, MCP `list_versions` + `restore_version`, `ag versions` / `ag restore` / `--expect`.
 - [x] **Pages sidebar** ([`2026-11-20-pages-sidebar-plan.md`](plans/2026-11-20-pages-sidebar-plan.md), design [`2026-11-20-pages-sidebar-design.md`](specs/2026-11-20-pages-sidebar-design.md), 2026-11-20): left sidebar replaces the Pages dropdown (folders grouped, current page highlighted), floating "Pages" button when hidden, choice remembered per browser, overlay on phones.
+- [x] **Share dialog** ([`2026-11-20-share-dialog-plan.md`](plans/2026-11-20-share-dialog-plan.md), design [`2026-11-20-share-dialog-design.md`](specs/2026-11-20-share-dialog-design.md), 2026-11-20): Google-Drive-style dialog over artifact and project pages (intercepted `/share` route), roles save on change, Copy link inside; read-only for non-owners; direct `/share` keeps the full page.
 
 ### Next (agreed order, details in [`backlog.md`](backlog.md))
 - [ ] Send comment feedback to the agent (dispatch queue the agent picks up)

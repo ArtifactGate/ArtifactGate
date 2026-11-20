@@ -99,9 +99,9 @@ export function ActionForm({ action, children, className, confirm, onSuccess }: 
 
 function Secrets({ state }: { state: NonNullable<ActionState> }) {
   return (
-    <div className="col-span-full mt-4 grid gap-3" role="status">
+    <div className="col-span-full mt-4 grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3" role="status">
       {state.secret && (
-        <div className="grid gap-1.5" aria-label={state.secret.label}>
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-1.5" aria-label={state.secret.label}>
           <p className="text-sm text-muted-foreground">{state.secret.label}. Copy it now, it won&apos;t be shown again.</p>
           <div className="flex items-center gap-2 rounded-md border bg-muted/50 p-2">
             <code className="min-w-0 flex-1 truncate font-mono text-xs">{state.secret.value}</code>

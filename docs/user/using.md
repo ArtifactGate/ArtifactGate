@@ -21,7 +21,7 @@ Roles on a project or artifact: **viewer** (read), **commenter** (+ comment), **
 
 ## Sharing
 
-On a project or artifact, **Share** → add people by email. Someone without an account gets an invite (link shown to copy; also emailed if mail is set up). If your instance admin has connected Google Workspace, you can also give a Google group access from the same page.
+On a project or artifact, **Share** opens a sharing dialog over the page. Everyone with access can open it to see who has access and **Copy link**; owners also add people by email, change a role from the dropdown next to each person (it saves right away; **Remove access** is at the bottom of that dropdown), and revoke pending invites. Someone without an account gets an invite (link shown to copy; also emailed if mail is set up). If your instance admin has connected Google Workspace, you can also give a Google group access there. Opening the `/share` address directly (or reloading while the dialog is open) shows the same as a full page, which also shows group sync errors.
 
 An artifact inside a project can also be shared on its own: owners of the artifact or the project use **Share** on the artifact. Someone's role on it is the higher of their project role and their artifact role. People who only have the artifact share see just that artifact — the project, its name and its other artifacts stay hidden from them; for them it appears under **Library → Shared with me** like an artifact with no project. Moving an artifact keeps its own sharing; taking it out of a project needs owner on that project.
 

@@ -20,7 +20,7 @@ import { CommentsProvider, CommentsToggle, ViewerBody } from '@/web/comments';
 import { ChromeProvider, CollapseToolbarButton, PresentButton, PrintButton, ViewerToolbar } from '@/web/viewer-chrome';
 import { Breadcrumbs, Field } from '@/web/page';
 import { currentActor, fmtDate, orNotFound, requireUser } from '@/web/session';
-import { ActionForm, CopyButton, FormSelect, VersionSelect } from '@/web/ui';
+import { ActionForm, FormSelect, VersionSelect } from '@/web/ui';
 
 export async function generateMetadata({ params }: PageProps<'/e/[entity]/a/[artifact]'>) {
   const { entity, artifact } = await params;
@@ -36,7 +36,6 @@ export default async function ArtifactPage({ params, searchParams }: PageProps<'
   const v = await orNotFound(artifactIdBySlug(ctx, entity, slug).then((id) => loadViewer(ctx, currentActor(user), { artifactId: id, version: requested })));
   const { artifact, version, breadcrumb } = v;
   const self = artifactPath(breadcrumb.entity.slug, artifact.slug);
-  const link = `${ctx.config.appUrl}${self}${requested ? `?v=${version.number}` : ''}`;
   const prev = v.versions.find((x) => x.number < version.number);
   const canRestore = roleAtLeast(v.role, 'editor') && version.number !== v.versions[0]?.number;
   const isOwner = roleAtLeast(v.role, 'owner');
@@ -97,12 +96,9 @@ export default async function ArtifactPage({ params, searchParams }: PageProps<'
             </Button>
             <CommentsToggle openCount={openThreads} />
             {tagEditor && <TagEditor type="artifact" id={artifact.id} current={tags} {...tagEditor} action={setTagsForm} triggerSize="sm" />}
-            <CopyButton text={link} label="Copy link" />
             <PrintButton />
             <PresentButton />
-            {isOwner && (
-              <Button size="sm" asChild><Link href={`${self}/share`}><Share2Icon />Share</Link></Button>
-            )}
+            <Button size="sm" asChild><Link href={`${self}/share${requested ? `?v=${version.number}` : ''}`} scroll={false}><Share2Icon />Share</Link></Button>
             {isOwner && (
               <Popover>
                 <PopoverTrigger asChild>
