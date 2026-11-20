@@ -69,11 +69,12 @@ Priority: **P1** = needed to run it for real / users will hit it soon · **P2** 
 
 ## 4. Known bugs
 - [x] P1 **group-sync timestamp tie** (fixed 2026-11-19 on branch fix-group-sync-tie: start time bumped past stored rows; deterministic test): two syncs in the same millisecond → `checked_at < startedAt` misses stale rows; stale group role can survive (`src/jobs/group-sync.ts:144,148`); also the flaky test
+- [x] P1 **Postgres READ COMMITTED login admission race** (fixed 2026-11-20: row lock in rule 4 + mid-transaction commit retry guard in `src/auth/admission.ts`; deterministic interleaving tests in `tests/admission.test.ts`): concurrent first logins of one invited identity could see `!known` in rule 1 then see the winner's committed user/accepted invite in rules 4–5 and return `link_required`/`denied`.
 - [ ] P2 `.gitignore` `.env*` also ignores `.env.example` (add `!.env.example`); `.env.example` not checked against docs/admin/configuration.md
 - [ ] P2 Phase 5 Google groups never tested against a real Workspace
 
 ## 5. Deferred review minors (grouped; details in [roadmap.md](roadmap.md) reviews)
-- Auth/sign-in: logout has no Origin check; login while signed in doesn't revoke old session; JWKS refetched per login; RFC 9207 `iss` check; IdP issuer not unique / slash variants; updateIdp validation; IdP secret can't be cleared; decryptSecret tag/IV length; invite page reflects `?error=` text; last-admin/owner checks without row locks; self-deactivation / last instance admin guard; concurrent first logins via two IdPs
+- Auth/sign-in: logout has no Origin check; login while signed in doesn't revoke old session; JWKS refetched per login; RFC 9207 `iss` check; IdP issuer not unique / slash variants; updateIdp validation; IdP secret can't be cleared; decryptSecret tag/IV length; invite page reflects `?error=` text; last-admin/owner checks without row locks; self-deactivation / last instance admin guard
 - Tokens: createTokenAction unrelated entityId; tokens not project-narrowable in UI; throttle `last_used_at` writes
 - Invites/sharing: artifact invites survive a move; purged artifacts leave invite rows; expired invites shown as Pending; instance admin not entity member treated as external at accept
 - Content/viewer: `<a download>` links handed to sibling lookup; extra `version_files` query per page; link resolver loads more than needed; `%2F` decodes to `/`; artifact JS can forge pending selection (inert); comments panel flicker on wide screens

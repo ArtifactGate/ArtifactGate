@@ -1,5 +1,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import type { Transaction } from 'kysely';
 import { NextRequest } from 'next/server';
+import type { DB } from '@/db/types';
 import { testCtx, seed } from './helpers/seed';
 import { startStubIdp, type StubIdp } from './helpers/stub-idp';
 import { admitLogin } from '@/auth/admission';
@@ -35,6 +37,45 @@ const identities = (ctx: Ctx) => ctx.db.selectFrom('identities').selectAll().exe
 const audits = (ctx: Ctx, action: string) => ctx.db.selectFrom('audit_events').selectAll().where('action', '=', action).execute();
 const invite = (ctx: Ctx, email = 'bob@x.com', scope: 'entity' | 'project' = 'entity') =>
   createInvite(ctx, { userId: 'boss' }, { email, scope, targetId: scope === 'entity' ? 'acme' : 'p1', role: scope === 'entity' ? 'member' : 'viewer' });
+
+function raceAfterQueryCtx(ctx: Ctx, targetQuery: number, onRace: () => Promise<void>): Ctx {
+  let active = true;
+  let queries = 0;
+  let fired = false;
+  const racedDb = ctx.db.withPlugin({
+    transformQuery: (args) => args.node,
+    transformResult: async (args) => {
+      if (active && ++queries === targetQuery && !fired) {
+        fired = true;
+        await onRace();
+      }
+      return args.result;
+    },
+  });
+  const fakeDb = new Proxy(ctx.db, {
+    get(target, prop, receiver) {
+      if (prop === 'transaction') {
+        return () => {
+          if (!active) return target.transaction();
+          // Attempt 0 runs on autocommitting racedDb (modeling Postgres READ COMMITTED per-statement snapshots)
+          // while firing onRace() immediately after the target query completes.
+          return {
+            execute: async <T>(fn: (trx: Transaction<DB>) => Promise<T>): Promise<T> => {
+              try {
+                return await fn(racedDb as unknown as Transaction<DB>);
+              } finally {
+                active = false;
+              }
+            },
+          };
+        };
+      }
+      const value = Reflect.get(target, prop, receiver);
+      return typeof value === 'function' ? value.bind(target) : value;
+    },
+  });
+  return { ...ctx, db: fakeDb };
+}
 
 describe('admitLogin', () => {
   it('rule 1: known (iss, sub) -> its user; deactivated -> inactive', async () => {
@@ -208,10 +249,95 @@ describe('admitLogin', () => {
   it('concurrent logins of one new identity -> same user, one identity', async () => {
     const { ctx } = await setup();
     await invite(ctx);
-    const rs = await Promise.all([1, 2, 3].map(() => admitLogin(ctx, { idpId: 'idp1', claims: claims() })));
+    const rs = await Promise.all([1, 2, 3, 4, 5].map(() => admitLogin(ctx, { idpId: 'idp1', claims: claims() })));
+    expect(rs.every((r) => 'userId' in r), JSON.stringify(rs)).toBe(true);
     const ids = new Set(rs.map((r) => ('userId' in r ? r.userId : r.refused)));
     expect(ids.size).toBe(1);
     expect(await identities(ctx)).toHaveLength(1);
+    expect(await audits(ctx, 'login.refused')).toHaveLength(0);
+  });
+
+  it('READ COMMITTED interleaving: winner commits after rule 1 (before rule 4 users SELECT) -> loser retries to same user', async () => {
+    const { ctx } = await setup();
+    await invite(ctx);
+    let winner: Awaited<ReturnType<typeof admitLogin>> | undefined;
+    const loser = await admitLogin(
+      raceAfterQueryCtx(ctx, 1, async () => {
+        winner = await admitLogin(ctx, { idpId: 'idp1', claims: claims() });
+      }),
+      { idpId: 'idp1', claims: claims() },
+    );
+    expect(winner).toEqual(loser);
+    expect('userId' in loser).toBe(true);
+    expect(await identities(ctx)).toHaveLength(1);
+    expect(await audits(ctx, 'login.refused')).toHaveLength(0);
+  });
+
+  it('READ COMMITTED interleaving: winner commits after rule 4 users SELECT (before rule 5 invites SELECT) -> loser retries to same user', async () => {
+    const { ctx } = await setup();
+    await invite(ctx);
+    let winner: Awaited<ReturnType<typeof admitLogin>> | undefined;
+    const loser = await admitLogin(
+      raceAfterQueryCtx(ctx, 2, async () => {
+        winner = await admitLogin(ctx, { idpId: 'idp1', claims: claims() });
+      }),
+      { idpId: 'idp1', claims: claims() },
+    );
+    expect(winner).toEqual(loser);
+    expect('userId' in loser).toBe(true);
+    expect(await identities(ctx)).toHaveLength(1);
+    expect(await audits(ctx, 'login.refused')).toHaveLength(0);
+  });
+
+  it('READ COMMITTED interleaving: other IdP wins invite before rule 5 invites SELECT -> loser sees link_required (not denied)', async () => {
+    const { ctx } = await setup();
+    await invite(ctx);
+    let winner: Awaited<ReturnType<typeof admitLogin>> | undefined;
+    const loser = await admitLogin(
+      raceAfterQueryCtx(ctx, 2, async () => {
+        winner = await admitLogin(ctx, { idpId: 'idp1', claims: claims() });
+      }),
+      { idpId: 'idp2', claims: claims({ iss: 'https://other.example.com', sub: 'sub-2' }) },
+    );
+    expect(winner && 'userId' in winner).toBe(true);
+    expect(loser).toEqual({ refused: 'link_required' });
+    expect(await identities(ctx)).toHaveLength(1);
+  });
+
+  it('rule 4 pre-provisioned concurrency: same identity retries cleanly; two IdPs bind at most one identity', async () => {
+    const { ctx } = await setup();
+    await ensureUser(ctx, SYSTEM, { email: 'bob@x.com', instanceAdmin: true });
+    let sameWinner: Awaited<ReturnType<typeof admitLogin>> | undefined;
+    const sameLoser = await admitLogin(
+      raceAfterQueryCtx(ctx, 1, async () => {
+        sameWinner = await admitLogin(ctx, { idpId: 'idp1', claims: claims() });
+      }),
+      { idpId: 'idp1', claims: claims() },
+    );
+    expect(sameWinner).toEqual(sameLoser);
+    expect('userId' in sameLoser).toBe(true);
+    expect(await identities(ctx)).toHaveLength(1);
+    expect(await audits(ctx, 'login.refused')).toHaveLength(0);
+
+    await ensureUser(ctx, SYSTEM, { email: 'alice@x.com', instanceAdmin: true });
+    let idp1Winner: Awaited<ReturnType<typeof admitLogin>> | undefined;
+    const idp2Loser = await admitLogin(
+      raceAfterQueryCtx(ctx, 1, async () => {
+        idp1Winner = await admitLogin(ctx, { idpId: 'idp1', claims: claims({ email: 'alice@x.com', sub: 'a1' }) });
+      }),
+      { idpId: 'idp2', claims: claims({ iss: 'https://other.example.com', email: 'alice@x.com', sub: 'a2' }) },
+    );
+    expect(idp1Winner && 'userId' in idp1Winner).toBe(true);
+    expect(idp2Loser).toEqual({ refused: 'link_required' });
+
+    await ensureUser(ctx, SYSTEM, { email: 'carl@x.com', instanceAdmin: true });
+    const concurrent = await Promise.all([
+      admitLogin(ctx, { idpId: 'idp1', claims: claims({ email: 'carl@x.com', sub: 'c1' }) }),
+      admitLogin(ctx, { idpId: 'idp2', claims: claims({ iss: 'https://other.example.com', email: 'carl@x.com', sub: 'c2' }) }),
+    ]);
+    expect(concurrent.filter((r) => 'userId' in r)).toHaveLength(1);
+    expect(concurrent.filter((r) => 'refused' in r && r.refused === 'link_required')).toHaveLength(1);
+    expect(await identities(ctx)).toHaveLength(3);
   });
 
   it('rule 7: nothing matches -> denied', async () => {

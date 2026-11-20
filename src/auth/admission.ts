@@ -13,8 +13,18 @@ import { getSetting } from '@/domain/instance-settings';
 export type Refusal = 'link_required' | 'inactive' | 'denied';
 export type Admission = { userId: string } | { refused: Refusal };
 
-class Refuse extends Error { constructor(readonly reason: Refusal) { super(reason); } }
-/** A concurrent login won a unique-constraint race; roll back and decide again on the committed state. */
+const MAX_RETRIES = 3;
+
+class Refuse extends Error {
+  constructor(
+    readonly reason: Refusal,
+    readonly sawKnown = false,
+    readonly sawExistingUser = false,
+  ) {
+    super(reason);
+  }
+}
+/** A concurrent login won a race under READ COMMITTED; roll back and decide again on the committed state. */
 class Retry extends Error {}
 
 /**
@@ -44,9 +54,11 @@ export async function admitLogin(ctx: Ctx, input: { idpId: string; claims: Login
       ctx.log.info({ userId, rule, issuer: JSON.stringify(meta.issuer), email: JSON.stringify(meta.email) }, 'login admitted');
       return { userId };
     } catch (e) {
-      // After one retry the racing write is committed, so rule 1 or 4 decides; a second Retry is a bug.
-      if (e instanceof Retry && attempt === 0) continue;
+      // Under Postgres READ COMMITTED, concurrent commits between statements can trigger up to two state transitions
+      // (user created, then identity bound); cap retries at MAX_RETRIES so bugs still surface.
+      if (e instanceof Retry && attempt < MAX_RETRIES) continue;
       if (!(e instanceof Refuse)) throw e;
+      if (attempt < MAX_RETRIES && (await racedUnderReadCommitted(ctx, input.claims, email, e))) continue;
       await recordAudit(ctx, { actor: SYSTEM, action: 'login.refused', metadata: { ...meta, reason: e.reason } });
       ctx.log.warn({ reason: e.reason, issuer: JSON.stringify(meta.issuer), email: JSON.stringify(meta.email) }, 'login refused');
       return { refused: e.reason };
@@ -61,8 +73,8 @@ async function decide(
   const known = await trx.selectFrom('identities').innerJoin('users', 'users.id', 'identities.user_id')
     .select(['users.id', 'users.status']).where('identities.issuer', '=', claims.iss).where('identities.subject', '=', claims.sub).executeTakeFirst();
   if (known) {
-    if (linkUserId && linkUserId !== known.id) throw new Refuse('denied');
-    if (known.status !== 'active') throw new Refuse('inactive');
+    if (linkUserId && linkUserId !== known.id) throw new Refuse('denied', true, true);
+    if (known.status !== 'active') throw new Refuse('inactive', true, true);
     return { userId: known.id, rule: 1 };
   }
 
@@ -77,19 +89,25 @@ async function decide(
   // 2. Explicit link by an already logged-in user (the route checks the session belongs to linkUserId).
   if (linkUserId) {
     const u = await trx.selectFrom('users').select('status').where('id', '=', linkUserId).executeTakeFirst();
-    if (!u) throw new Refuse('denied');
-    if (u.status !== 'active') throw new Refuse('inactive');
+    if (!u) throw new Refuse('denied', false, true);
+    if (u.status !== 'active') throw new Refuse('inactive', false, true);
     await bindTo(linkUserId);
     await recordAudit(ctx, { actor: SYSTEM, action: 'identity.linked', targetType: 'user', targetId: linkUserId, metadata: { idpId, issuer: claims.iss, email: email ?? null } }, trx);
     return { userId: linkUserId, rule: 2 };
   }
 
   // 3–4. Email admission needs a verified email that no account owns yet.
-  if (!claims.emailVerified || !email) throw new Refuse('denied');
-  const existing = await trx.selectFrom('users').select(['id', 'status', 'is_instance_admin', 'email_verified_at']).where('email', '=', email).executeTakeFirst();
-  if (existing) {
-    if (!(await isPreProvisioned(trx, existing, email))) throw new Refuse('link_required');
-    if (existing.status !== 'active') throw new Refuse('inactive');
+  if (!claims.emailVerified || !email) throw new Refuse('denied', false, true);
+  const unlocked = await trx.selectFrom('users').select(['id', 'name']).where('email', '=', email).executeTakeFirst();
+  if (unlocked) {
+    // Touching a non-key column takes FOR NO KEY UPDATE on Postgres (compatible with FK KEY SHARE, serializes Rule 4 writers).
+    await trx.updateTable('users').set({ name: unlocked.name }).where('id', '=', unlocked.id).execute();
+    if (await trx.selectFrom('identities').select('id').where('issuer', '=', claims.iss).where('subject', '=', claims.sub).executeTakeFirst()) {
+      throw new Retry();
+    }
+    const existing = await trx.selectFrom('users').select(['id', 'status', 'is_instance_admin', 'email_verified_at']).where('id', '=', unlocked.id).executeTakeFirstOrThrow();
+    if (!(await isPreProvisioned(trx, existing, email))) throw new Refuse('link_required', false, true);
+    if (existing.status !== 'active') throw new Refuse('inactive', false, true);
     await bindTo(existing.id);
     await acceptInvitesForEmail(ctx, trx, existing.id, email);
     return { userId: existing.id, rule: 4 };
@@ -107,7 +125,7 @@ async function decide(
     .where('email', '=', email).where('accepted_at', 'is', null).where('expires_at', '>', new Date().toISOString()).executeTakeFirst();
   if (invited) {
     const userId = await create(false);
-    if ((await acceptInvitesForEmail(ctx, trx, userId, email)) === 0) throw new Refuse('denied');
+    if ((await acceptInvitesForEmail(ctx, trx, userId, email)) === 0) throw new Refuse('denied', false, false);
     return { userId, rule: 5 };
   }
 
@@ -122,7 +140,24 @@ async function decide(
     return { userId: await create(true), rule: 6 };
   }
 
-  throw new Refuse('denied');
+  throw new Refuse('denied', false, false);
+}
+
+/**
+ * Under Postgres READ COMMITTED each SELECT takes a new snapshot, so a concurrent login committing mid-transaction can
+ * turn an absent identity/user at rules 1 & 4 into a spurious refusal later in decide(). Re-check on committed state.
+ */
+async function racedUnderReadCommitted(ctx: Ctx, claims: LoginClaims, email: string | undefined, e: Refuse): Promise<boolean> {
+  if (!e.sawKnown) {
+    const idn = await ctx.db.selectFrom('identities').select('id')
+      .where('issuer', '=', claims.iss).where('subject', '=', claims.sub).executeTakeFirst();
+    if (idn) return true;
+  }
+  if (!e.sawExistingUser && email) {
+    const usr = await ctx.db.selectFrom('users').select('id').where('email', '=', email).executeTakeFirst();
+    if (usr) return true;
+  }
+  return false;
 }
 
 /**
