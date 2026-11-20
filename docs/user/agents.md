@@ -44,7 +44,7 @@ Any other MCP client: HTTP transport, URL above, header `Authorization: Bearer a
 | `rename_project` | Change a project's name (owner; slug and links stay) |
 | `archive_project`, `unarchive_project` | Archive (hidden, no new artifacts or versions) or unarchive a project (owner) |
 | `list_artifacts` | Artifacts in an entity or project (same filters) |
-| `publish_artifact` | New artifact (`content` or `files`, `kind` = `html`/`markdown`, optional `project`, `tags`, `message`). Unknown project names are created. |
+| `publish_artifact` | New artifact (`content` or `files`, `kind` = `html`/`markdown`, or `file` with exactly one file of any type in `files`, usually base64; optional `project`, `tags`, `message`). Unknown project names are created. |
 | `update_artifact` | New version of an existing artifact (optional `expected_version`: refused with `conflict` if someone published in between) |
 | `list_versions` | Every version, newest first (number, date, author, message, file count) |
 | `restore_version` | Make an old version current again — published as a new version "Restored from vN" (editor) |

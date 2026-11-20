@@ -8,7 +8,7 @@ import { claimDispatch, completeDispatch, countPendingDispatches, listDispatches
 import { assertCanUseTags, checkTagNames, matchesTags, setTags, tagsFor } from '@/domain/tags';
 import { DomainError, InvalidInput } from '@/domain/errors';
 import { artifactPath, artifactPathById } from '@/domain/locate';
-import { isTextPath } from '@/domain/paths';
+import { entryPath, isTextPath } from '@/domain/paths';
 import { listProjects, renameProject, resolveProject, setProjectArchived } from '@/domain/projects';
 import { limitsFor } from '@/ops/rate-limit';
 import { omniSearch } from '@/domain/search';
@@ -19,16 +19,17 @@ const fileSchema = z.object({
   encoding: z.enum(['utf8', 'base64']).default('utf8'),
 });
 const body = {
-  content: z.string().optional().describe('Single-file artifact body (becomes index.html or index.md)'),
-  files: z.array(fileSchema).optional().describe('Multi-file artifact; must include index.html (html) or index.md (markdown)'),
+  content: z.string().optional().describe('Single-file html/markdown body (becomes index.html or index.md)'),
+  files: z.array(fileSchema).optional().describe('Multi-file site with index.html (html) or index.md (markdown); for kind "file": exactly one file of any type, usually base64 (image, PDF, audio, video, data, archive)'),
   message: z.string().optional().describe('Version note'),
 };
 
 type Result = { content: { type: 'text'; text: string }[]; isError?: boolean };
 const ok = (data: unknown): Result => ({ content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] });
 
-function toFiles(kind: 'html' | 'markdown', a: { content?: string; files?: FileInput[] }): FileInput[] {
+function toFiles(kind: 'html' | 'markdown' | 'file', a: { content?: string; files?: FileInput[] }): FileInput[] {
   if ((a.content === undefined) === (a.files === undefined)) throw new InvalidInput('give exactly one of content or files');
+  if (kind === 'file' && a.content !== undefined) throw new InvalidInput('a file artifact takes files: [{ path, content, encoding: "base64" }] (one file)');
   return a.content !== undefined ? [{ path: kind === 'html' ? 'index.html' : 'index.md', content: a.content, encoding: 'utf8' }] : a.files!;
 }
 
@@ -116,9 +117,9 @@ export function buildMcpServer(ctx: Ctx, actor: Actor): McpServer {
   }));
 
   server.registerTool('publish_artifact', {
-    description: 'Publish a new HTML or Markdown artifact. Omit project for an entity-level artifact; an unknown project name is created.',
+    description: 'Publish a new artifact: an HTML or Markdown site, or kind "file" for a single file of any type (image, PDF, audio/video show in the browser; anything else is offered as a download). Omit project for an entity-level artifact; an unknown project name is created.',
     inputSchema: {
-      entity: z.string(), project: z.string().optional(), title: z.string(), kind: z.enum(['html', 'markdown']), ...body,
+      entity: z.string(), project: z.string().optional(), title: z.string(), kind: z.enum(['html', 'markdown', 'file']), ...body,
       tags: z.array(z.string()).optional().describe('Tags to apply (entity-scoped; new names are created if you are an entity member)'),
     },
   }, run(async (a) => {
@@ -144,8 +145,12 @@ export function buildMcpServer(ctx: Ctx, actor: Actor): McpServer {
     inputSchema: { artifact_id: z.string(), ...body, expected_version: expectedVersion },
   }, run(async (a) => {
     publishAllowed();
-    const { artifact } = await getArtifact(ctx, actor, { artifactId: a.artifact_id });
-    const version = await updateArtifact(ctx, actor, { artifactId: a.artifact_id, files: toFiles(artifact.kind, a), message: a.message, expectedVersion: a.expected_version });
+    const { artifact, files: current } = await getArtifact(ctx, actor, { artifactId: a.artifact_id });
+    // A `file` artifact updated with text `content` keeps its file name (e.g. `ag update` with a .txt or .csv).
+    const files = artifact.kind === 'file' && a.content !== undefined && a.files === undefined && current[0]
+      ? [{ path: current[0].path, content: a.content, encoding: 'utf8' as const }]
+      : toFiles(artifact.kind, a);
+    const version = await updateArtifact(ctx, actor, { artifactId: a.artifact_id, files, message: a.message, expectedVersion: a.expected_version });
     return { artifact_id: a.artifact_id, version: version.number, url: await artifactUrlById(a.artifact_id) };
   }));
 
@@ -169,7 +174,7 @@ export function buildMcpServer(ctx: Ctx, actor: Actor): McpServer {
     inputSchema: { artifact_id: z.string(), version: z.number().int().positive().optional() },
   }, run(async (a) => {
     const { artifact, version, files } = await getArtifact(ctx, actor, { artifactId: a.artifact_id, version: a.version });
-    const entry = artifact.kind === 'html' ? 'index.html' : 'index.md';
+    const entry = entryPath(artifact.kind, files.map((f) => f.path));
     const [{ bytes }, pendingDispatches] = await Promise.all([
       readArtifactFile(ctx, actor, { artifactId: a.artifact_id, version: version.number, path: entry }),
       countPendingDispatches(ctx, artifact.id),
@@ -179,7 +184,8 @@ export function buildMcpServer(ctx: Ctx, actor: Actor): McpServer {
       message: version.message, created_at: version.created_at, url: await artifactUrlById(artifact.id),
       pending_dispatches: pendingDispatches,
       files: files.map((f) => ({ path: f.path, content_type: f.contentType, size: f.size })),
-      entry_text: new TextDecoder().decode(bytes),
+      // Binary files (a `file` artifact's image, PDF, …) have no entry text: read them with read_artifact_file.
+      entry_text: isTextPath(entry) ? new TextDecoder().decode(bytes) : null,
     };
   }));
 

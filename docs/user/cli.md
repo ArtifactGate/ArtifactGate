@@ -21,7 +21,7 @@ The token is never printed. Prefer the env var or config file over `--token` (fl
 | `ag project rename <entity> <project> <name>` | `rename_project` |
 | `ag project archive\|unarchive <entity> <project>` | `archive_project` / `unarchive_project` |
 | `ag list <entity> [--project p] [--tag t]... [--any]` | `list_artifacts` |
-| `ag publish <file\|dir> --entity e --title t [--project p] [--kind html\|markdown] [--tag t]... [-m msg]` | `publish_artifact` |
+| `ag publish <file\|dir> --entity e --title t [--project p] [--kind html\|markdown\|file] [--tag t]... [-m msg]` | `publish_artifact` |
 | `ag update <artifact_id> <file\|dir> [-m msg] [--expect n]` | `update_artifact` |
 | `ag versions <artifact_id>` | `list_versions` |
 | `ag restore <artifact_id> <version> [--expect n]` | `restore_version` |
@@ -43,7 +43,8 @@ The token is never printed. Prefer the env var or config file over `--token` (fl
 
 ## Publishing files
 
-- **A file** becomes the artifact's single entry: `.md`/`.markdown` → Markdown (`index.md`), `.html`/`.htm`/`.txt` → HTML (`index.html`). It must be UTF-8 text; other files (images, PDFs, …) go in a directory.
+- **A file** `.md`/`.markdown` becomes a Markdown page (`index.md`), `.html`/`.htm`/`.txt` an HTML page (`index.html`); these must be UTF-8 text. **Any other file** (image, PDF, video, archive, …) becomes a `file` artifact under its own name, byte for byte. `--kind file` keeps a `.txt`/`.html` as a file instead of a page.
+- Symlinks inside a directory are never followed (they're reported on stderr).
 - **A directory** is sent whole, paths relative to it. It needs `index.html` (HTML) or `index.md` (Markdown); the kind is guessed from which exists, or set it with `--kind`. Dotfiles and `node_modules` are skipped. Every file is sent base64, so bytes are stored exactly.
 - One version can be at most `MAX_UPLOAD_BYTES` (default 25 MB).
 

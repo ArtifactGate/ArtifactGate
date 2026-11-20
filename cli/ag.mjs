@@ -22,7 +22,7 @@ Usage: ag <command> [args] [options]
                                              Archived = hidden, no new artifacts or versions
   list <entity> [--project p] [--tag t]... [--any]
                                              Artifacts in an entity / project
-  publish <file|dir> --entity e --title t [--project p] [--kind html|markdown]
+  publish <file|dir> --entity e --title t [--project p] [--kind html|markdown|file]
           [--tag t]... [-m message]          Publish a new artifact
   update <artifact_id> <file|dir> [-m message] [--expect n]
                                              Publish a new version (--expect: refuse unless
@@ -97,11 +97,16 @@ async function walk(root, rel = '', skipped = []) {
   return out;
 }
 
-/** A text file becomes `content`; a directory becomes `files[]`, all base64 so bytes are stored exactly. */
+/**
+ * A .html/.md/.txt file becomes `content`; any other single file (image, PDF, video, archive, …) becomes a `file`
+ * artifact; a directory becomes `files[]`. Bytes travel as base64 so they are stored exactly.
+ */
 async function readBody(p, warn = () => {}) {
   const st = await fs.stat(p).catch(() => { throw new Usage(`no such file or directory: ${p}`); });
   if (!st.isDirectory()) {
-    if (!SINGLE.test(p)) throw new Usage(`${p}: a single file must be .html, .md or .txt; put other files in a directory with an index.html or index.md`);
+    if (!SINGLE.test(p)) {
+      return { kind: 'file', body: { files: [{ path: path.basename(p), content: (await fs.readFile(p)).toString('base64'), encoding: 'base64' }] } };
+    }
     let content;
     try {
       content = new TextDecoder('utf-8', { fatal: true }).decode(await fs.readFile(p));
@@ -168,8 +173,12 @@ export async function main(argv, io = {}) {
         const src = need(pos[0], '<file|dir>');
         need(o.entity, '--entity');
         need(o.title, '--title');
-        if (o.kind && o.kind !== 'html' && o.kind !== 'markdown') throw new Usage('--kind must be html or markdown');
-        const { kind, body } = await readBody(src, (m) => stderr(`ag: ${m}\n`));
+        if (o.kind && o.kind !== 'html' && o.kind !== 'markdown' && o.kind !== 'file') throw new Usage('--kind must be html, markdown or file');
+        let { kind, body } = await readBody(src, (m) => stderr(`ag: ${m}\n`));
+        if (o.kind === 'file' && body.content !== undefined) { // e.g. a .txt or .html kept as a file, not a page
+          body = { files: [{ path: path.basename(src), content: Buffer.from(body.content).toString('base64'), encoding: 'base64' }] };
+          kind = 'file';
+        }
         call = ['publish_artifact', {
           entity: o.entity, title: o.title, kind: o.kind ?? kind, ...body,
           ...(o.project ? { project: o.project } : {}), ...(o.tag ? { tags: o.tag } : {}), ...(o.message ? { message: o.message } : {}),

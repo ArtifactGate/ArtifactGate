@@ -4,7 +4,7 @@
 
 - **Entity**: an organisation or team (`/e/<entity>`). Only instance admins create entities.
 - **Project**: a folder inside an entity (`/e/<entity>/p/<project>`). Any entity member can create one and becomes its owner.
-- **Artifact**: one HTML or Markdown document, possibly with extra files (`/e/<entity>/a/<artifact>`). It lives in a project or directly in the entity. Every publish adds an immutable **version**.
+- **Artifact**: one HTML or Markdown document, possibly with extra files, or a single **file** of any type (image, PDF, audio, video, data, archive) (`/e/<entity>/a/<artifact>`). It lives in a project or directly in the entity. Every publish adds an immutable **version**.
 
 Artifact links don't include the project, so moving an artifact never breaks its link.
 
@@ -26,6 +26,17 @@ Roles on a project or artifact: **viewer** (read), **commenter** (+ comment), **
 On a project or artifact, **Share** opens a sharing dialog over the page. Everyone with access can open it to see who has access and **Copy link**; owners also add people by email, change a role from the dropdown next to each person (it saves right away; **Remove access** is at the bottom of that dropdown), and revoke pending invites. Someone without an account gets an invite (link shown to copy; also emailed if mail is set up). If your instance admin has connected Google Workspace, you can also give a Google group access there. Opening the `/share` address directly (or reloading while the dialog is open) shows the same as a full page, which also shows group sync errors.
 
 An artifact inside a project can also be shared on its own: owners of the artifact or the project use **Share** on the artifact. Someone's role on it is the higher of their project role and their artifact role. People who only have the artifact share see just that artifact — the project, its name and its other artifacts stay hidden from them; for them it appears under **Library → Shared with me** like an artifact with no project. Moving an artifact keeps its own sharing; taking it out of a project needs owner on that project.
+
+## Files
+
+A file artifact is one file of any type. The viewer shows it the way your browser can:
+
+- **Images, audio, video**: shown in the viewer (dark backdrop for images and video, a player for sound).
+- **PDF**: your browser's own PDF viewer.
+- **Text** (`.txt`, `.csv`, `.json`, `.yaml`, `.xml`): shown as plain text. `.html`, `.md` and `.svg` files show as pages.
+- **Anything else** (archives, binaries, office documents): a card with the file's name, type and size and a **Download** button.
+
+New versions can replace the file, even with another type. Diffs of non-text files show the size and a short hash; comments work on the whole file. Agents publish files with `kind: "file"`; `ag publish report.pdf …` does it for any single file that isn't a page.
 
 ## Markdown artifacts
 

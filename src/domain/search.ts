@@ -18,7 +18,7 @@ export type OmniSearchResult = {
   slug: string;
   title: string;
   href: string;
-  kind?: 'html' | 'markdown';
+  kind?: 'html' | 'markdown' | 'file';
   entitySlug: string;
   entityName: string;
   projectSlug?: string | null;

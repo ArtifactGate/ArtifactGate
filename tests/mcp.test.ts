@@ -63,6 +63,17 @@ describe('mcp tools', () => {
     expect(await ctx.db.selectFrom('artifacts').select('id').where('title', '=', 'Tagged').execute()).toEqual([]);
   });
 
+  it('publishes a single file of any type as kind "file"; content is refused for it', async () => {
+    const c = await connect({ userId: 'm' });
+    const png = Buffer.from([0x89, 0x50, 0x4e, 0x47]).toString('base64');
+    const pub = json(await call(c, 'publish_artifact', { entity: 'acme', title: 'Shot', kind: 'file', files: [{ path: 'shot.png', content: png, encoding: 'base64' }] }));
+    const got = json(await call(c, 'get_artifact', { artifact_id: pub.artifact_id }));
+    expect(got).toMatchObject({ kind: 'file', files: [{ path: 'shot.png', content_type: 'image/png', size: 4 }], entry_text: null });
+    const bad = await call(c, 'publish_artifact', { entity: 'acme', title: 'Bad', kind: 'file', content: 'x' });
+    expect(bad.isError).toBe(true);
+    expect(bad.content[0].text).toMatch(/file artifact takes files/);
+  });
+
   it('update returns version 2; read_artifact_file reads old version', async () => {
     const c = await connect({ userId: 'm' });
     const { artifact_id } = json(await call(c, 'publish_artifact', { entity: 'acme', title: 'Notes', kind: 'markdown', content: '# one' }));

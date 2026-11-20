@@ -143,6 +143,7 @@ export default async function ArtifactPage({ params, searchParams }: PageProps<'
       <ViewerBody
         frameSrc={v.frameSrc}
         pages={v.pages}
+        {...(v.file && { file: { ...v.file, downloadHref: `${self}/download?v=${version.number}` } })}
         title={artifact.title}
         artifactId={artifact.id}
         version={version.number}

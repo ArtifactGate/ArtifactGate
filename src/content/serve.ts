@@ -1,7 +1,9 @@
 import { effectiveRole } from '@/domain/access';
 import type { Ctx } from '@/domain/ctx';
-import { normalizeFilePath } from '@/domain/paths';
+import { entryPath, normalizeFilePath } from '@/domain/paths';
+import { fileView, mediaPage } from './file-view';
 import { injectAnnotator } from './annotate';
+import { contentDisposition } from './disposition';
 import { renderMarkdownPage } from './markdown';
 import { mermaidAsset } from './vendor';
 import { verifyContentToken } from './token';
@@ -12,6 +14,11 @@ const NOT_FOUND = () => new Response('Not found', { status: 404, headers: { 'con
  * Serves one file of one version on the isolated content host. Every failure (bad token, lost access,
  * deleted artifact, bad or missing path) is the same 404. Never sets or reads cookies.
  */
+/** The one file of a `file` artifact version. */
+async function fileEntry(ctx: Ctx, versionId: string): Promise<string> {
+  return (await ctx.db.selectFrom('version_files').select('path').where('version_id', '=', versionId).executeTakeFirst())?.path ?? '';
+}
+
 // Versions are immutable, so their file lists can be kept: a multi-page site no longer re-reads the list per page.
 const pathCache = new Map<string, string[]>();
 const PATH_CACHE_MAX = 500;
@@ -41,10 +48,10 @@ export async function serveContentFile(ctx: Ctx, input: { versionId: string; tok
   // Re-checked on every request so revoked access stops working immediately, not when the token expires.
   if (!(await effectiveRole(ctx, { userId: auth.userId }, { type: 'artifact', id: v.artifact_id }))) return NOT_FOUND();
 
-  const entry = v.kind === 'markdown' ? 'index.md' : 'index.html';
+  const entry = v.kind === 'file' ? await fileEntry(ctx, input.versionId) : entryPath(v.kind, []);
   let path: string;
   try {
-    path = normalizeFilePath(input.path === '' ? entry : input.path.endsWith('/') ? `${input.path}index.html` : input.path);
+    path = normalizeFilePath(input.path === '' ? entry : input.path.endsWith('/') ? `${input.path}index.html` : input.path, { anyExtension: v.kind === 'file' });
   } catch {
     return NOT_FOUND();
   }
@@ -57,9 +64,14 @@ export async function serveContentFile(ctx: Ctx, input: { versionId: string; tok
     return NOT_FOUND();
   }
 
+  const appOrigin = new URL(ctx.config.appUrl).origin;
+  if (v.kind === 'file') {
+    const fileResponse = serveSingleFile({ entry: input.path === '', path, contentType: file.content_type, bytes, title: v.title, appOrigin });
+    if (fileResponse) return fileResponse;
+  }
+
   const isMarkdown = path.toLowerCase().endsWith('.md');
   const isHtml = isMarkdown || file.content_type.startsWith('text/html');
-  const appOrigin = new URL(ctx.config.appUrl).origin;
   // Missing bundle → diagrams stay as source text; the page itself still works.
   const mermaidSrc = isMarkdown
     ? await mermaidAsset().then((a) => `${appOrigin}/vendor/mermaid.js?v=${a.hash}`, (err) => { ctx.log.error({ err }, 'mermaid bundle unavailable'); return undefined; })
@@ -78,7 +90,40 @@ export async function serveContentFile(ctx: Ctx, input: { versionId: string; tok
       'cache-control': 'private, max-age=300',
       // CSP sandbox: even when opened top-level (e.g. a content URL opened directly in a tab), content runs with an opaque origin —
       // no cookies, storage or service workers — so it can't toss cookies onto a parent domain shared with the app.
-      'content-security-policy': `sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox allow-modals; frame-ancestors ${new URL(ctx.config.appUrl).origin}; base-uri 'none'; form-action 'none'`,
+      'content-security-policy': sandboxCsp(appOrigin),
     },
   });
+}
+
+const sandboxCsp = (appOrigin: string) =>
+  `sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox allow-modals; frame-ancestors ${appOrigin}; base-uri 'none'; form-action 'none'`;
+
+/**
+ * The single file of a `file` artifact. null = serve it like any site file (HTML, Markdown, SVG: same sandbox).
+ * - entry of a media file → a generated page showing it (inside the usual sandbox)
+ * - PDF → the one place without CSP `sandbox`: browsers won't render PDFs under it. Safe because the content host is
+ *   its own cookie-less origin, the type is fixed by the stored extension + nosniff, and framing stays app-only.
+ * - text types → text/plain so the browser shows them instead of downloading
+ * - anything else → an attachment (never rendered)
+ */
+function serveSingleFile(f: { entry: boolean; path: string; contentType: string; bytes: Uint8Array; title: string; appOrigin: string }): Response | null {
+  const view = fileView(f.contentType);
+  const base = { 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'cache-control': 'private, max-age=300' };
+  const name = f.path.slice(f.path.lastIndexOf('/') + 1);
+  if (view === 'media' && f.entry) {
+    return new Response(mediaPage(f.path, f.contentType, f.title), { headers: { ...base, 'content-type': 'text/html; charset=utf-8', 'content-security-policy': sandboxCsp(f.appOrigin) } });
+  }
+  if (view === 'pdf') {
+    return new Response(f.bytes as BodyInit, { headers: { ...base, 'content-type': 'application/pdf', 'content-disposition': contentDisposition(name, 'inline'), 'content-security-policy': `frame-ancestors ${f.appOrigin}` } });
+  }
+  if (view === 'download') {
+    return new Response(f.bytes as BodyInit, { headers: { ...base, 'content-type': f.contentType, 'content-disposition': contentDisposition(name), 'content-security-policy': sandboxCsp(f.appOrigin) } });
+  }
+  if (view === 'inline' && /^(text\/(plain|csv|yaml)|application\/(json|xml))/.test(f.contentType)) {
+    return new Response(f.bytes as BodyInit, { headers: { ...base, 'content-type': 'text/plain; charset=utf-8', 'content-security-policy': sandboxCsp(f.appOrigin) } });
+  }
+  if (view === 'media') {
+    return new Response(f.bytes as BodyInit, { headers: { ...base, 'content-type': f.contentType, 'content-security-policy': sandboxCsp(f.appOrigin) } });
+  }
+  return null;
 }

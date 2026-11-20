@@ -3,7 +3,7 @@ import type { Actor, Ctx } from './ctx';
 
 export type LibraryProject = { id: string; name: string; slug: string; entitySlug: string; entityName: string; role: Role; createdAt: string; archived: boolean };
 export type LibraryArtifact = {
-  id: string; slug: string; title: string; kind: 'html' | 'markdown'; entitySlug: string; entityName: string;
+  id: string; slug: string; title: string; kind: 'html' | 'markdown' | 'file'; entitySlug: string; entityName: string;
   projectId: string | null; projectSlug: string | null; projectName: string | null; role: Role; updatedAt: string;
 };
 export type Library = {
