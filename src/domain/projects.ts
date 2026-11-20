@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { sql } from 'kysely';
 import { effectiveRole, isEntityMember, isInstanceAdmin, requireEntityCreator, requireRole, type Role } from './access';
 import { recordAudit } from './audit';
 import type { Actor, Ctx } from './ctx';
@@ -25,13 +26,17 @@ export async function createProject(ctx: Ctx, actor: Actor, input: { entityId: s
 }
 
 /**
- * Find a project by name or slug (slugified, so "My Project" and "my-project" are the same project).
+ * Find a project by slug (input slugified, so "My Project" and "my-project" are the same project) or, failing that,
+ * by its exact display name (case-insensitive; a renamed project keeps its old slug).
  * Missing or not visible to the actor → NotFound (no existence leak). With createIfMissing, a missing
  * project is created with exactly that slug (caller = owner); a concurrent create of the same slug wins and is reused.
  */
 export async function resolveProject(ctx: Ctx, actor: Actor, input: { entityId: string; projectSlug: string; createIfMissing: boolean }): Promise<Project> {
   const slug = slugify(input.projectSlug);
-  const find = () => ctx.db.selectFrom('projects').selectAll().where('entity_id', '=', input.entityId).where('slug', '=', slug).executeTakeFirst();
+  // Slug first; then the display name, which differs from the slug after a rename (agents pass names they read back).
+  const find = async () => (await ctx.db.selectFrom('projects').selectAll().where('entity_id', '=', input.entityId).where('slug', '=', slug).executeTakeFirst())
+    ?? ctx.db.selectFrom('projects').selectAll().where('entity_id', '=', input.entityId)
+      .where(sql<string>`lower(name)`, '=', input.projectSlug.trim().toLowerCase()).orderBy('created_at').executeTakeFirst();
   let p = await find();
   if (!p) {
     if (!input.createIfMissing) throw new NotFound('project');

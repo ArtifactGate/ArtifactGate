@@ -42,6 +42,18 @@ describe('renameProject', () => {
   });
 });
 
+describe('resolveProject by name after a rename', () => {
+  it('finds a renamed project by its new name instead of creating a duplicate; archive still applies', async () => {
+    await renameProject(ctx, o, { projectId: 'p1', name: 'Roadmap 2027' });
+    await expect(resolveProject(ctx, o, { entityId: 'e1', projectSlug: 'roadmap 2027', createIfMissing: true })).resolves.toMatchObject({ id: 'p1' });
+    expect((await ctx.db.selectFrom('projects').select('id').where('entity_id', '=', 'e1').execute()).length).toBe(2);
+    await setProjectArchived(ctx, o, { projectId: 'p1', archived: true });
+    const p = await resolveProject(ctx, o, { entityId: 'e1', projectSlug: 'Roadmap 2027', createIfMissing: true });
+    await expect(publishArtifact(ctx, o, { entityId: 'e1', projectId: p.id, title: 'X', kind: 'html', files: html('x') })).rejects.toThrow('project is archived');
+    await expect(resolveProject(ctx, { userId: 'stranger' }, { entityId: 'e1', projectSlug: 'Roadmap 2027', createIfMissing: false })).rejects.toBeInstanceOf(NotFound);
+  });
+});
+
 describe('archive', () => {
   it('owner archives and unarchives; audited; editor Forbidden', async () => {
     await expect(setProjectArchived(ctx, { userId: 'ed' }, { projectId: 'p1', archived: true })).rejects.toBeInstanceOf(Forbidden);

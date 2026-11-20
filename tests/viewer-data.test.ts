@@ -31,7 +31,7 @@ describe('loadViewer', () => {
     expect(v.version.number).toBe(3);
     expect(v.versions.map((x) => x.number)).toEqual([3, 2, 1]);
     expect(v.versions[0]).toMatchObject({ message: 'third', author: 'm' });
-    expect(v.breadcrumb).toEqual({ entity: { slug: 'e1', name: 'e1' }, project: { id: 'p1', slug: 'p1', name: 'p1' } });
+    expect(v.breadcrumb).toEqual({ entity: { slug: 'e1', name: 'e1' }, project: { id: 'p1', slug: 'p1', name: 'p1', archived_at: null } });
     expect(v.role).toBe('viewer');
     const m = new RegExp(`^http://v-${v.version.id}\\.content\\.localhost:3000/t/([A-Za-z0-9_-]+)/$`).exec(v.frameSrc);
     expect(m).not.toBeNull();

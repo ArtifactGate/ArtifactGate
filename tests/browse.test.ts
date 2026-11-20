@@ -136,6 +136,20 @@ describe('browse by comments + archived', () => {
     expect(items['artifact:Loose 100% plan']).toMatchObject({ openComments: 0, lastCommentAt: null });
   });
 
+  it('a thread whose first comment was deleted but has replies still counts as open (as on the artifact page)', async () => {
+    const { addComment, replyComment, deleteComment } = await import('@/domain/comments');
+    const root = await addComment(ctx, A('ea'), { artifactId: ids['Loose_other'], body: 'root' });
+    await replyComment(ctx, A('ea'), { commentId: root.id, body: 'reply' });
+    await deleteComment(ctx, A('ea'), root.id);
+    expect((await byTitle({}))['artifact:Loose_other']).toMatchObject({ openComments: 1 });
+  });
+
+  it('artifacts inside an archived project keep their project name in search results', async () => {
+    const { setProjectArchived } = await import('@/domain/projects');
+    await setProjectArchived(ctx, A('ea'), { projectId: 'infra', archived: true });
+    expect((await byTitle({ q: 'Runbook' }))['artifact:Runbook']).toMatchObject({ projectName: 'infra' });
+  });
+
   it('openOnly keeps items with open threads; sort by comments puts the newest first and uncommented last', async () => {
     await setup();
     expect(await titles('ea', { openOnly: true })).toEqual(['project:design']);

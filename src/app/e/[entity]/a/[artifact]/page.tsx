@@ -38,9 +38,10 @@ export default async function ArtifactPage({ params, searchParams }: PageProps<'
   const { artifact, version, breadcrumb } = v;
   const self = artifactPath(breadcrumb.entity.slug, artifact.slug);
   const prev = v.versions.find((x) => x.number < version.number);
-  const canRestore = roleAtLeast(v.role, 'editor') && version.number !== v.versions[0]?.number;
+  const archivedProject = !!breadcrumb.project?.archived_at; // takes no new versions: don't offer Make current
+  const canRestore = roleAtLeast(v.role, 'editor') && version.number !== v.versions[0]?.number && !archivedProject;
   const isOwner = roleAtLeast(v.role, 'owner');
-  const projects = isOwner ? await listProjects(ctx, currentActor(user), artifact.entity_id) : [];
+  const projects = isOwner ? (await listProjects(ctx, currentActor(user), artifact.entity_id)).filter((p) => !p.archived_at || p.id === artifact.project_id) : [];
   const back = breadcrumb.project ? projectPath(breadcrumb.entity.slug, breadcrumb.project.slug) : `/e/${breadcrumb.entity.slug}`;
   const [threads, dispatches, tagMap] = await Promise.all([
     listThreads(ctx, currentActor(user), { artifactId: artifact.id, version: version.number }),
@@ -70,6 +71,7 @@ export default async function ArtifactPage({ params, searchParams }: PageProps<'
             </h1>
             <p className="flex min-w-0 flex-wrap items-center gap-2 text-xs text-muted-foreground">
               <span className="truncate">v{version.number} · {fmtDate(version.created_at)}{version.message ? ` · ${version.message}` : ''}</span>
+              {archivedProject && <span title="Its project is archived: no new versions until it's unarchived">in an archived project</span>}
               <TagList tags={tags} />
             </p>
           </div>

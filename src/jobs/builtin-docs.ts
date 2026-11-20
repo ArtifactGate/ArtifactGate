@@ -100,8 +100,9 @@ async function refresh(ctx: Ctx, files: Record<Guide, FileInput[]>): Promise<Gui
   for (const guide of ['user', 'admin'] as const) {
     const id = await getSetting(ctx.db, GUIDES[guide].guideKey);
     if (!id) continue;
-    const art = await ctx.db.selectFrom('artifacts').select('current_version_id').where('id', '=', id).where('deleted_at', 'is', null).executeTakeFirst();
-    if (!art?.current_version_id) continue; // deleted by an admin: leave it alone
+    const art = await ctx.db.selectFrom('artifacts as a').leftJoin('projects as p', 'p.id', 'a.project_id')
+      .select(['a.current_version_id', 'p.archived_at']).where('a.id', '=', id).where('a.deleted_at', 'is', null).executeTakeFirst();
+    if (!art?.current_version_id || art.archived_at) continue; // deleted, or its project archived, by an admin: leave it alone
     // Compare as path → sha maps: SQL ORDER BY follows the database collation, which differs from JS sort on Postgres.
     const rows = await ctx.db.selectFrom('version_files').select(['path', 'blob_sha256']).where('version_id', '=', art.current_version_id).execute();
     const current = new Map(rows.map((r) => [r.path, r.blob_sha256]));

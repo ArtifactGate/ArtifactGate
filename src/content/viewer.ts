@@ -8,7 +8,7 @@ export type ViewerData = {
   artifact: Artifact;
   version: Version;
   versions: { number: number; message: string | null; created_at: string; author: string }[];
-  breadcrumb: { entity: { slug: string; name: string }; project?: { id: string; slug: string; name: string } };
+  breadcrumb: { entity: { slug: string; name: string }; project?: { id: string; slug: string; name: string; archived_at: string | null } };
   frameSrc: string;
   role: Role;
   /** Owner of the artifact and, if it sits in a project, owner of that project too (see moveArtifact). */
@@ -24,7 +24,7 @@ export async function loadViewer(ctx: Ctx, actor: Actor, input: { artifactId: st
   const versions = await listVersions(ctx, actor, { artifactId: artifact.id });
   const entity = await ctx.db.selectFrom('entities').select(['slug', 'name']).where('id', '=', artifact.entity_id).executeTakeFirstOrThrow();
   const project = artifact.project_id
-    ? await ctx.db.selectFrom('projects').select(['id', 'slug', 'name']).where('id', '=', artifact.project_id).executeTakeFirstOrThrow()
+    ? await ctx.db.selectFrom('projects').select(['id', 'slug', 'name', 'archived_at']).where('id', '=', artifact.project_id).executeTakeFirstOrThrow()
     : undefined;
   const realProject = (await ctx.db.selectFrom('artifacts').select('project_id').where('id', '=', artifact.id).executeTakeFirstOrThrow()).project_id;
   const canMove = role === 'owner' && (!realProject || (await effectiveRole(ctx, actor, { type: 'project', id: realProject })) === 'owner');

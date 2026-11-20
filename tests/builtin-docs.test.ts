@@ -98,6 +98,18 @@ describe('seedBuiltinDocs', () => {
     expect((await getArtifact(ctx, admin, { artifactId: adminGuide })).version.number).toBe(1);
   });
 
+  it('leaves a guide in an archived project alone instead of failing the refresh', async () => {
+    await seedBuiltinDocs(ctx, { docsRoot: root });
+    const admin = await user('root@example.com', true);
+    const { userGuide } = await ids();
+    const { project_id } = await ctx.db.selectFrom('artifacts').select('project_id').where('id', '=', userGuide).executeTakeFirstOrThrow();
+    const { setProjectArchived } = await import('@/domain/projects');
+    await setProjectArchived(ctx, admin, { projectId: project_id!, archived: true });
+    await fs.writeFile(path.join(root, 'user', 'cli.md'), '# changed while archived\n');
+    await fs.writeFile(path.join(root, 'admin', 'index.md'), '# Admin v2\n');
+    expect(await seedBuiltinDocs(ctx, { docsRoot: root })).toEqual({ seeded: false, updated: ['admin'] });
+  });
+
   it('never recreates or updates a deleted guide, and stops sharing it', async () => {
     await seedBuiltinDocs(ctx, { docsRoot: root });
     const admin = await user('root@example.com', true);

@@ -44,13 +44,14 @@ export type BrowseFilter = {
  */
 export async function browseEntity(ctx: Ctx, actor: Actor, f: BrowseFilter): Promise<BrowseItem[]> {
   // ponytail: filters in memory over one entity's visible items; move to SQL if an entity grows to many thousands.
-  const projects = (await listProjects(ctx, actor, f.entityId)).filter((p) => f.archived || !p.archived_at);
+  const allProjects = await listProjects(ctx, actor, f.entityId);
+  const projects = allProjects.filter((p) => f.archived || !p.archived_at);
   const artifacts = await listArtifacts(ctx, actor, { entityId: f.entityId });
   const tags = await tagsFor(ctx, [
     ...projects.map((p) => ({ type: 'project' as const, id: p.id })),
     ...artifacts.map((a) => ({ type: 'artifact' as const, id: a.id })),
   ]);
-  const projectName = new Map(projects.map((p) => [p.id, p.name]));
+  const projectName = new Map(allProjects.map((p) => [p.id, p.name])); // artifacts of archived projects still show "in <project>"
   const stats = await commentStats(ctx, artifacts.map((a) => a.id));
   const projectStats = new Map<string, { open: number; last: string | null }>();
   for (const a of artifacts) {
