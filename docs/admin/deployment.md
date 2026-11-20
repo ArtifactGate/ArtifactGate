@@ -91,6 +91,8 @@ Back up together:
 - `STORAGE_PATH` (artifact files, content-addressed — safe to copy while running),
 - your secrets: `APP_SECRET` (stored login-provider secrets are encrypted with it) and `PASSWORD_PEPPER` (without it no password can be checked).
 
+How: [Backup and restore](backup.md).
+
 ## Checklist
 
 - [ ] `APP_URL` is the public https URL; `CONTENT_DOMAIN` is a separate domain with wildcard DNS + TLS.

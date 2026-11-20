@@ -1,0 +1,148 @@
+import { execFile } from 'node:child_process';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { promisify } from 'node:util';
+import { sql } from 'kysely';
+import type { Config } from '@/config';
+import type { Ctx } from '@/domain/ctx';
+
+const run = promisify(execFile);
+
+/**
+ * libpq environment for pg_dump / pg_restore from DATABASE_URL: the password never appears on a command line (`ps`)
+ * or in an error message, and URL query options (sslmode, options) map to their PG* variables.
+ */
+export function pgEnv(url: string): NodeJS.ProcessEnv {
+  let u: URL;
+  try {
+    u = new URL(url);
+  } catch {
+    throw new Error('DATABASE_URL is not a postgres:// URL the PostgreSQL tools can use'); // never echo it: it holds the password
+  }
+  const env: NodeJS.ProcessEnv = {
+    ...process.env,
+    PGHOST: decodeURIComponent(u.hostname).replace(/^\[(.*)\]$/, '$1'), // IPv6 without the URL brackets
+    PGPORT: u.port || '5432',
+    PGUSER: decodeURIComponent(u.username),
+    PGPASSWORD: decodeURIComponent(u.password),
+    PGDATABASE: decodeURIComponent(u.pathname.replace(/^\//, '')),
+  };
+  const map: Record<string, string> = { sslmode: 'PGSSLMODE', options: 'PGOPTIONS', application_name: 'PGAPPNAME', sslrootcert: 'PGSSLROOTCERT', host: 'PGHOST' };
+  for (const [k, v] of u.searchParams) if (map[k]) env[map[k]] = v;
+  if (u.searchParams.get('ssl') === 'true' && !env.PGSSLMODE) env.PGSSLMODE = 'require'; // node-postgres style
+  return env;
+}
+
+/** A pg tool failure without echoing the command line (it would carry the database name and host). */
+const pgFail = (tool: string, e: NodeJS.ErrnoException & { stderr?: string }) =>
+  new Error(e.code === 'ENOENT'
+    ? `${tool} not found: install the PostgreSQL client tools${tool === 'pg_dump' ? ' (or run scripts/backup.sh, which uses the postgres container)' : ''}`
+    : `${tool} failed: ${(e.stderr ?? '').trim().split('\n').slice(-3).join(' ') || 'see its output'}`);
+const BLOB = /^[0-9a-f]{64}$/;
+
+export type BackupManifest = { format: 1; createdAt: string; dialect: 'sqlite' | 'postgres'; database: string; files: number };
+
+/** Copies every stored file (skipping in-flight `.tmp` / `.gc` leftovers); existing identical files are kept. */
+async function copyBlobs(from: string, to: string): Promise<number> {
+  let n = 0;
+  const dirs = await fs.readdir(from).catch(() => [] as string[]);
+  for (const d of dirs) {
+    if (!/^[0-9a-f]{2}$/.test(d)) continue;
+    for (const name of await fs.readdir(path.join(from, d))) {
+      if (!BLOB.test(name)) continue;
+      await fs.mkdir(path.join(to, d), { recursive: true });
+      // Content-addressed and immutable: a file already at the target is the same file.
+      await fs.copyFile(path.join(from, d, name), path.join(to, d, name), fs.constants.COPYFILE_EXCL).catch((e: NodeJS.ErrnoException) => {
+        if (e.code !== 'EEXIST') throw e;
+      });
+      n++;
+    }
+  }
+  return n;
+}
+
+/**
+ * A consistent backup in `outDir` (must not exist yet), safe while the app runs:
+ * 1. stored files (everything the database can reference right now, including files GC may purge next),
+ * 2. the database (SQLite: `VACUUM INTO`, a transactionally consistent copy; Postgres: `pg_dump --format=custom`),
+ * 3. stored files again (picks up files uploaded meanwhile: they are younger than GC's 1 h grace, so still there),
+ * 4. `manifest.json` last: a folder without it is an unfinished backup, and restore refuses it.
+ * On failure the half-written folder is removed.
+ */
+export async function backup(ctx: Ctx, outDir: string): Promise<BackupManifest> {
+  await fs.mkdir(path.dirname(path.resolve(outDir)), { recursive: true });
+  await fs.mkdir(outDir); // refuses an existing folder: never mixes two backups
+  try {
+    return await writeBackup(ctx, outDir);
+  } catch (e) {
+    await fs.rm(outDir, { recursive: true, force: true });
+    throw e;
+  }
+}
+
+async function writeBackup(ctx: Ctx, outDir: string): Promise<BackupManifest> {
+  await copyBlobs(ctx.config.storage.path, path.join(outDir, 'storage'));
+  let database: string;
+  if (ctx.config.db.dialect === 'sqlite') {
+    database = 'artifactgate.sqlite';
+    await sql`vacuum into ${path.resolve(outDir, database)}`.execute(ctx.db);
+  } else {
+    database = 'artifactgate.pgdump';
+    await run('pg_dump', ['--format=custom', '--no-owner', '--file', path.join(outDir, database)], { env: pgEnv(ctx.config.db.url) })
+      .catch((e) => { throw pgFail('pg_dump', e); });
+  }
+  const files = await copyBlobs(ctx.config.storage.path, path.join(outDir, 'storage'));
+  const manifest: BackupManifest = { format: 1, createdAt: new Date().toISOString(), dialect: ctx.config.db.dialect, database, files };
+  await fs.writeFile(path.join(outDir, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
+  return manifest;
+}
+
+/**
+ * Restores a backup made by `backup`. Run it with the app **stopped**. SQLite: the database file is replaced (refused
+ * when one exists, unless `force`). Postgres: `pg_restore --clean --if-exists` into DATABASE_URL (`force` required,
+ * since it drops what is there). Stored files are copied in (existing ones kept: same name = same content).
+ */
+/**
+ * Empties the schema the app uses before a restore: `pg_restore --clean` only drops what is in the dump, so tables a
+ * newer version added would survive, and the restored migration list wouldn't know them (the next migrate fails).
+ */
+async function resetSchema(url: string): Promise<void> {
+  const { default: pg } = await import('pg');
+  const client = new pg.Client({ connectionString: url });
+  await client.connect();
+  try {
+    const schema = (await client.query<{ s: string }>('select current_schema() as s')).rows[0].s;
+    const q = `"${schema.replaceAll('"', '""')}"`;
+    await client.query(`drop schema ${q} cascade`);
+    await client.query(`create schema ${q}`);
+  } finally {
+    await client.end();
+  }
+}
+
+export async function restoreBackup(config: Config, fromDir: string, opts: { force?: boolean } = {}): Promise<BackupManifest> {
+  const manifest = JSON.parse(await fs.readFile(path.join(fromDir, 'manifest.json'), 'utf8')) as BackupManifest;
+  if (manifest.format !== 1) throw new Error(`unknown backup format ${String(manifest.format)}`);
+  if (manifest.dialect !== config.db.dialect) throw new Error(`backup is ${manifest.dialect}, this server uses ${config.db.dialect}`);
+  if (config.db.dialect === 'sqlite') {
+    const target = path.resolve(config.db.url.replace(/^file:/, ''));
+    const exists = await fs.access(target).then(() => true, () => false);
+    if (exists && !opts.force) throw new Error(`${target} exists: stop the app and pass --force to replace it`);
+    await fs.mkdir(path.dirname(target), { recursive: true });
+    // Copy next to it, flush, then swap in one rename: a failed copy leaves the old database untouched.
+    const tmp = `${target}.restore-${process.pid}`;
+    await fs.copyFile(path.join(fromDir, manifest.database), tmp);
+    const fh = await fs.open(tmp, 'r+');
+    await fh.sync().finally(() => fh.close());
+    await fs.rename(tmp, target);
+    for (const suffix of ['-wal', '-shm']) await fs.rm(`${target}${suffix}`, { force: true }); // the old file's journal
+  } else {
+    if (!opts.force) throw new Error('restoring into Postgres replaces its tables: stop the app and pass --force');
+    await resetSchema(config.db.url);
+    // --dbname from the environment (PGDATABASE …): no credentials on the command line.
+    await run('pg_restore', ['--no-owner', '--dbname', pgEnv(config.db.url).PGDATABASE!, path.join(fromDir, manifest.database)], { env: pgEnv(config.db.url) })
+      .catch((e) => { throw pgFail('pg_restore', e); });
+  }
+  await copyBlobs(path.join(fromDir, 'storage'), config.storage.path);
+  return manifest;
+}
