@@ -194,6 +194,15 @@ export async function listThreads(ctx: Ctx, actor: Actor, input: { artifactId: s
  * Per artifact: open threads (unresolved roots, as listThreads shows them) and the newest live comment or reply. No access check:
  * callers pass ids they already got from listArtifacts. One grouped query per chunk of ids (`inChunks`).
  */
+/** The thread a comment belongs to (its root's), as listThreads shows it on the latest version. Viewer+. */
+export async function getThread(ctx: Ctx, actor: Actor, commentId: string): Promise<Thread> {
+  const { c } = await loadComment(ctx, actor, commentId, 'viewer');
+  const rootId = c.parent_id ?? c.id;
+  const t = (await listThreads(ctx, actor, { artifactId: c.artifact_id })).find((x) => x.root.id === rootId);
+  if (!t) throw new NotFound('comment');
+  return t;
+}
+
 export async function commentStats(ctx: Ctx, artifactIds: string[]): Promise<Map<string, { open: number; last: string | null }>> {
   const out = new Map<string, { open: number; last: string | null }>();
   const rows = await inChunks(artifactIds, (chunk) => ctx.db.selectFrom('comments')

@@ -44,6 +44,7 @@ When checking queued feedback or asked to address feedback:
 | `list_entities` | `ag entities` |
 | `search {query, entity?, limit?}` | `ag search <query> [--entity e] [--limit n]` |
 | `list_projects {entity, tags?, match?, include_archived?}` | `ag projects <entity> [--tag t]... [--any] [--archived]` |
+| `create_project {entity, name}` | `ag project create <entity> <name>` |
 | `rename_project {entity, project, name}` | `ag project rename <entity> <project> <name>` |
 | `archive_project` / `unarchive_project {entity, project}` | `ag project archive\|unarchive <entity> <project>` |
 | `list_artifacts {entity, project?, tags?, match?}` | `ag list <entity> [--project p] [--tag t]... [--any]` |
@@ -51,18 +52,23 @@ When checking queued feedback or asked to address feedback:
 | `update_artifact {artifact_id, content \| files, message?, expected_version?}` | `ag update <artifact_id> <file\|dir> [-m msg] [--expect n]` |
 | `list_versions {artifact_id}` | `ag versions <artifact_id>` |
 | `restore_version {artifact_id, version, expected_version?}` | `ag restore <artifact_id> <version> [--expect n]` |
+| `diff_versions {artifact_id, from, to?}` | `ag diff <artifact_id> <from> [to]` |
+| `delete_artifact {artifact_id}` | `ag delete <artifact_id>` |
 | `get_artifact {artifact_id, version?}` | `ag get <artifact_id> [--version n]` |
 | `read_artifact_file {artifact_id, path, version?}` | `ag read <artifact_id> <path> [--version n] [--out file]` |
 | `list_comments {artifact_id, version?, unresolved_only?}` | `ag comments <artifact_id> [--unresolved]` |
 | `add_comment {artifact_id, body, anchor?}` | `ag comment <artifact_id> <body> [--quote text --file path]` |
 | `reply_comment {comment_id, body}` | `ag reply <comment_id> <body>` |
 | `resolve_comment {comment_id, resolved}` | `ag resolve <comment_id> [--reopen]` |
+| `get_comment {comment_id}` | `ag thread <comment_id>` |
+| `edit_comment {comment_id, body}` / `delete_comment {comment_id}` | `ag edit-comment <comment_id> <body>` / `ag delete-comment <comment_id>` |
 | `list_dispatches {entity?, project?, artifact_id?, status?, limit?}` | `ag inbox [--entity e] [--project p] [--artifact id] [--status s]` |
 | `claim_dispatch {dispatch_id?, entity?, project?, artifact_id?, lease_seconds?}` | `ag claim [dispatch_id] [--entity e] [--project p] [--artifact id] [--lease sec]` |
 | `complete_dispatch {dispatch_id, summary?, resolved_version?}` | `ag done <dispatch_id> [-m summary] [--version n]` |
 | `set_tags {target_type, target, entity?, tags}` | `ag tags project <slug> --entity e [tag...]` / `ag tags artifact <id> [tag...]` |
+| `capabilities` | `ag capabilities` |
 
-CLI notes: `publish`/`update` take a UTF-8 text file (`.md` → markdown, `.html`/`.txt` → html) or a directory (all files, dotfiles and `node_modules` skipped; images and other binaries must go in a directory). For multi-file HTML, write the files to a temp directory and publish the directory. Exit code 1 = server refused (message on stderr), 2 = wrong usage.
+CLI notes: `publish`/`update` take a `.md`/`.html`/`.txt` file (a page), any other single file (kind `file`), or a directory (all files, dotfiles and `node_modules` skipped). For multi-file HTML, write the files to a temp directory and publish the directory. Exit code 1 = server refused (message on stderr), 2 = wrong usage.
 
 ## Rules
 

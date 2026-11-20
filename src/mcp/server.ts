@@ -1,16 +1,17 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
-import { getArtifact, listArtifacts, listVersions, publishArtifact, readArtifactFile, restoreVersion, updateArtifact, validateArtifactInput, type FileInput } from '@/domain/artifacts';
+import { deleteArtifact, getArtifact, listArtifacts, listVersions, publishArtifact, readArtifactFile, restoreVersion, updateArtifact, validateArtifactInput, type FileInput } from '@/domain/artifacts';
+import { diffVersions, type FileDiff } from '@/domain/diff';
 import type { Actor, Ctx } from '@/domain/ctx';
 import { listEntities, resolveEntity } from '@/domain/entities';
-import { addComment, listThreads, replyComment, setResolved } from '@/domain/comments';
+import { addComment, deleteComment, editComment, getThread, listThreads, replyComment, setResolved } from '@/domain/comments';
 import { claimDispatch, completeDispatch, countPendingDispatches, listDispatches, pendingDispatchesForArtifact } from '@/domain/dispatch';
 import { assertCanUseTags, checkTagNames, matchesTags, setTags, tagsFor } from '@/domain/tags';
 import { DomainError, InvalidInput } from '@/domain/errors';
-import { artifactPath, artifactPathById } from '@/domain/locate';
+import { artifactPath, artifactPathById, projectPath } from '@/domain/locate';
 import { entryPath, isTextPath } from '@/domain/paths';
-import { listProjects, renameProject, resolveProject, setProjectArchived } from '@/domain/projects';
-import { limitsFor } from '@/ops/rate-limit';
+import { createProject, listProjects, renameProject, resolveProject, setProjectArchived } from '@/domain/projects';
+import { LIMITS, limitsFor } from '@/ops/rate-limit';
 import { omniSearch } from '@/domain/search';
 
 const fileSchema = z.object({
@@ -38,6 +39,31 @@ function fileUpdatePath(given: string | undefined, current: string | undefined):
   if (given) return given;
   if (!current) throw new InvalidInput('pass path: the file name for this content');
   return current;
+}
+
+const DIFF_TEXT_MAX = 200_000;
+
+/** A version diff for agents: per file status/kind/sizes and, for text, a unified diff (all files together capped). */
+function serializeDiff(files: FileDiff[]): { files: Record<string, unknown>[]; truncated: boolean } {
+  let budget = DIFF_TEXT_MAX;
+  let truncated = false;
+  const out = files.filter((f) => f.status !== 'same').map((f) => {
+    let diff: string | undefined;
+    if (f.kind === 'text' && f.hunks) {
+      const text = f.hunks.map((h) => (h.type === 'skip' ? `@@ ${h.count} unchanged line(s) @@` : h.lines.map((l) => `${h.type === 'add' ? '+' : h.type === 'del' ? '-' : ' '}${l}`).join('\n'))).join('\n');
+      if (text.length > budget) truncated = true;
+      diff = text.slice(0, Math.max(budget, 0));
+      budget -= diff.length;
+    }
+    return {
+      path: f.path, status: f.status, kind: f.kind,
+      ...(f.fromPath && { from_path: f.fromPath }),
+      ...(f.fromSize !== undefined && { from_size: f.fromSize }), ...(f.toSize !== undefined && { to_size: f.toSize }),
+      ...(f.fromSha && { from_sha: f.fromSha }), ...(f.toSha && { to_sha: f.toSha }),
+      ...(diff !== undefined && { diff }),
+    };
+  });
+  return { files: out, truncated };
 }
 
 /** One MCP server per request/actor; tools are thin wrappers over src/domain. */
@@ -87,6 +113,26 @@ export function buildMcpServer(ctx: Ctx, actor: Actor): McpServer {
   const projectRef = { entity: z.string(), project: z.string().describe('Project slug or name') };
   const findProject = async (a: { entity: string; project: string }) =>
     resolveProject(ctx, actor, { entityId: (await resolveEntity(ctx, actor, a.entity)).id, projectSlug: a.project, createIfMissing: false });
+
+  server.registerTool('create_project', {
+    description: 'Create a project in an entity (you become its owner). publish_artifact also creates unknown projects; use this to set one up first.',
+    inputSchema: { entity: z.string(), name: z.string() },
+  }, run(async (a) => {
+    const e = await resolveEntity(ctx, actor, a.entity);
+    const p = await createProject(ctx, actor, { entityId: e.id, name: a.name });
+    return { project: p.slug, name: p.name, url: `${ctx.config.appUrl}${projectPath(e.slug, p.slug)}` };
+  }));
+
+  server.registerTool('capabilities', {
+    description: 'What this server accepts: upload size limit, artifact kinds, rate limits, and which optional features are on. Call it once before large or unusual publishes.',
+    inputSchema: {},
+  }, run(async () => ({
+    max_upload_bytes: ctx.config.maxUploadBytes,
+    kinds: { html: 'site with index.html', markdown: 'site with index.md', file: 'exactly one file of any type (images, PDF, audio, video in the browser; others as a download)' },
+    rate_limits: { calls_per_minute_per_token: LIMITS.mcpPerToken.max, publishes_per_minute_per_user: LIMITS.publishPerUser.max },
+    features: { comments: true, feedback_dispatch: true, tags: true, search: true, version_diff: true, expected_version: true },
+    token: { scope: actor.tokenScope ?? null, entity_narrowed: !!actor.tokenEntityId, project_narrowed: !!actor.tokenProjectId },
+  })));
 
   server.registerTool('rename_project', {
     description: 'Change a project\'s display name (its slug and links stay). Requires owner.',
@@ -169,6 +215,23 @@ export function buildMcpServer(ctx: Ctx, actor: Actor): McpServer {
     inputSchema: { artifact_id: z.string() },
   }, run(async (a) => (await listVersions(ctx, actor, { artifactId: a.artifact_id }))
     .map((v) => ({ version: v.number, created_at: v.created_at, author: v.author, message: v.message, files: v.files }))));
+
+  server.registerTool('diff_versions', {
+    description: 'What changed between two versions: each added/removed/changed/renamed file, with a unified diff for text files (+ added, - removed; all diffs together capped at 200 KB, then truncated: true). Binary files show sizes and short hashes.',
+    inputSchema: { artifact_id: z.string(), from: z.number().int().positive(), to: z.number().int().positive().optional().describe('Default: the latest version') },
+  }, run(async (a) => {
+    const to = a.to ?? (await getArtifact(ctx, actor, { artifactId: a.artifact_id })).version.number;
+    const d = await diffVersions(ctx, actor, { artifactId: a.artifact_id, from: a.from, to, format: false });
+    return { artifact_id: a.artifact_id, from: a.from, to, ...serializeDiff(d.files) };
+  }));
+
+  server.registerTool('delete_artifact', {
+    description: 'Delete an artifact. It can be restored from the entity\'s Deleted list for 30 days, then it is purged. Requires owner.',
+    inputSchema: { artifact_id: z.string() },
+  }, run(async (a) => {
+    await deleteArtifact(ctx, actor, a.artifact_id);
+    return { artifact_id: a.artifact_id, deleted: true, restorable_days: 30 };
+  }));
 
   server.registerTool('restore_version', {
     description: 'Make an old version current again: publishes its files as a new version ("Restored from vN"). Nothing is deleted. Requires editor access.',
@@ -299,6 +362,27 @@ export function buildMcpServer(ctx: Ctx, actor: Actor): McpServer {
   }, run(async (a) => {
     const c = await replyComment(ctx, actor, { commentId: a.comment_id, body: a.body });
     return { comment_id: c.id, thread_id: c.parent_id };
+  }));
+
+  server.registerTool('get_comment', {
+    description: 'One comment thread (the thread of any comment id, root or reply): body, author, anchor, replies, resolved state.',
+    inputSchema: { comment_id: z.string() },
+  }, run(async (a) => serializeThread(await getThread(ctx, actor, a.comment_id))));
+
+  server.registerTool('edit_comment', {
+    description: 'Change the text of your own comment or reply. Body is markdown.',
+    inputSchema: { comment_id: z.string(), body: z.string() },
+  }, run(async (a) => {
+    await editComment(ctx, actor, { commentId: a.comment_id, body: a.body });
+    return { comment_id: a.comment_id, edited: true };
+  }));
+
+  server.registerTool('delete_comment', {
+    description: 'Delete your own comment (owners may delete any). A thread start with replies stays as "(deleted)" so the replies keep their place.',
+    inputSchema: { comment_id: z.string() },
+  }, run(async (a) => {
+    await deleteComment(ctx, actor, a.comment_id);
+    return { comment_id: a.comment_id, deleted: true };
   }));
 
   server.registerTool('resolve_comment', {

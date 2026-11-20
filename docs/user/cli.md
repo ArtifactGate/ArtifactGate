@@ -18,6 +18,7 @@ The token is never printed. Prefer the env var or config file over `--token` (fl
 | `ag entities` | `list_entities` |
 | `ag search <query> [--entity e] [--limit n]` | `search` |
 | `ag projects <entity> [--tag t]... [--any] [--archived]` | `list_projects` |
+| `ag project create <entity> <name>` | `create_project` |
 | `ag project rename <entity> <project> <name>` | `rename_project` |
 | `ag project archive\|unarchive <entity> <project>` | `archive_project` / `unarchive_project` |
 | `ag list <entity> [--project p] [--tag t]... [--any]` | `list_artifacts` |
@@ -25,17 +26,23 @@ The token is never printed. Prefer the env var or config file over `--token` (fl
 | `ag update <artifact_id> <file\|dir> [-m msg] [--expect n]` | `update_artifact` |
 | `ag versions <artifact_id>` | `list_versions` |
 | `ag restore <artifact_id> <version> [--expect n]` | `restore_version` |
+| `ag diff <artifact_id> <from> [to]` | `diff_versions` |
+| `ag delete <artifact_id>` | `delete_artifact` |
 | `ag get <artifact_id> [--version n]` | `get_artifact` |
 | `ag read <artifact_id> <path> [--version n] [--out file]` | `read_artifact_file` |
 | `ag comments <artifact_id> [--unresolved] [--version n]` | `list_comments` |
 | `ag comment <artifact_id> <body> [--quote text --file path] [--version n]` | `add_comment` |
 | `ag reply <comment_id> <body>` | `reply_comment` |
 | `ag resolve <comment_id> [--reopen]` | `resolve_comment` |
+| `ag thread <comment_id>` | `get_comment` |
+| `ag edit-comment <comment_id> <body>` | `edit_comment` |
+| `ag delete-comment <comment_id>` | `delete_comment` |
 | `ag inbox [--entity e] [--project p] [--artifact id] [--status s] [--limit n]` | `list_dispatches` |
 | `ag claim [dispatch_id] [--entity e] [--project p] [--artifact id] [--lease sec]` | `claim_dispatch` |
 | `ag done <dispatch_id> [-m summary] [--version n]` | `complete_dispatch` |
 | `ag tags project <slug> --entity e [tag...]` | `set_tags` |
 | `ag tags artifact <artifact_id> [tag...]` | `set_tags` |
+| `ag capabilities` | `capabilities` |
 | `ag tools` | raw MCP tool list with input schemas |
 | `ag help` | usage |
 
