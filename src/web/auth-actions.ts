@@ -5,7 +5,7 @@ import { safeReturnTo } from '@/auth/oidc';
 import { createAccountFromInvite } from '@/auth/password-account';
 import { passwordLogin } from '@/auth/password-login';
 import { requestPasswordReset, resetPassword, verifyEmail } from '@/auth/password-reset';
-import { createSession, SESSION_COOKIE } from '@/auth/sessions';
+import { createSession, revokeSessionCookie, SESSION_COOKIE } from '@/auth/sessions';
 import type { Ctx } from '@/domain/ctx';
 import { DomainError } from '@/domain/errors';
 import { getCtx } from '@/runtime';
@@ -44,8 +44,10 @@ export const inviteAccountAction = async (ctx: Ctx, fd: FormData) =>
 const ip = async (ctx: Ctx) => clientIp(await headers(), ctx.config.clientIpHeader);
 
 async function signIn(ctx: Ctx, userId: string) {
+  const jar = await cookies();
+  await revokeSessionCookie(ctx, jar.get(SESSION_COOKIE)?.value); // the browser's previous session ends with this sign-in
   const s = await createSession(ctx, userId);
-  (await cookies()).set(SESSION_COOKIE, s.cookieValue, {
+  jar.set(SESSION_COOKIE, s.cookieValue, {
     httpOnly: true, sameSite: 'lax', path: '/', secure: ctx.config.appUrl.startsWith('https://'), expires: new Date(s.expiresAt),
   });
 }

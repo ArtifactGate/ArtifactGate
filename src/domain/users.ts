@@ -1,3 +1,4 @@
+import { lockRow } from '@/db/lock';
 import crypto from 'node:crypto';
 import { sql, type Kysely, type Transaction } from 'kysely';
 import type { DB } from '@/db/types';
@@ -5,7 +6,7 @@ import { revokeUserSessions } from '@/auth/sessions';
 import { isInstanceAdmin } from './access';
 import { recordAudit } from './audit';
 import type { Actor, AnyActor, Ctx } from './ctx';
-import { Forbidden, InvalidInput, NotFound } from './errors';
+import { Conflict, Forbidden, InvalidInput, NotFound } from './errors';
 import { shareUserGuide } from './builtin-docs';
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -57,7 +58,19 @@ export async function requireInstanceAdmin(ctx: Ctx, actor: Actor): Promise<void
 
 async function setStatus(ctx: Ctx, actor: Actor, userId: string, status: 'active' | 'deactivated', action: string): Promise<void> {
   await requireInstanceAdmin(ctx, actor);
+  if (status === 'deactivated' && userId === actor.userId) throw new Conflict('you cannot deactivate your own account');
   await ctx.db.transaction().execute(async (trx) => {
+    if (status === 'deactivated') {
+      // Lock every active instance admin row, then count: two admins deactivating each other can't both pass.
+      const admins = await trx.selectFrom('users').select('id').where('is_instance_admin', '=', 1).where('status', '=', 'active').orderBy('id').execute();
+      for (const a of admins) await lockRow(trx, 'users', a.id); // one at a time in id order: no lock-order deadlock
+      const target = await trx.selectFrom('users').select(['is_instance_admin', 'status']).where('id', '=', userId).executeTakeFirst();
+      if (target && Number(target.is_instance_admin) === 1 && target.status === 'active') {
+        const n = Number((await trx.selectFrom('users').select((eb) => eb.fn.countAll().as('n'))
+          .where('is_instance_admin', '=', 1).where('status', '=', 'active').executeTakeFirstOrThrow()).n);
+        if (n <= 1) throw new Conflict('cannot deactivate the last instance admin');
+      }
+    }
     const r = await trx.updateTable('users').set({ status }).where('id', '=', userId).returning('id').executeTakeFirst();
     if (!r) throw new NotFound('user');
     await recordAudit(ctx, { actor, action, targetType: 'user', targetId: userId }, trx);

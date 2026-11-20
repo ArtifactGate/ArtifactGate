@@ -2,7 +2,7 @@ import type { NextRequest } from 'next/server';
 import { admitLogin } from '@/auth/admission';
 import { applyGoogleAccess, checkGoogleAccess, type GoogleAccess } from '@/auth/google-access';
 import { clearLoginCookie, completeLogin, LOGIN_COOKIE, LoginError } from '@/auth/oidc';
-import { createSession, getSessionUser, SESSION_COOKIE, sessionCookie } from '@/auth/sessions';
+import { createSession, getSessionUser, revokeSessionCookie, SESSION_COOKIE, sessionCookie } from '@/auth/sessions';
 import { getCtx } from '@/runtime';
 
 // GET is forced by the OIDC redirect; the single-use, cookie-bound login attempt (state + PKCE) is the CSRF guard.
@@ -30,6 +30,8 @@ export async function GET(req: NextRequest) {
     if ('refused' in r) return redirect(`/login?error=${r.refused}`);
     await applyGoogleAccess(ctx, r.userId, login.claims, google).catch((e) => ctx.log.error({ err: String(e) }, 'applying Google access failed'));
     if (login.linkUserId) return redirect(login.returnTo);
+    // Signing in while signed in (maybe as someone else): the old session must not outlive its cookie.
+    await revokeSessionCookie(ctx, req.cookies.get(SESSION_COOKIE)?.value);
     const s = await createSession(ctx, r.userId);
     return redirect(login.returnTo, sessionCookie(ctx.config, s.cookieValue, s.expiresAt));
   } catch (e) {

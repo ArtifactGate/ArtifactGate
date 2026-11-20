@@ -1,3 +1,4 @@
+import { lockRow } from '@/db/lock';
 import type { Transaction } from 'kysely';
 import type { DB, GrantScope } from '@/db/types';
 import { recordAudit } from '@/domain/audit';
@@ -17,6 +18,9 @@ const isGroupSource = (s: string) => s.startsWith('group:');
  * An entity is never left without an admin by a sync: if the result would have none, group admins keep admin.
  */
 export async function reconcileTarget(ctx: Ctx, trx: Transaction<DB>, target: { scope: GrantScope; targetId: string }): Promise<{ added: number; removed: number; changed: number }> {
+  // Same lock as the manual last-admin check (assertNotLastAdmin): a sync demoting group admins and a person removing
+  // the remaining direct admin must not both count the other's admins and leave the entity with none.
+  if (target.scope === 'entity') await lockRow(trx, 'entities', target.targetId);
   const rows = await trx.selectFrom('group_grants as gg')
     .innerJoin('group_grant_members as m', 'm.grant_id', 'gg.id')
     .innerJoin('identities as i', (j) => j.on('i.issuer', '=', GOOGLE_ISSUER).onRef('i.subject', '=', 'm.subject'))

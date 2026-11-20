@@ -66,6 +66,23 @@ describe('idps', () => {
     const r = await ctx.db.selectFrom('identity_providers').select('issuer').where('id', '=', id).executeTakeFirstOrThrow();
     expect(r.issuer).toBe('https://auth.example.com/application/o/ag/');
   });
+  it('refuses a second provider for the same issuer, with or without the trailing slash', async () => {
+    const ctx = await setup();
+    await createIdp(ctx, { userId: 'admin' }, input);
+    for (const issuer of ['https://idp.example.com/', 'https://idp.example.com', ' https://idp.example.com// ']) {
+      await expect(createIdp(ctx, { userId: 'admin' }, { ...input, issuer })).rejects.toBeInstanceOf(InvalidInput);
+    }
+    expect(await listIdps(ctx, { enabledOnly: false })).toHaveLength(1);
+  });
+  it('updateIdp refuses a blank name or client id; an empty secret clears it (public client)', async () => {
+    const ctx = await setup();
+    const { id } = await createIdp(ctx, { userId: 'admin' }, input);
+    await expect(updateIdp(ctx, { userId: 'admin' }, id, { name: '  ' })).rejects.toBeInstanceOf(InvalidInput);
+    await expect(updateIdp(ctx, { userId: 'admin' }, id, { clientId: '' })).rejects.toBeInstanceOf(InvalidInput);
+    await updateIdp(ctx, { userId: 'admin' }, id, { clientSecret: '' });
+    expect((await getIdpWithSecret(ctx, id))?.clientSecret).toBe('');
+    expect((await getIdpWithSecret(ctx, id))?.name).toBe('Corp');
+  });
   it('bootstrap treats issuer with/without trailing slash as the same IdP', async () => {
     const ctx = await setup({ oidc: { issuer: 'https://x.example.com', clientId: 'c' } });
     await createIdp(ctx, { userId: 'admin' }, { ...input, issuer: 'https://x.example.com/' });

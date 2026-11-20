@@ -19,6 +19,12 @@ Add providers in the web UI under **Admin → Sign-in providers**, or seed one a
 
 **Authentik.** Create an OAuth2/OpenID provider and an application using it; set the redirect URI to the callback URL. Use the provider's "OpenID Configuration Issuer" as the issuer (it ends with `/`).
 
+**One provider per issuer.** Adding a second provider with the same issuer (with or without a trailing `/`) is refused. To change a provider's client id or secret, edit it. **Remove the secret** turns it into a public client (PKCE only), for providers that issue one.
+
+**Signing keys** are fetched once per provider and reused across sign-ins; a new key id (rotation) is fetched automatically. If a provider pulls a compromised key, save the provider in **Admin → Sign-in providers** (any edit, or Disable/Enable): that drops the stored keys at once.
+
+**Signing in again** (as the same or another person) ends the browser's previous session. Sign-out only works from the app's own address (`APP_URL`).
+
 **Invites** always show a copy-able link. With mail configured they are also emailed.
 
 ## Email + password
@@ -31,7 +37,7 @@ Off until you set `PASSWORD_PEPPER` (32+ random bytes, e.g. `openssl rand -hex 3
 - **Account settings → Password:** set a password (SSO users, within 10 minutes of signing in), change it, confirm the email. Setting, changing or resetting signs out the other browsers.
 - An SSO login whose verified email matches a password account with no SSO link yet joins that account, but only if the account's email is confirmed.
 - **Forgot password** emails a 1-hour link (needs mail); using it also confirms the email. Without mail, an instance admin makes a reset link on the user's admin page and sends it by hand (that one doesn't confirm the email).
-- **Offboarding:** deactivate the user in ArtifactGate too. Removing them at your IdP stops SSO, not a password they set.
+- **Offboarding:** deactivate the user in ArtifactGate too. Removing them at your IdP stops SSO, not a password they set. You can't deactivate yourself, or the last active instance admin.
 
 > **Back up the pepper.** Without it no password can be checked: every password sign-in fails (SSO keeps working). Lost pepper = everyone resets.
 

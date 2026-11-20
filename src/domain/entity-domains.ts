@@ -1,3 +1,4 @@
+import { lockRow } from '@/db/lock';
 import { recordAudit } from './audit';
 import type { Actor, Ctx } from './ctx';
 import { downgradeOwnerShares, requireEntityAdmin } from './entities';
@@ -36,6 +37,7 @@ export async function unlinkDomain(ctx: Ctx, actor: Actor, entityId: string, raw
   await requireInstanceAdmin(ctx, actor);
   const domain = raw.trim().toLowerCase().replace(/^@/, '');
   await ctx.db.transaction().execute(async (trx) => {
+    await lockRow(trx, 'entities', entityId); // removes members: same lock as every other membership removal
     const r = await trx.deleteFrom('entity_domains').where('entity_id', '=', entityId).where('domain', '=', domain).executeTakeFirst();
     if (!Number(r.numDeletedRows)) throw new NotFound('linked domain');
     // Domain members were admitted by their Google account's domain, which may differ from users.email: drop every

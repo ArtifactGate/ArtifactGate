@@ -77,6 +77,26 @@ describe('oidc login', () => {
     expect((await completeLogin(ctx, s)).claims.emailVerified).toBe(false);
   });
 
+  it('reuses the provider signing keys across logins (no JWKS fetch per login)', async () => {
+    const { ctx, idp, idpId } = await setup();
+    for (let i = 0; i < 3; i++) {
+      const { attemptId, callbackUrl } = await start(ctx, idpId);
+      await completeLogin(ctx, { callbackUrl, attemptId });
+    }
+    expect(idp.hits['/jwks']).toBe(1);
+    await updateIdp(ctx, { userId: 'admin' }, idpId, { name: 'Stub (edited)' }); // editing a provider drops its cached keys
+    const { attemptId, callbackUrl } = await start(ctx, idpId);
+    await completeLogin(ctx, { callbackUrl, attemptId });
+    expect(idp.hits['/jwks']).toBe(2);
+  });
+
+  it('RFC 9207: an "iss" in the callback that is not the provider\'s -> denied', async () => {
+    const { ctx, idpId } = await setup();
+    const { attemptId, callbackUrl } = await start(ctx, idpId);
+    callbackUrl.searchParams.set('iss', 'https://evil.example.com');
+    expect(await reason(completeLogin(ctx, { callbackUrl, attemptId }))).toBe('denied');
+  });
+
   it('state mismatch -> LoginError', async () => {
     const { ctx, idpId } = await setup();
     const s = await start(ctx, idpId);
@@ -129,9 +149,8 @@ describe('oidc login', () => {
     await updateIdp(ctx, { userId: 'admin' }, idpId, { enabled: false });
     expect(await reason(beginLogin(ctx, { idpId, returnTo: '/' }))).toBe('provider');
     expect(await reason(beginLogin(ctx, { idpId: 'missing', returnTo: '/' }))).toBe('provider');
-    await idp.close();
-    cleanups = cleanups.filter((c) => c !== idp.close);
-    const { id } = await createIdp(ctx, { userId: 'admin' }, { kind: 'oidc', name: 'Gone', issuer: idp.issuer, clientId: 'ag', clientSecret: '' });
+    void idp;
+    const { id } = await createIdp(ctx, { userId: 'admin' }, { kind: 'oidc', name: 'Gone', issuer: 'http://127.0.0.1:1', clientId: 'ag', clientSecret: '' });
     expect(await reason(beginLogin(ctx, { idpId: id, returnTo: '/' }))).toBe('provider');
   });
 

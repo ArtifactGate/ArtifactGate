@@ -3,6 +3,8 @@ import { notFound } from 'next/navigation';
 import { PlusIcon } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
+import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
 import { listIdps } from '@/auth/idps';
 import { getCtx } from '@/runtime';
@@ -74,6 +76,10 @@ export default async function IdpsPage() {
             <Field label="Client ID" htmlFor={`cid-${i.id}`}><Input id={`cid-${i.id}`} name="clientId" required defaultValue={i.clientId} /></Field>
             <Field label="Client secret" htmlFor={`sec-${i.id}`}><Input id={`sec-${i.id}`} type="password" name="clientSecret" autoComplete="off" placeholder="unchanged" /></Field>
             <Button variant="outline" type="submit">Save</Button>
+            <div className="flex items-center gap-2 md:col-span-4">
+              <Checkbox id={`nosec-${i.id}`} name="noSecret" />
+              <Label htmlFor={`nosec-${i.id}`} className="font-normal">Remove the secret (public client, PKCE only)</Label>
+            </div>
           </ActionForm>
         </Section>
       ))}

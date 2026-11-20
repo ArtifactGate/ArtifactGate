@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import * as client from 'openid-client';
 import { getIdpWithSecret } from '@/auth/idps';
+import { jwksByIssuer } from '@/auth/jwks-cache';
 import { cookieHeader } from '@/auth/sessions';
 import type { Ctx } from '@/domain/ctx';
 
@@ -49,6 +50,7 @@ function serverMetadata(issuer: string): Promise<client.ServerMetadata> {
   return meta;
 }
 
+
 async function providerClient(ctx: Ctx, idpId: string) {
   const idp = await getIdpWithSecret(ctx, idpId);
   if (!idp?.enabled) throw fail(ctx, 'provider', 'unknown or disabled provider', { idpId: JSON.stringify(idpId) });
@@ -61,6 +63,8 @@ async function providerClient(ctx: Ctx, idpId: string) {
   if (isLocal(idp.issuer)) client.allowInsecureRequests(cfg);
   // Verify id_token signatures against the provider JWKS; openid-client skips this by default for token-endpoint responses.
   client.enableNonRepudiationChecks(cfg);
+  const keys = jwksByIssuer.get(idp.issuer);
+  if (keys) client.setJwksCache(cfg, keys);
   return { idp, cfg };
 }
 
@@ -107,6 +111,8 @@ export async function completeLogin(ctx: Ctx, input: { callbackUrl: URL; attempt
       pkceCodeVerifier: a.code_verifier, expectedState: a.state, expectedNonce: a.nonce, idTokenExpected: true,
     });
     claims = tokens.claims();
+    const keys = client.getJwksCache(cfg);
+    if (keys) jwksByIssuer.set(idp.issuer, keys);
   } catch (e) {
     // TypeError = fetch/network failure reaching the provider; everything else is a rejected response or token.
     throw fail(ctx, e instanceof TypeError ? 'provider' : 'denied', 'code grant failed', { idpId: JSON.stringify(idp.id), ...errInfo(e) });

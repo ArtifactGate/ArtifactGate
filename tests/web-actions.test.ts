@@ -5,7 +5,7 @@ import { Conflict, Forbidden, InvalidInput, NotFound } from '@/domain/errors';
 import { countVersions } from '@/domain/artifacts';
 import { resolveEntity } from '@/domain/entities';
 import { getProject } from '@/domain/projects';
-import { renameProjectAction, setProjectArchivedAction, addCommentAction, addIdpAction, cancelDispatchAction, deleteTagAction, enqueueDispatchAction, mergeTagsAction, renameTagAction, setTagsAction, createEntityAction, replyCommentAction, resolveCommentAction, createProjectAction, createTokenAction, deleteArtifactAction, inviteMemberAction, moveArtifactAction, restoreArtifactAction, restoreVersionAction, shareAction } from '@/web/actions';
+import { updateIdpAction, renameProjectAction, setProjectArchivedAction, addCommentAction, addIdpAction, cancelDispatchAction, deleteTagAction, enqueueDispatchAction, mergeTagsAction, renameTagAction, setTagsAction, createEntityAction, replyCommentAction, resolveCommentAction, createProjectAction, createTokenAction, deleteArtifactAction, inviteMemberAction, moveArtifactAction, restoreArtifactAction, restoreVersionAction, shareAction } from '@/web/actions';
 import { seed, testCtx } from './helpers/seed';
 
 let ctx: Ctx;
@@ -79,6 +79,15 @@ describe('web action cores', () => {
     await expect(createEntityAction(ctx, as('root'), f('not-an-email'))).rejects.toBeInstanceOf(InvalidInput);
     expect(await ctx.db.selectFrom('entities').select('id').where('slug', '=', 'newco').execute()).toEqual([]);
     expect(await createEntityAction(ctx, as('root'), f('bob@x.com'))).toEqual({});
+  });
+
+  it('updateIdpAction: removing the secret while typing a new one is refused; removing alone clears it', async () => {
+    await ctx.db.updateTable('users').set({ is_instance_admin: 1 }).where('id', '=', 'alice').execute();
+    const { id } = await addIdpAction(ctx, as('alice'), form({ kind: 'oidc', name: 'Corp', issuer: 'https://idp.example.com', clientId: 'c', clientSecret: 's' }));
+    await expect(updateIdpAction(ctx, as('alice'), form({ id, noSecret: 'on', clientSecret: 'new' }))).rejects.toBeInstanceOf(InvalidInput);
+    await updateIdpAction(ctx, as('alice'), form({ id, noSecret: 'on' }));
+    const { getIdpWithSecret } = await import('@/auth/idps');
+    expect((await getIdpWithSecret(ctx, id))?.clientSecret).toBe('');
   });
 
   it('addIdpAction by non-admin → Forbidden', async () => {

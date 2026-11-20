@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { decryptSecret, encryptSecret } from '@/crypto';
+import { forgetProviderKeys } from '@/auth/jwks-cache';
 import { recordAudit } from '@/domain/audit';
 import { isInstanceAdmin } from '@/domain/access';
 import { isSystem, SYSTEM, type AnyActor, type Ctx } from '@/domain/ctx';
@@ -32,6 +33,10 @@ export async function createIdp(ctx: Ctx, actor: AnyActor, input: IdpInput): Pro
   if (!input.clientId.trim()) throw new InvalidInput('clientId required', 'clientId');
   const id = crypto.randomUUID();
   await ctx.db.transaction().execute(async (trx) => {
+    // One provider per issuer: "https://x" and "https://x/" are the same provider to people (logins bind on the exact string).
+    const bare = issuer.replace(/\/+$/, '');
+    const taken = (await trx.selectFrom('identity_providers').select('issuer').execute()).some((r) => r.issuer.replace(/\/+$/, '') === bare);
+    if (taken) throw new InvalidInput('a provider with this issuer already exists', 'issuer');
     await trx.insertInto('identity_providers').values({
       id, kind: input.kind, name: input.name.trim(), issuer, client_id: input.clientId.trim(),
       // column is NOT NULL: a public (PKCE) client stores the encryption of ''
@@ -42,17 +47,25 @@ export async function createIdp(ctx: Ctx, actor: AnyActor, input: IdpInput): Pro
   return { id };
 }
 
+/** `clientSecret: ''` clears the secret (public client, PKCE only). */
 export async function updateIdp(ctx: Ctx, actor: AnyActor, id: string, patch: Partial<Pick<IdpInput, 'name' | 'clientId' | 'clientSecret'>> & { enabled?: boolean }): Promise<void> {
   await requireAdmin(ctx, actor);
   const set: Record<string, string | number> = {};
-  if (patch.name !== undefined) set.name = patch.name.trim();
-  if (patch.clientId !== undefined) set.client_id = patch.clientId.trim();
+  if (patch.name !== undefined) {
+    if (!patch.name.trim()) throw new InvalidInput('name required', 'name');
+    set.name = patch.name.trim();
+  }
+  if (patch.clientId !== undefined) {
+    if (!patch.clientId.trim()) throw new InvalidInput('clientId required', 'clientId');
+    set.client_id = patch.clientId.trim();
+  }
   if (patch.clientSecret !== undefined) set.client_secret_enc = encryptSecret(ctx.config.appSecret, patch.clientSecret);
   if (patch.enabled !== undefined) set.enabled = patch.enabled ? 1 : 0;
   if (!Object.keys(set).length) return;
   await ctx.db.transaction().execute(async (trx) => {
-    const r = await trx.updateTable('identity_providers').set(set).where('id', '=', id).executeTakeFirst();
-    if (!Number(r.numUpdatedRows)) throw new NotFound('identity provider');
+    const r = await trx.updateTable('identity_providers').set(set).where('id', '=', id).returning('issuer').executeTakeFirst();
+    if (!r) throw new NotFound('identity provider');
+    forgetProviderKeys(r.issuer);
     await recordAudit(ctx, { actor, action: 'idp.updated', targetType: 'idp', targetId: id, metadata: { fields: Object.keys(patch) } }, trx);
   });
 }

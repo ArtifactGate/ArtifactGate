@@ -1,3 +1,4 @@
+import { lockRow } from '@/db/lock';
 import crypto from 'node:crypto';
 import type { Transaction } from 'kysely';
 import type { DB } from '@/db/types';
@@ -44,6 +45,7 @@ export async function addEntityMember(ctx: Ctx, actor: AnyActor, entityId: strin
 
 /** Conflict if `userId` is currently an admin of the entity and the only one. */
 async function assertNotLastAdmin(trx: Transaction<DB>, entityId: string, userId: string, message: string): Promise<void> {
+  await lockRow(trx, 'entities', entityId); // concurrent demotions of the last two admins queue here
   const cur = await trx.selectFrom('entity_members').select('role').where('entity_id', '=', entityId).where('user_id', '=', userId).executeTakeFirst();
   if (cur?.role !== 'admin') return;
   const n = Number((await trx.selectFrom('entity_members').select((eb) => eb.fn.countAll().as('n'))

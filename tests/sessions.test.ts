@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { testCtx, seed } from './helpers/seed';
-import { clearSessionCookie, createSession, getSessionUser, revokeSession, revokeUserSessions, sessionCookie } from '@/auth/sessions';
+import { clearSessionCookie, createSession, getSessionUser, revokeSession, revokeSessionCookie, revokeUserSessions, sessionCookie } from '@/auth/sessions';
+import { isSameOrigin } from '@/auth/origin';
 
 let cleanup: () => Promise<void>;
 afterEach(async () => { await cleanup?.(); cleanup = undefined as never; });
@@ -24,6 +25,24 @@ describe('sessions', () => {
     expect(await getSessionUser(ctx, 'garbage')).toBeNull();
     await revokeSession(ctx, u!.sessionId);
     expect(await getSessionUser(ctx, cookieValue)).toBeNull();
+  });
+  it('revokeSessionCookie ends only the session behind that cookie (sign-in replaces the old one)', async () => {
+    const ctx = await setup();
+    const old = await createSession(ctx, 'alice');
+    const other = await createSession(ctx, 'alice');
+    await revokeSessionCookie(ctx, old.cookieValue);
+    await revokeSessionCookie(ctx, undefined);
+    await revokeSessionCookie(ctx, 'garbage');
+    expect(await getSessionUser(ctx, old.cookieValue)).toBeNull();
+    expect(await getSessionUser(ctx, other.cookieValue)).not.toBeNull();
+  });
+  it('isSameOrigin: exact app origin only; missing Origin refused', () => {
+    const h = (o?: string) => new Headers(o ? { origin: o } : {});
+    expect(isSameOrigin(h('https://ag.example.com'), 'https://ag.example.com/')).toBe(true);
+    expect(isSameOrigin(h('https://evil.example.com'), 'https://ag.example.com')).toBe(false);
+    expect(isSameOrigin(h('http://ag.example.com'), 'https://ag.example.com')).toBe(false);
+    expect(isSameOrigin(h('null'), 'https://ag.example.com')).toBe(false);
+    expect(isSameOrigin(h(), 'https://ag.example.com')).toBe(false);
   });
   it('expired -> null', async () => {
     const ctx = await setup();

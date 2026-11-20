@@ -40,6 +40,11 @@ export async function revokeSession(ctx: Ctx, sessionId: string): Promise<void> 
   await ctx.db.deleteFrom('sessions').where('id', '=', sessionId).execute();
 }
 
+/** Ends the session behind a cookie value, if any (a new sign-in replaces the browser's previous session). */
+export async function revokeSessionCookie(ctx: Ctx, cookieValue: string | undefined): Promise<void> {
+  if (cookieValue) await ctx.db.deleteFrom('sessions').where('token_hash', '=', hash(cookieValue)).execute();
+}
+
 export async function revokeUserSessions(ctx: Ctx, userId: string, actor: AnyActor = SYSTEM): Promise<void> {
   await ctx.db.transaction().execute(async (trx) => {
     await trx.deleteFrom('sessions').where('user_id', '=', userId).execute();
