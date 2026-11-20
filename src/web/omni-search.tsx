@@ -135,7 +135,7 @@ export function OmniSearch({ entities, isAdmin }: { entities: { slug: string; na
 
   const locationLabel = (r: OmniSearchResult) => {
     if (r.type === 'entity') return `Entity · /e/${r.slug}`;
-    if (r.type === 'project') return `Project · ${r.entityName}`;
+    if (r.type === 'project') return `Project · ${r.entityName}${r.archived ? ' · archived' : ''}`;
     return r.projectName ? `${r.entityName} / ${r.projectName}` : r.entityName;
   };
 

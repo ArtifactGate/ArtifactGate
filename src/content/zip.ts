@@ -1,4 +1,9 @@
-import { crc32, deflateRawSync } from 'node:zlib';
+import { promisify } from 'node:util';
+import { crc32, deflateRaw } from 'node:zlib';
+
+const deflate = promisify(deflateRaw);
+// Formats that are already compressed: deflating them again only burns CPU.
+const PACKED = /\.(png|jpe?g|gif|webp|avif|ico|zip|gz|tgz|bz2|xz|7z|rar|mp3|mp4|m4a|mov|webm|ogg|opus|flac|pdf|woff2?|br|zst)$/i;
 
 /** DOS date/time fields of a ZIP header (local time, 2-second resolution, 1980+). */
 function dosTime(d: Date): { time: number; date: number } {
@@ -10,19 +15,20 @@ function dosTime(d: Date): { time: number; date: number } {
 }
 
 /**
- * Minimal in-memory ZIP writer (deflate, or stored when deflate doesn't help; UTF-8 names via flag bit 11).
+ * Minimal in-memory ZIP writer (deflate, or stored when deflate doesn't help or the file is already compressed;
+ * UTF-8 names via flag bit 11). Deflate runs on zlib's thread pool, not the request thread.
  * ponytail: no zip64, so archives must stay under 4 GB / 65535 entries — uploads are capped far below that.
  */
-export function zip(files: { path: string; bytes: Uint8Array; mtime?: Date }[]): Uint8Array {
+export async function zip(files: { path: string; bytes: Uint8Array; mtime?: Date }[]): Promise<Uint8Array> {
   const now = new Date();
   const locals: Buffer[] = [];
   const centrals: Buffer[] = [];
   let offset = 0;
   for (const f of files) {
     const name = Buffer.from(f.path, 'utf8');
-    const deflated = deflateRawSync(f.bytes);
-    const stored = deflated.byteLength >= f.bytes.byteLength;
-    const data = stored ? Buffer.from(f.bytes) : deflated;
+    const deflated = PACKED.test(f.path) ? null : await deflate(f.bytes);
+    const stored = !deflated || deflated.byteLength >= f.bytes.byteLength;
+    const data = stored ? Buffer.from(f.bytes) : deflated!;
     const crc = crc32(f.bytes);
     const { time, date } = dosTime(f.mtime ?? now);
 

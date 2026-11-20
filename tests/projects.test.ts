@@ -87,3 +87,33 @@ describe('archive', () => {
     await expect(publishArtifact(ctx, o, { entityId: 'e1', projectId: 'p1', title: 'B', kind: 'html', files: html('b') })).resolves.toBeTruthy();
   });
 });
+
+/** Archive vs a write already past its early check: the write must wait for the project lock and then be refused. */
+describe.skipIf(process.env.TEST_DB_DIALECT !== 'postgres')('archive races (postgres)', () => {
+  it('a publish and an update that pass the early check while an archive commits are refused', async () => {
+    const { artifact } = await publishArtifact(ctx, o, { entityId: 'e1', projectId: 'p1', title: 'existing', kind: 'html', files: html('a') });
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    let locked!: () => void;
+    const isLocked = new Promise<void>((r) => (locked = r));
+    // An archive in flight: it holds the project row and has set archived_at, not yet committed.
+    const archive = ctx.db.transaction().execute(async (trx) => {
+      await trx.updateTable('projects').set({ archived_at: new Date().toISOString() }).where('id', '=', 'p1').execute();
+      locked();
+      await held;
+    });
+    await isLocked;
+    const pub = publishArtifact(ctx, o, { entityId: 'e1', projectId: 'p1', title: 'late', kind: 'html', files: html('b') }).then(() => 'ok', (e: unknown) => e);
+    const upd = updateArtifact(ctx, o, { artifactId: artifact.id, files: html('c') }).then(() => 'ok', (e: unknown) => e);
+    await new Promise((r) => setTimeout(r, 150));
+    release();
+    await archive;
+    expect(await pub).toBeInstanceOf(Conflict);
+    expect(await upd).toBeInstanceOf(Conflict);
+  });
+
+  it('two concurrent archives write one audit row', async () => {
+    await Promise.all([setProjectArchived(ctx, o, { projectId: 'p1', archived: true }), setProjectArchived(ctx, o, { projectId: 'p1', archived: true })]);
+    expect(await audits('project.archived')).toHaveLength(1);
+  });
+});

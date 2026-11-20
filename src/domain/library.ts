@@ -1,7 +1,7 @@
 import { effectiveRole, visibleProjectId, type Role } from './access';
 import type { Actor, Ctx } from './ctx';
 
-export type LibraryProject = { id: string; name: string; slug: string; entitySlug: string; entityName: string; role: Role; createdAt: string };
+export type LibraryProject = { id: string; name: string; slug: string; entitySlug: string; entityName: string; role: Role; createdAt: string; archived: boolean };
 export type LibraryArtifact = {
   id: string; slug: string; title: string; kind: 'html' | 'markdown'; entitySlug: string; entityName: string;
   projectId: string | null; projectSlug: string | null; projectName: string | null; role: Role; updatedAt: string;
@@ -20,7 +20,7 @@ export async function listLibrary(ctx: Ctx, actor: Actor): Promise<Library> {
   // ponytail: one access check per candidate row; fine for one person's items, batch in SQL if libraries get huge.
   const projectRows = (q: 'created' | 'shared') => {
     let b = ctx.db.selectFrom('projects as p').innerJoin('entities as e', 'e.id', 'p.entity_id')
-      .select(['p.id', 'p.name', 'p.slug', 'p.created_at', 'e.slug as entitySlug', 'e.name as entityName']);
+      .select(['p.id', 'p.name', 'p.slug', 'p.created_at', 'p.archived_at', 'e.slug as entitySlug', 'e.name as entityName']);
     b = q === 'created'
       ? b.where('p.created_by', '=', actor.userId)
       : b.where('p.created_by', '!=', actor.userId).where((eb) => eb.exists(eb.selectFrom('share_members as s').select('s.user_id')
@@ -44,7 +44,7 @@ export async function listLibrary(ctx: Ctx, actor: Actor): Promise<Library> {
     const out: LibraryProject[] = [];
     for (const r of await projectRows(q)) {
       const role = await effectiveRole(ctx, actor, { type: 'project', id: r.id });
-      if (role) out.push({ id: r.id, name: r.name, slug: r.slug, entitySlug: r.entitySlug, entityName: r.entityName, role, createdAt: r.created_at });
+      if (role) out.push({ id: r.id, name: r.name, slug: r.slug, entitySlug: r.entitySlug, entityName: r.entityName, role, createdAt: r.created_at, archived: !!r.archived_at });
     }
     return out;
   };

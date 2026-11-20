@@ -26,7 +26,8 @@ export function ActionForm({ action, children, className, confirm, onSuccess }: 
   action: ServerAction;
   children: ReactNode;
   className?: string;
-  confirm?: { title: string; description?: string; action: string };
+  /** `safe`: the action destroys nothing (e.g. Make current), so its button isn't styled destructive. */
+  confirm?: { title: string; description?: string; action: string; safe?: boolean };
   /** Called after a submission that returned no error. */
   onSuccess?: () => void;
 }) {
@@ -85,7 +86,7 @@ export function ActionForm({ action, children, className, confirm, onSuccess }: 
             <AlertDialogFooter>
               <AlertDialogCancel>Cancel</AlertDialogCancel>
               <AlertDialogAction
-                variant="destructive"
+                variant={confirm.safe ? 'default' : 'destructive'}
                 onClick={() => { confirmed.current = true; formRef.current?.requestSubmit(); }}
               >
                 {confirm.action}

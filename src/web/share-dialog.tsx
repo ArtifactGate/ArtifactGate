@@ -7,7 +7,7 @@ import { Input } from '@/components/ui/input';
 import { groupGrantRoles } from '@/domain/group-grants';
 import { getCtx } from '@/runtime';
 import {
-  createGroupGrantForm, deleteGroupGrantForm, removeShareForm, revokeInviteForm, setGroupGrantRoleForm, shareForm,
+  createGroupGrantForm, deleteGroupGrantForm, removeShareForm, revokeInviteForm, setGroupGrantRoleForm, setShareRoleForm, shareForm,
 } from './actions';
 import { SourceBadge } from './group-grants';
 import { fmtDate, isPast, currentActor, orNotFound } from './session';
@@ -75,8 +75,8 @@ export async function ShareDialog({ target, user, link }: { target: ShareTarget;
                   role={m.role}
                   roles={ROLES}
                   label={`Role for ${m.email}`}
-                  fields={{ ...base, email: m.email, userId: m.userId }}
-                  save={shareForm}
+                  fields={{ ...base, userId: m.userId }}
+                  save={setShareRoleForm}
                   remove={removeShareForm}
                   confirm={{ title: `Remove access for ${m.email}?` }}
                 />

@@ -7,6 +7,7 @@ import { tagsFor } from '@/domain/tags';
 import { KindIcon } from '@/web/kind-icon';
 import { TagList } from '@/web/tags';
 import { getCtx } from '@/runtime';
+import { Badge } from '@/components/ui/badge';
 import { Empty, LinkTabs, Page, PageHeader, Section, roleBadge } from '@/web/page';
 import { currentActor, fmtDate, requireUser } from '@/web/session';
 
@@ -69,7 +70,7 @@ function ProjectTable({ rows, tags }: { rows: LibraryProject[]; tags: Map<string
         {rows.map((p) => (
           <TableRow key={p.id}>
             <TableCell>
-              <div className="grid min-w-0 gap-1"><span className="flex min-w-0 items-center gap-2"><KindIcon kind="project" /><Link className="truncate font-medium hover:underline" href={projectPath(p.entitySlug, p.slug)}>{p.name}</Link></span><TagList tags={tags.get(`project:${p.id}`) ?? []} /></div>
+              <div className="grid min-w-0 gap-1"><span className="flex min-w-0 items-center gap-2"><KindIcon kind="project" /><Link className="truncate font-medium hover:underline" href={projectPath(p.entitySlug, p.slug)}>{p.name}</Link>{p.archived && <Badge variant="outline">archived</Badge>}</span><TagList tags={tags.get(`project:${p.id}`) ?? []} /></div>
             </TableCell>
             <TableCell><Link className="block truncate text-muted-foreground hover:text-foreground" href={`/e/${p.entitySlug}`}>{p.entityName}</Link></TableCell>
             <TableCell>{roleBadge(p.role)}</TableCell>

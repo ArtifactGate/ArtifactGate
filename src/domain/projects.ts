@@ -1,3 +1,6 @@
+import type { Transaction } from 'kysely';
+import type { DB } from '@/db/types';
+import { lockRow } from '@/db/lock';
 import crypto from 'node:crypto';
 import { sql } from 'kysely';
 import { effectiveRole, isEntityMember, isInstanceAdmin, requireEntityCreator, requireRole, type Role } from './access';
@@ -96,9 +99,10 @@ export async function renameProject(ctx: Ctx, actor: Actor, input: { projectId: 
 /** Archive (hidden from the entity list, no new work) or unarchive a project. Owners only; a no-op when already in that state. */
 export async function setProjectArchived(ctx: Ctx, actor: Actor, input: { projectId: string; archived: boolean }): Promise<void> {
   await requireRole(ctx, actor, { type: 'project', id: input.projectId }, 'owner');
-  const p = await ctx.db.selectFrom('projects').select(['entity_id', 'archived_at']).where('id', '=', input.projectId).executeTakeFirstOrThrow();
-  if (!!p.archived_at === input.archived) return;
   await ctx.db.transaction().execute(async (trx) => {
+    await lockRow(trx, 'projects', input.projectId); // read and write under the lock: two concurrent archives → one audit row
+    const p = await trx.selectFrom('projects').select(['entity_id', 'archived_at']).where('id', '=', input.projectId).executeTakeFirstOrThrow();
+    if (!!p.archived_at === input.archived) return;
     await trx.updateTable('projects').set({ archived_at: input.archived ? new Date().toISOString() : null }).where('id', '=', input.projectId).execute();
     await recordAudit(ctx, { actor, action: input.archived ? 'project.archived' : 'project.unarchived', targetType: 'project', targetId: input.projectId, entityId: p.entity_id }, trx);
   });
@@ -112,4 +116,14 @@ export async function assertProjectActive(db: Pick<Ctx['db'], 'selectFrom'>, pro
   if (!projectId) return;
   const p = await db.selectFrom('projects').select('archived_at').where('id', '=', projectId).executeTakeFirst();
   if (p?.archived_at) throw new Conflict('project is archived');
+}
+
+/**
+ * The same check inside the writer's transaction, holding the project row (same lock as setProjectArchived): an
+ * archive waits for in-flight writes, and writes that start after it see it. No write lands in an archived project.
+ */
+export async function assertProjectActiveLocked(trx: Transaction<DB>, projectId: string | null): Promise<void> {
+  if (!projectId) return;
+  await lockRow(trx, 'projects', projectId);
+  await assertProjectActive(trx, projectId);
 }

@@ -11,11 +11,19 @@ export const pageLabel = (path: string, entry: string): string => (path === entr
 
 export type PageEntry = { kind: 'folder'; folder: string } | { kind: 'page'; path: string; label: string; nested: boolean };
 
+/** Folder order as a tree: compared segment by segment, so `guide/sub` follows `guide`, before `guide-old`. */
+function byTree(a: string, b: string): number {
+  const x = a.split('/');
+  const y = b.split('/');
+  for (let i = 0; i < Math.min(x.length, y.length); i++) if (x[i] !== y[i]) return x[i] < y[i] ? -1 : 1;
+  return x.length - y.length;
+}
+
 /** Sidebar rows: root pages first (entry first, as listed), then each folder (sorted) as a heading followed by its pages. */
 export function groupPages(pages: string[], entry: string): PageEntry[] {
   const dir = (p: string) => p.slice(0, Math.max(p.lastIndexOf('/'), 0));
   const row = (p: string): PageEntry => ({ kind: 'page', path: p, label: p === entry ? 'Start' : p.slice(p.lastIndexOf('/') + 1).replace(DOC, ''), nested: !!dir(p) });
-  const folders = [...new Set(pages.map(dir).filter(Boolean))].sort();
+  const folders = [...new Set(pages.map(dir).filter(Boolean))].sort(byTree);
   return [
     ...pages.filter((p) => !dir(p)).map(row),
     ...folders.flatMap((f): PageEntry[] => [{ kind: 'folder', folder: f }, ...pages.filter((p) => dir(p) === f).sort().map(row)]),

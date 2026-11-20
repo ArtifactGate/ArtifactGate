@@ -8,7 +8,7 @@ import { recordAudit } from './audit';
 import type { Actor, Ctx } from './ctx';
 import { Conflict, Forbidden, InvalidInput, NotFound } from './errors';
 import { contentTypeFor, isTextPath, normalizeFilePath } from './paths';
-import { assertProjectActive } from './projects';
+import { assertProjectActive, assertProjectActiveLocked } from './projects';
 import { slugify, uniqueSlug } from './slug';
 import { retryOnUnique } from '@/db/errors';
 
@@ -81,6 +81,7 @@ export async function publishArtifact(
   const versionId = crypto.randomUUID();
   // Two publishes of the same title can pick the same free slug: the loser retries and gets the next one.
   return retryOnUnique(() => ctx.db.transaction().execute(async (trx) => {
+    await assertProjectActiveLocked(trx, input.projectId ?? null); // the check above was outside the transaction
     const slug = await uniqueSlug(slugify(title), async (s) =>
       !!(await trx.selectFrom('artifacts').select('id').where('entity_id', '=', input.entityId).where('slug', '=', s).executeTakeFirst()));
     const artifact: Artifact = {
@@ -110,7 +111,7 @@ async function insertVersion(
   return ctx.db.transaction().execute(async (trx) => {
     await trx.updateTable('artifacts').set({ updated_at: now }).where('id', '=', input.artifactId).execute();
     const { project_id } = await trx.selectFrom('artifacts').select('project_id').where('id', '=', input.artifactId).executeTakeFirstOrThrow();
-    await assertProjectActive(trx, project_id); // inside the lock: an archive that commits first wins
+    await assertProjectActiveLocked(trx, project_id); // project row locked too: an archive and this version can't interleave
     const { max } = await trx.selectFrom('versions').select(sql<number>`coalesce(max(number), 0)`.as('max')).where('artifact_id', '=', input.artifactId).executeTakeFirstOrThrow();
     const current = Number(max);
     if (input.expectedVersion !== undefined && input.expectedVersion !== current) throw new Conflict(`artifact is at v${current}, not v${input.expectedVersion}`);
@@ -194,7 +195,7 @@ export async function downloadVersion(ctx: Ctx, actor: Actor, input: { artifactI
     return { filename: `${base}${ext}`, contentType: files[0].contentType, bytes: await read(files[0]) };
   }
   const entries = await Promise.all(files.map(async (f) => ({ path: f.path, bytes: await read(f), mtime: new Date(version.created_at) })));
-  return { filename: `${base}.zip`, contentType: 'application/zip', bytes: zip(entries) };
+  return { filename: `${base}.zip`, contentType: 'application/zip', bytes: await zip(entries) };
 }
 
 /** Artifacts the actor can view. Mirrors effectiveRole's rules in SQL; project_id is null where the project is hidden. */
@@ -302,6 +303,7 @@ export async function moveArtifact(ctx: Ctx, actor: Actor, input: { artifactId: 
   }
   const now = new Date().toISOString();
   await ctx.db.transaction().execute(async (trx) => {
+    await assertProjectActiveLocked(trx, input.toProjectId); // re-checked under the project lock
     await trx.updateTable('artifacts').set({ project_id: input.toProjectId, updated_at: now }).where('id', '=', input.artifactId).execute();
     if (!input.toProjectId) {
       await trx.insertInto('share_members').values({ target_type: 'artifact', target_id: input.artifactId, user_id: owner, role: 'owner', source: 'direct', created_at: now })
