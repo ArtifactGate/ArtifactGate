@@ -90,7 +90,7 @@ export function ViewerBody({ frameSrc, title, openLink, pages, ...panel }: { fra
   }, [openLink, panel.artifactId, router]);
   return (
     <div className="relative flex min-h-0 flex-1">
-      {pages.length > 1 && <PagesSidebar key={key} pages={pages} frameSrc={frame.src} />}
+      {pages.length > 1 && <PagesSidebar key={key} pages={pages} frameSrc={frameSrc} />}
       <div className="relative min-w-0 flex-1">
         <iframe
           id={FRAME_ID}

@@ -162,7 +162,7 @@ export function PagesSidebar({ pages, frameSrc }: { pages: string[]; frameSrc: s
         variant="outline"
         size="sm"
         onClick={() => setOpen(true)}
-        aria-label={`Show pages (current: ${pageLabel(current, pages[0])})`}
+        title="Show pages"
         className="absolute top-3 left-3 z-10 max-w-56 rounded-full bg-background/95 shadow-md backdrop-blur"
       >
         <PanelLeftOpenIcon /><span className="truncate">Pages · {pageLabel(current, pages[0])}</span>
@@ -171,7 +171,7 @@ export function PagesSidebar({ pages, frameSrc }: { pages: string[]; frameSrc: s
   }
   return (
     <>
-      {narrow && <button type="button" aria-label="Hide pages" className="absolute inset-0 z-20 bg-black/35" onClick={() => setOpen(false)} />}
+      {narrow && <button type="button" tabIndex={-1} aria-hidden="true" className="absolute inset-0 z-20 bg-black/35" onClick={() => setOpen(false)} />}
       <nav
         aria-label="Pages"
         className={cn('flex w-56 shrink-0 flex-col gap-0.5 overflow-y-auto border-r bg-background p-2', narrow && 'absolute inset-y-0 left-0 z-30 w-72 shadow-xl')}
