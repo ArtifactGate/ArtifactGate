@@ -5,7 +5,7 @@ import { Forbidden, InvalidInput, NotFound } from '@/domain/errors';
 import { countVersions } from '@/domain/artifacts';
 import { resolveEntity } from '@/domain/entities';
 import { getProject } from '@/domain/projects';
-import { addCommentAction, addIdpAction, deleteTagAction, mergeTagsAction, renameTagAction, setTagsAction, createEntityAction, replyCommentAction, resolveCommentAction, createProjectAction, createTokenAction, deleteArtifactAction, inviteMemberAction, moveArtifactAction, restoreArtifactAction, shareAction } from '@/web/actions';
+import { addCommentAction, addIdpAction, deleteTagAction, mergeTagsAction, renameTagAction, setTagsAction, createEntityAction, replyCommentAction, resolveCommentAction, createProjectAction, createTokenAction, deleteArtifactAction, inviteMemberAction, moveArtifactAction, restoreArtifactAction, restoreVersionAction, shareAction } from '@/web/actions';
 import { seed, testCtx } from './helpers/seed';
 
 let ctx: Ctx;
@@ -161,6 +161,20 @@ describe('artifact lifecycle actions', () => {
     expect((await ctx.db.selectFrom('artifacts').select('deleted_at').where('id', '=', id).executeTakeFirstOrThrow()).deleted_at).not.toBeNull();
     await restoreArtifactAction(ctx, as('alice'), form({ artifactId: id }));
     expect((await ctx.db.selectFrom('artifacts').select('deleted_at').where('id', '=', id).executeTakeFirstOrThrow()).deleted_at).toBeNull();
+  });
+
+  it('restoreVersionAction: editor makes v1 current again; viewer Forbidden', async () => {
+    const id = await setup();
+    const { updateArtifact, getArtifact } = await import('@/domain/artifacts');
+    await updateArtifact(ctx, { userId: 'bob' }, { artifactId: id, files: [{ path: 'index.html', content: '<p>two</p>', encoding: 'utf8' }] });
+    await seed(ctx.db).user('carol');
+    await seed(ctx.db).share('project', 'p1', 'carol', 'viewer');
+    await expect(restoreVersionAction(ctx, as('carol'), form({ artifactId: id, version: '1' }))).rejects.toBeInstanceOf(Forbidden);
+    await expect(restoreVersionAction(ctx, as('bob'), form({ artifactId: id, version: 'x' }))).rejects.toBeInstanceOf(InvalidInput);
+    const v = await restoreVersionAction(ctx, as('bob'), form({ artifactId: id, version: '1' }));
+    expect(v.number).toBe(3);
+    const cur = await getArtifact(ctx, { userId: 'bob' }, { artifactId: id });
+    expect(cur.version.message).toBe('Restored from v1');
   });
 
   it('moveArtifactAction: empty toProjectId means loose', async () => {

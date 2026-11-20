@@ -11,7 +11,7 @@ import type { Ctx } from '@/domain/ctx';
 import { addEntityMember, createEntity, removeEntityMember, requireEntityAdmin, updateEntitySettings } from '@/domain/entities';
 import { DomainError, InvalidInput } from '@/domain/errors';
 import { createInvite, revokeInvite } from '@/domain/invites';
-import { deleteArtifact, moveArtifact, restoreArtifact } from '@/domain/artifacts';
+import { deleteArtifact, moveArtifact, restoreArtifact, restoreVersion, type Version } from '@/domain/artifacts';
 import { addComment, deleteComment, editComment, replyComment, setResolved, type Anchor } from '@/domain/comments';
 import { createProject } from '@/domain/projects';
 import { createGroupGrant, deleteGroupGrant, setGroupGrantRole } from '@/domain/group-grants';
@@ -128,6 +128,19 @@ export const restoreArtifactAction: Core<void> = (ctx, user, fd) => restoreArtif
 export async function restoreArtifactForm(_: ActionState, fd: FormData) {
   'use server';
   return run(restoreArtifactAction, fd, () => ({ ok: 'Restored.' }));
+}
+
+/** "Make current": the posted version's content becomes a new latest version. */
+export const restoreVersionAction: Core<Version> = async (ctx, user, fd) => {
+  const v = req(fd, 'version');
+  if (!/^\d+$/.test(v)) throw new InvalidInput('version must be a number', 'version');
+  return restoreVersion(ctx, currentActor(user), { artifactId: req(fd, 'artifactId'), version: Number(v) });
+};
+export async function restoreVersionForm(_: ActionState, fd: FormData) {
+  'use server';
+  const r = await run(restoreVersionAction, fd, () => null);
+  if (r?.error) return r;
+  redirect(safeReturnTo(str(fd, 'returnTo') || '/'));
 }
 
 /** toProjectId '' or 'none' = make it a loose (entity-level) artifact. */

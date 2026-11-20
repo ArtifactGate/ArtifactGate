@@ -1,6 +1,6 @@
 import { artifactTitle } from '@/web/titles';
 import Link from 'next/link';
-import { GitCompareIcon, SettingsIcon, Share2Icon } from 'lucide-react';
+import { DownloadIcon, GitCompareIcon, RotateCcwIcon, SettingsIcon, Share2Icon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Separator } from '@/components/ui/separator';
@@ -14,7 +14,7 @@ import { tagEditorData, tagsFor } from '@/domain/tags';
 import { KindBadge } from '@/web/kind-icon';
 import { TagEditor, TagList } from '@/web/tags';
 import {
-  addCommentForm, deleteArtifactForm, deleteCommentForm, editCommentForm, moveArtifactForm, NONE, openArtifactLink, replyCommentForm, resolveCommentForm, setTagsForm,
+  addCommentForm, deleteArtifactForm, deleteCommentForm, editCommentForm, moveArtifactForm, NONE, openArtifactLink, replyCommentForm, resolveCommentForm, restoreVersionForm, setTagsForm,
 } from '@/web/actions';
 import { CommentsProvider, CommentsToggle, ViewerBody } from '@/web/comments';
 import { ChromeProvider, CollapseToolbarButton, PagesMenu, PresentButton, PrintButton, ViewerToolbar } from '@/web/viewer-chrome';
@@ -38,6 +38,7 @@ export default async function ArtifactPage({ params, searchParams }: PageProps<'
   const self = artifactPath(breadcrumb.entity.slug, artifact.slug);
   const link = `${ctx.config.appUrl}${self}${requested ? `?v=${version.number}` : ''}`;
   const prev = v.versions.find((x) => x.number < version.number);
+  const canRestore = roleAtLeast(v.role, 'editor') && version.number !== v.versions[0]?.number;
   const isOwner = roleAtLeast(v.role, 'owner');
   const projects = isOwner ? await listProjects(ctx, currentActor(user), artifact.entity_id) : [];
   const back = breadcrumb.project ? projectPath(breadcrumb.entity.slug, breadcrumb.project.slug) : `/e/${breadcrumb.entity.slug}`;
@@ -79,6 +80,20 @@ export default async function ArtifactPage({ params, searchParams }: PageProps<'
                 <Link href={`${self}/diff?from=${prev.number}&to=${version.number}`}><GitCompareIcon />Diff</Link>
               </Button>
             )}
+            {canRestore && (
+              <ActionForm
+                action={restoreVersionForm}
+                confirm={{ title: `Make v${version.number} current?`, description: `Publishes v${version.number}’s content as a new version. Nothing is deleted.`, action: 'Make current' }}
+              >
+                <input type="hidden" name="artifactId" value={artifact.id} />
+                <input type="hidden" name="version" value={version.number} />
+                <input type="hidden" name="returnTo" value={self} />
+                <Button variant="outline" size="sm" type="submit"><RotateCcwIcon />Make current</Button>
+              </ActionForm>
+            )}
+            <Button variant="outline" size="sm" asChild>
+              <a href={`${self}/download?v=${version.number}`} download><DownloadIcon />Download</a>
+            </Button>
             {v.pages.length > 1 && <PagesMenu key={v.version.id} pages={v.pages} frameSrc={v.frameSrc} />}
             <CommentsToggle openCount={openThreads} />
             {tagEditor && <TagEditor type="artifact" id={artifact.id} current={tags} {...tagEditor} action={setTagsForm} triggerSize="sm" />}
