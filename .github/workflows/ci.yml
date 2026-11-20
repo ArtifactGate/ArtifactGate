@@ -14,9 +14,10 @@ concurrency:
 
 jobs:
   test:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     services:
       postgres:
+        # Must equal docker-compose.postgres.yml (Dependabot bumps that one; tests/ci.test.ts fails until this matches).
         image: postgres:17-alpine@sha256:526f86d93c6ea08fd3f1fe5605650cacc781b2c6013169a0ad8f42c7d3d84f32
         env:
           POSTGRES_USER: artifactgate
@@ -43,7 +44,7 @@ jobs:
     # Publishes ghcr.io/<owner>/artifactgate (latest + sha-<short>) after tests pass on main. Never from PRs.
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: test
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     permissions:
       contents: read
       packages: write

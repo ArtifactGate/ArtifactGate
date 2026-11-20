@@ -37,6 +37,7 @@ const LOGIN_ERRORS: Record<string, string> = {
   denied: 'Sign-in was not allowed. If you expected access, ask an administrator to invite you.',
   link_required: 'This email already has an account. Sign in with the provider you used before, then link this one under Account → Linked accounts.',
   inactive: 'This account has been deactivated. Contact an administrator.',
+  rate_limited: 'Too many sign-in attempts from your network. Wait a minute, then try again.',
   provider: 'The sign-in provider is unavailable right now. Please try again later.',
 };
 export const loginErrorMessage = (code: unknown): string | null =>

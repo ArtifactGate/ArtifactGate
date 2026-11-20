@@ -14,6 +14,12 @@ export function rateLimiter({ windowMs, max }: { windowMs: number; max: number }
       hits.set(key, [...r, now]);
       return { ok: true };
     },
+    /** Takes back one hit counted at `at` (a reservation that turned out not to count, e.g. a valid token). */
+    undo(key: string, at: number): void {
+      const r = hits.get(key);
+      const i = r ? r.indexOf(at) : -1;
+      if (r && i >= 0) r.splice(i, 1);
+    },
     /** Seconds until `key` may hit again (0 = now), without counting. */
     check(key: string, now = Date.now()): number {
       const r = recent(key, now);

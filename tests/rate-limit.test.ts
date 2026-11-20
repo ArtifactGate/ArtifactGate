@@ -15,6 +15,15 @@ describe('rateLimiter', () => {
     expect(l.hit('k', t0 + 60_001).ok).toBe(true); // first hit left the window
   });
 
+  it('undo() takes back one reserved hit', () => {
+    const l = rateLimiter({ windowMs: 1000, max: 1 });
+    l.hit('k', 5);
+    l.undo('k', 5);
+    expect(l.check('k', 6)).toBe(0);
+    l.undo('k', 5); // nothing left to take back: no-op
+    expect(l.hit('k', 7).ok).toBe(true);
+  });
+
   it('check() looks without counting', () => {
     const l = rateLimiter({ windowMs: 1000, max: 1 });
     expect(l.check('k', 0)).toBe(0);
@@ -48,6 +57,18 @@ describe('MCP limits', () => {
     expect(res.status).toBe(429);
     expect(Number(res.headers.get('retry-after'))).toBeGreaterThan(0);
     expect((await rpc('ag_bad', 'list_entities', {}, '198.51.100.1')).status).toBe(401); // other IPs unaffected
+  });
+
+  it('a concurrent burst of bad tokens cannot overshoot the per-IP cap', async () => {
+    const res = await Promise.all(Array.from({ length: LIMITS.mcpAuthFailPerIp.max * 3 }, () => rpc('ag_bad', 'list_entities', {})));
+    expect(res.filter((r) => r.status === 401)).toHaveLength(LIMITS.mcpAuthFailPerIp.max);
+    expect(res.filter((r) => r.status === 429)).toHaveLength(LIMITS.mcpAuthFailPerIp.max * 2);
+  });
+
+  it('valid tokens do not use up the bad-token budget', async () => {
+    const { token } = await createApiToken(ctx, { userId: 'm' }, { name: 't', scope: 'write' });
+    for (let i = 0; i < LIMITS.mcpAuthFailPerIp.max + 5; i++) expect((await rpc(token, 'list_entities', {})).status).toBe(200);
+    expect(limitsFor(ctx).mcpAuthFailPerIp.check('203.0.113.9')).toBe(0);
   });
 
   it('limits calls per token', async () => {
