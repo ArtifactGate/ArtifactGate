@@ -1,6 +1,6 @@
 'use client';
 
-import { createContext, useCallback, useContext, useEffect, useId, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { BotIcon, CheckIcon, ClockIcon, MessageSquareIcon, QuoteIcon, RotateCcwIcon, SendIcon, XIcon } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
@@ -114,7 +114,7 @@ export function ViewerBody({ frameSrc, title, openLink, pages, ...panel }: { fra
       </div>
       {/* Auto mode renders the panel on the server too and lets CSS hide it below 1024 px (= WIDE): no closed-then-open
           flash on wide screens after hydration. Once the user toggles, `open` alone decides. */}
-      {(open || auto) && <ActionsCtx.Provider value={panel.actions}><CommentsPanel {...panel} autoHidden={auto} /></ActionsCtx.Provider>}
+      {(open || auto) && <ActionsCtx.Provider value={panel.actions}><CommentsPanel {...panel} autoHidden={auto} shown={open} /></ActionsCtx.Provider>}
     </div>
   );
 }
@@ -128,10 +128,12 @@ type PanelProps = {
   actions: CommentActions;
 };
 
-function CommentsPanel({ artifactId, version, threads, dispatches, canComment, autoHidden }: PanelProps & { autoHidden: boolean }) {
+function CommentsPanel({ artifactId, version, threads, dispatches, canComment, autoHidden, shown: visible }: PanelProps & { autoHidden: boolean; shown: boolean }) {
   const actions = useActions();
   const { setOpen } = useContext(CommentsCtx);
   const [filter, setFilter] = useState<'open' | 'resolved'>('open');
+  const shownRef = useRef(visible);
+  useEffect(() => { shownRef.current = visible; }, [visible]);
   const [anchor, setAnchor] = useState<Anchor | null>(null);
   const [formKey, setFormKey] = useState(0);
   const [batchComposing, setBatchComposing] = useState(false);
@@ -143,6 +145,7 @@ function CommentsPanel({ artifactId, version, threads, dispatches, canComment, a
     const onMessage = (e: MessageEvent) => {
       if (e.source !== frameWindow()) return;
       if ((e.data as { type?: unknown })?.type !== 'ag:selection') return;
+      if (!shownRef.current) return; // hidden by CSS (narrow, auto mode): don't keep a selection the reader never saw
       setAnchor(parseSelectionMessage(e.data));
     };
     window.addEventListener('message', onMessage);

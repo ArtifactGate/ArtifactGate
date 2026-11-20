@@ -20,8 +20,8 @@ const iso = (ms = Date.now()) => new Date(ms).toISOString();
 export async function isInsider(db: Kysely<DB> | Transaction<DB>, userId: string, entityId: string): Promise<boolean> {
   const m = await db.selectFrom('entity_members').select('user_id').where('entity_id', '=', entityId).where('user_id', '=', userId).executeTakeFirst();
   if (m) return true;
-  const u = await db.selectFrom('users').select('is_instance_admin').where('id', '=', userId).executeTakeFirst();
-  return Number(u?.is_instance_admin) === 1;
+  const u = await db.selectFrom('users').select(['is_instance_admin', 'status']).where('id', '=', userId).executeTakeFirst();
+  return Number(u?.is_instance_admin) === 1 && u?.status === 'active';
 }
 
 /**

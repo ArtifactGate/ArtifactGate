@@ -24,7 +24,8 @@ function slugFromHref(href: string): string | null {
  */
 export async function resolveArtifactLink(ctx: Ctx, actor: Actor, input: { artifactId: string; href: string }): Promise<string> {
   await requireRole(ctx, actor, { type: 'artifact', id: input.artifactId }, 'viewer');
-  const src = await ctx.db.selectFrom('artifacts').select(['entity_id', 'project_id']).where('id', '=', input.artifactId).executeTakeFirstOrThrow();
+  const src = await ctx.db.selectFrom('artifacts').select(['entity_id', 'project_id']).where('id', '=', input.artifactId).where('deleted_at', 'is', null).executeTakeFirst();
+  if (!src) throw new NotFound('artifact'); // deleted since the role check
   const slug = slugFromHref(input.href);
   // A project the actor can't see doesn't exist for them: no sibling lookup at all (as listArtifacts on it returns []).
   const projectId = await visibleProjectId(ctx, actor, src.project_id);

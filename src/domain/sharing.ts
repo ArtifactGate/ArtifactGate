@@ -33,9 +33,9 @@ export async function listShareMembers(ctx: Ctx, actor: Actor, target: Target) {
   const rows = await ctx.db.selectFrom('share_members as s')
     .innerJoin('users as u', 'u.id', 's.user_id')
     .leftJoin('entity_members as em', (j) => j.onRef('em.user_id', '=', 's.user_id').on('em.entity_id', '=', entityId))
-    .select(['s.user_id', 'u.email', 'u.name', 's.role', 's.source', 'em.user_id as member'])
+    .select(['s.user_id', 'u.email', 'u.name', 's.role', 's.source', 'em.user_id as member', 'u.is_instance_admin', 'u.status'])
     .where('s.target_type', '=', target.type).where('s.target_id', '=', target.id).orderBy('u.email').execute();
-  return rows.map((r) => ({ userId: r.user_id, email: r.email, name: r.name, role: r.role, source: r.source, external: r.member === null }));
+  return rows.map((r) => ({ userId: r.user_id, email: r.email, name: r.name, role: r.role, source: r.source, external: r.member === null && !(Number(r.is_instance_admin) === 1 && r.status === 'active') })); // same rule as isInsider
 }
 
 const tableOf = (t: Target): 'projects' | 'artifacts' => (t.type === 'project' ? 'projects' : 'artifacts');

@@ -89,7 +89,7 @@ export default async function EntitySettingsPage({ params }: PageProps<'/e/[enti
                 <Row key={i.id}>
                   <div className="grid min-w-0">
                     <span className="truncate font-medium">{i.email}</span>
-                    <span className="text-xs text-muted-foreground">{isPast(i.expires_at) ? `Expired · ${i.role} · expired` : `Pending · ${i.role} · expires`} {fmtDate(i.expires_at)}</span>
+                    <span className="text-xs text-muted-foreground">{isPast(i.expires_at) ? `Expired · ${i.role} ·` : `Pending · ${i.role} · expires`} {fmtDate(i.expires_at)}</span>
                   </div>
                   <ActionForm action={revokeInviteForm}>
                     <input type="hidden" name="inviteId" value={i.id} />
