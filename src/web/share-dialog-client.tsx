@@ -6,6 +6,7 @@ import { LinkIcon, XIcon } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { cn } from '@/lib/utils';
 import type { ActionState } from './actions';
 import { ActionForm } from './ui';
@@ -61,7 +62,10 @@ export function CopyLinkButton({ url }: { url: string }) {
 
 /**
  * A role dropdown that saves as soon as a role is picked; its last option removes access (after a confirmation).
- * `fields` are the hidden inputs both actions need (e.g. type/id/email, or grantId).
+ * A Radix Select, not a native one: native selects fire `change` on every arrow key in some browsers, which
+ * would save each role passed. It always shows the role the server last returned (`role`): a refused save
+ * leaves it unchanged, a saved one comes back through the page refresh. `fields` are the hidden inputs both
+ * actions need (e.g. type/id/email/userId, or grantId).
  */
 export function AutoRoleSelect({ role, roles, label, fields, save, remove, confirm }: {
   role: string;
@@ -72,30 +76,30 @@ export function AutoRoleSelect({ role, roles, label, fields, save, remove, confi
   remove: ServerAction;
   confirm: { title: string; description?: string };
 }) {
+  const roleInput = useRef<HTMLInputElement>(null);
   const removeButton = useRef<HTMLButtonElement>(null);
   const hidden = Object.entries(fields).map(([k, v]) => <input key={k} type="hidden" name={k} value={v} />);
+  const pick = (v: string) => {
+    if (v === REMOVE) return removeButton.current?.click();
+    if (v === role || !roleInput.current) return;
+    roleInput.current.value = v;
+    roleInput.current.form?.requestSubmit();
+  };
   return (
     <div className="flex items-center">
       <ActionForm action={save}>
         {hidden}
-        <select
-          name="role"
-          aria-label={label}
-          defaultValue={role}
-          key={role} // a saved change re-renders with the new role; a refused one snaps back
-          className="h-8 cursor-pointer rounded-md bg-transparent px-1.5 text-sm hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-          onChange={(e) => {
-            if (e.target.value === REMOVE) {
-              e.target.value = role;
-              removeButton.current?.click();
-            } else {
-              e.target.form?.requestSubmit();
-            }
-          }}
-        >
-          {roles.map((r) => <option key={r} value={r}>{cap(r)}</option>)}
-          <option value={REMOVE}>Remove access</option>
-        </select>
+        <input ref={roleInput} type="hidden" name="role" defaultValue={role} />
+        <Select value={role} onValueChange={pick}>
+          <SelectTrigger size="sm" className="w-auto border-0 bg-transparent shadow-none hover:bg-accent" aria-label={label}>
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent align="end">
+            {roles.map((r) => <SelectItem key={r} value={r}>{cap(r)}</SelectItem>)}
+            <SelectSeparator />
+            <SelectItem value={REMOVE} className="text-destructive focus:text-destructive">Remove access</SelectItem>
+          </SelectContent>
+        </Select>
       </ActionForm>
       <ActionForm action={remove} confirm={{ ...confirm, action: 'Remove' }}>
         {hidden}

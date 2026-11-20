@@ -18,8 +18,9 @@ import { ActionForm, FormSelect } from './ui';
 const ROLES = ['viewer', 'commenter', 'editor', 'owner'];
 const cap = (r: string) => r[0].toUpperCase() + r.slice(1);
 const AVATARS = [
-  'bg-indigo-100 text-indigo-800', 'bg-green-100 text-green-800', 'bg-orange-100 text-orange-800',
-  'bg-pink-100 text-pink-800', 'bg-sky-100 text-sky-800', 'bg-amber-100 text-amber-800',
+  'bg-indigo-100 text-indigo-800 dark:bg-indigo-950 dark:text-indigo-200', 'bg-green-100 text-green-800 dark:bg-green-950 dark:text-green-200',
+  'bg-orange-100 text-orange-800 dark:bg-orange-950 dark:text-orange-200', 'bg-pink-100 text-pink-800 dark:bg-pink-950 dark:text-pink-200',
+  'bg-sky-100 text-sky-800 dark:bg-sky-950 dark:text-sky-200', 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-200',
 ];
 const avatarClass = (key: string) => AVATARS[[...key].reduce((n, c) => (n * 31 + c.charCodeAt(0)) >>> 0, 0) % AVATARS.length];
 
