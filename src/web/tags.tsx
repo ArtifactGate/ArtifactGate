@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { PlusIcon, TagIcon } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -36,6 +36,7 @@ export function TagEditor({ type, id, current, suggestions, canCreate, action, t
   triggerSize?: 'default' | 'sm';
 }) {
   const [open, setOpen] = useState(false);
+  const baseId = useId();
   const [selected, setSelected] = useState<string[]>(current);
   const [added, setAdded] = useState<string[]>([]);
   const [draft, setDraft] = useState('');
@@ -64,9 +65,9 @@ export function TagEditor({ type, id, current, suggestions, canCreate, action, t
           <input type="hidden" name="id" value={id} />
           {selected.map((t) => <input key={t} type="hidden" name="tag" value={t} />)}
           <div className="max-h-56 overflow-y-auto">
-            {options.length ? options.map((t) => {
+            {options.length ? options.map((t, i) => {
               const checked = selected.some((s) => lower(s) === lower(t));
-              const fieldId = `tag-${type}-${t}`;
+              const fieldId = `${baseId}-${i}`; // tag names can hold spaces: never use them in an id
               return (
                 <div key={t} className="flex items-center gap-2 py-1">
                   <Checkbox id={fieldId} checked={checked} onCheckedChange={(v) => toggle(t, v === true)} />

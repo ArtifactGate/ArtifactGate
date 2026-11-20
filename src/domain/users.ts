@@ -43,7 +43,7 @@ export async function ensureUser(
       is_instance_admin: input.instanceAdmin ? 1 : 0, created_at: new Date().toISOString(),
     }).onConflict((oc) => oc.column('email').doNothing()).returning('id').executeTakeFirst();
     if (!r) return false;
-    await shareUserGuide(t, id);
+    await shareUserGuide(ctx, t, id);
     await recordAudit(ctx, { actor, action: 'user.created', targetType: 'user', targetId: id, metadata: { email, instanceAdmin: !!input.instanceAdmin } }, t);
     return true;
   };

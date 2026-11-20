@@ -2,6 +2,8 @@ import crypto from 'node:crypto';
 import { sql } from 'kysely';
 import { isEntityMember, isInstanceAdmin, requireRole, type Target } from './access';
 import { listArtifacts } from './artifacts';
+import { inChunks } from '@/db/chunks';
+import { isUniqueViolation } from '@/db/errors';
 import { recordAudit } from './audit';
 import type { Actor, Ctx } from './ctx';
 import { requireEntityAdmin, resolveEntity } from './entities';
@@ -51,15 +53,24 @@ async function entityOf(ctx: Ctx, target: Target): Promise<string> {
  * Replaces the tags on a project or artifact (editor+). Unknown names become new entity tags when the actor is
  * an entity member (or instance admin); external collaborators can only apply tags they can already see.
  */
-export async function setTags(ctx: Ctx, actor: Actor, input: { target: Target; names: string[] }): Promise<string[]> {
-  await requireRole(ctx, actor, input.target, 'editor');
-  const entityId = await entityOf(ctx, input.target);
+/**
+ * Normalized, de-duplicated tag names (key → display name); throws InvalidInput like setTags would. Callers that
+ * publish and then tag check this first, so a bad tag list can't leave a published artifact without its tags.
+ */
+export function checkTagNames(names: string[]): Map<string, string> {
   const wanted = new Map<string, string>();
-  for (const raw of input.names) {
+  for (const raw of names) {
     const t = normalizeTagName(raw);
     if (!wanted.has(t.key)) wanted.set(t.key, t.name);
   }
   if (wanted.size > MAX_TAGS) throw new InvalidInput(`at most ${MAX_TAGS} tags`, 'tags');
+  return wanted;
+}
+
+export async function setTags(ctx: Ctx, actor: Actor, input: { target: Target; names: string[] }): Promise<string[]> {
+  await requireRole(ctx, actor, input.target, 'editor');
+  const entityId = await entityOf(ctx, input.target);
+  const wanted = checkTagNames(input.names);
 
   const existing = wanted.size
     ? await ctx.db.selectFrom('tags').select(['id', 'name', 'name_key']).where('entity_id', '=', entityId).where('name_key', 'in', [...wanted.keys()]).execute()
@@ -96,14 +107,10 @@ export async function tagsFor(ctx: Ctx, targets: Target[]): Promise<Map<string, 
   const add = (k: string, name: string) => out.set(k, [...(out.get(k) ?? []), name]);
   const projects = targets.filter((t) => t.type === 'project').map((t) => t.id);
   const artifacts = targets.filter((t) => t.type === 'artifact').map((t) => t.id);
-  if (projects.length) {
-    for (const r of await ctx.db.selectFrom('project_tags as pt').innerJoin('tags as t', 't.id', 'pt.tag_id')
-      .select(['pt.project_id', 't.name']).where('pt.project_id', 'in', projects).execute()) add(key({ type: 'project', id: r.project_id }), r.name);
-  }
-  if (artifacts.length) {
-    for (const r of await ctx.db.selectFrom('artifact_tags as at').innerJoin('tags as t', 't.id', 'at.tag_id')
-      .select(['at.artifact_id', 't.name']).where('at.artifact_id', 'in', artifacts).execute()) add(key({ type: 'artifact', id: r.artifact_id }), r.name);
-  }
+  for (const r of await inChunks(projects, (chunk) => ctx.db.selectFrom('project_tags as pt').innerJoin('tags as t', 't.id', 'pt.tag_id')
+    .select(['pt.project_id', 't.name']).where('pt.project_id', 'in', chunk).execute())) add(key({ type: 'project', id: r.project_id }), r.name);
+  for (const r of await inChunks(artifacts, (chunk) => ctx.db.selectFrom('artifact_tags as at').innerJoin('tags as t', 't.id', 'at.tag_id')
+    .select(['at.artifact_id', 't.name']).where('at.artifact_id', 'in', chunk).execute())) add(key({ type: 'artifact', id: r.artifact_id }), r.name);
   for (const [k, v] of out) out.set(k, v.sort((a, b) => a.localeCompare(b)));
   return out;
 }
@@ -118,9 +125,8 @@ export async function listTags(ctx: Ctx, actor: Actor, entityId: string, opts: {
   const tags = await ctx.db.selectFrom('tags').select(['id', 'name']).where('entity_id', '=', entityId).execute();
   const count = async (table: 'project_tags' | 'artifact_tags', col: 'project_id' | 'artifact_id', ids: string[]) => {
     const m = new Map<string, number>();
-    if (!ids.length) return m;
-    const rows = await ctx.db.selectFrom(table).select(['tag_id', sql<number>`count(*)`.as('n')]).where(col, 'in', ids).groupBy('tag_id').execute();
-    for (const r of rows) m.set(r.tag_id, Number(r.n));
+    const rows = await inChunks(ids, (chunk) => ctx.db.selectFrom(table).select(['tag_id', sql<number>`count(*)`.as('n')]).where(col, 'in', chunk).groupBy('tag_id').execute());
+    for (const r of rows) m.set(r.tag_id, (m.get(r.tag_id) ?? 0) + Number(r.n)); // a tag can appear in several chunks
     return m;
   };
   const pc = await count('project_tags', 'project_id', projectIds);
@@ -143,10 +149,16 @@ export async function renameTag(ctx: Ctx, actor: Actor, input: { tagId: string; 
   const { name, key: k } = normalizeTagName(input.name);
   const clash = await ctx.db.selectFrom('tags').select('id').where('entity_id', '=', tag.entity_id).where('name_key', '=', k).where('id', '!=', tag.id).executeTakeFirst();
   if (clash) throw new Conflict(`a tag named “${name}” already exists; merge instead`);
-  await ctx.db.transaction().execute(async (trx) => {
-    await trx.updateTable('tags').set({ name, name_key: k }).where('id', '=', tag.id).execute();
-    await recordAudit(ctx, { actor, action: 'tag.renamed', targetType: 'tag', targetId: tag.id, entityId: tag.entity_id, metadata: { from: tag.name, to: name } }, trx);
-  });
+  try {
+    await ctx.db.transaction().execute(async (trx) => {
+      await trx.updateTable('tags').set({ name, name_key: k }).where('id', '=', tag.id).execute();
+      await recordAudit(ctx, { actor, action: 'tag.renamed', targetType: 'tag', targetId: tag.id, entityId: tag.entity_id, metadata: { from: tag.name, to: name } }, trx);
+    });
+  } catch (e) {
+    // A concurrent rename to the same name committed first (the check above passed for both).
+    if (isUniqueViolation(e)) throw new Conflict(`a tag named “${name}” already exists; merge instead`);
+    throw e;
+  }
 }
 
 /** Moves every use of `fromId` onto `intoId` (same entity), then deletes `fromId`. */

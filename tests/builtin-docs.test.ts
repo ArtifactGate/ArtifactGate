@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -153,6 +153,45 @@ describe('seedBuiltinDocs', () => {
     expect((await seedBuiltinDocs(ctx, { docsRoot: root })).seeded).toBe(true);
     expect(await ctx.db.selectFrom('entities').select('id').execute()).toHaveLength(1);
     expect(await getSetting(ctx.db, 'docs.seeded')).toBeDefined();
+  });
+
+  it('a crash after creating the entity (or project) but before recording it reuses those rows, no orphan', async () => {
+    const sys = await ensureUser(ctx, SYSTEM, { email: 'docs@artifactgate.invalid', name: 'ArtifactGate' });
+    await setSetting(ctx.db, 'docs.system_user', sys.id);
+    await createEntity(ctx, SYSTEM, { slug: 'artifactgate', name: 'ArtifactGate' }); // created, never recorded
+    expect((await seedBuiltinDocs(ctx, { docsRoot: root })).seeded).toBe(true);
+    expect(await ctx.db.selectFrom('entities').select('slug').execute()).toEqual([{ slug: 'artifactgate' }]);
+    expect(await ctx.db.selectFrom('projects').select('id').execute()).toHaveLength(2);
+  });
+
+  it('never adopts a real entity that happens to be called ArtifactGate', async () => {
+    const owner = await user('boss@x.com');
+    const { id } = await createEntity(ctx, SYSTEM, { slug: 'artifactgate', name: 'ArtifactGate' });
+    await ctx.db.insertInto('entity_members').values({ entity_id: id, user_id: owner.userId, role: 'admin', source: 'direct', created_at: new Date().toISOString() }).execute();
+    await seedBuiltinDocs(ctx, { docsRoot: root });
+    expect((await ctx.db.selectFrom('entities').select('slug').orderBy('slug').execute()).map((e) => e.slug)).toEqual(['artifactgate', 'artifactgate-docs']);
+  });
+
+  it('audits the built-in shares: existing users at first run, then each new user', async () => {
+    await user('a@x.com');
+    await seedBuiltinDocs(ctx, { docsRoot: root });
+    await user('b@x.com');
+    const ev = await ctx.db.selectFrom('audit_events').select(['metadata']).where('action', '=', 'share.builtin').orderBy('at').execute();
+    expect(ev.map((e) => JSON.parse(e.metadata ?? '{}').users)).toEqual([1, 1]);
+  });
+
+  it('a deactivated docs user freezes the guides quietly; its entity keeps it as last admin', async () => {
+    await seedBuiltinDocs(ctx, { docsRoot: root });
+    const sys = (await getSetting(ctx.db, 'docs.system_user'))!;
+    const entityId = (await getSetting(ctx.db, 'docs.entity'))!;
+    const { removeEntityMember } = await import('@/domain/entities');
+    const admin = await user('root@x.com', true);
+    await expect(removeEntityMember(ctx, admin, entityId, sys)).rejects.toThrow(/last entity admin/);
+    await ctx.db.updateTable('users').set({ status: 'deactivated' }).where('id', '=', sys).execute();
+    await fs.appendFile(path.join(root, 'user', 'index.md'), '\nchanged\n');
+    const error = vi.spyOn(ctx.log, 'error');
+    expect(await seedBuiltinDocs(ctx, { docsRoot: root })).toEqual({ seeded: false, updated: [] });
+    expect(error).not.toHaveBeenCalled();
   });
 
   it('does nothing without a docs folder', async () => {

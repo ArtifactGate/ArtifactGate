@@ -10,6 +10,7 @@ import { Conflict, Forbidden, InvalidInput, NotFound } from './errors';
 import { contentTypeFor, isTextPath, normalizeFilePath } from './paths';
 import { assertProjectActive } from './projects';
 import { slugify, uniqueSlug } from './slug';
+import { retryOnUnique } from '@/db/errors';
 
 export type FileInput = { path: string; content: string; encoding: 'utf8' | 'base64' };
 export type Artifact = ArtifactsTable;
@@ -78,7 +79,8 @@ export async function publishArtifact(
   const now = new Date().toISOString();
   const artifactId = crypto.randomUUID();
   const versionId = crypto.randomUUID();
-  return ctx.db.transaction().execute(async (trx) => {
+  // Two publishes of the same title can pick the same free slug: the loser retries and gets the next one.
+  return retryOnUnique(() => ctx.db.transaction().execute(async (trx) => {
     const slug = await uniqueSlug(slugify(title), async (s) =>
       !!(await trx.selectFrom('artifacts').select('id').where('entity_id', '=', input.entityId).where('slug', '=', s).executeTakeFirst()));
     const artifact: Artifact = {
@@ -95,7 +97,7 @@ export async function publishArtifact(
     }
     await recordAudit(ctx, { actor, action: 'artifact.published', targetType: 'artifact', targetId: artifactId, entityId: input.entityId, metadata: { version: 1, files: files.length } }, trx);
     return { artifact, version };
-  });
+  }));
 }
 
 /** Appends a version (the only writer after publish). Touching the artifact row first takes a row lock on postgres

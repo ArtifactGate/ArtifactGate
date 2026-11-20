@@ -5,6 +5,7 @@ import { recordAudit } from './audit';
 import type { Actor, Ctx } from './ctx';
 import { Conflict, InvalidInput, NotFound } from './errors';
 import { slugify, uniqueSlug } from './slug';
+import { retryOnUnique } from '@/db/errors';
 
 export type Project = { id: string; entity_id: string; slug: string; name: string; created_by: string; created_at: string; archived_at: string | null };
 
@@ -13,15 +14,22 @@ export async function createProject(ctx: Ctx, actor: Actor, input: { entityId: s
   const name = input.name.trim();
   if (!name) throw new InvalidInput('name required', 'name');
   const base = slugify(input.slug ?? name);
-  const slug = input.exactSlug ? base : await uniqueSlug(base, async (s) =>
-    !!(await ctx.db.selectFrom('projects').select('id').where('entity_id', '=', input.entityId).where('slug', '=', s).executeTakeFirst()));
-  const now = new Date().toISOString();
-  const project: Project = { id: crypto.randomUUID(), entity_id: input.entityId, slug, name, created_by: actor.userId, created_at: now, archived_at: null };
-  await ctx.db.transaction().execute(async (trx) => {
-    await trx.insertInto('projects').values(project).execute();
-    await trx.insertInto('share_members').values({ target_type: 'project', target_id: project.id, user_id: actor.userId, role: 'owner', source: 'direct', created_at: now }).execute();
-    await recordAudit(ctx, { actor, action: 'project.created', targetType: 'project', targetId: project.id, entityId: input.entityId }, trx);
+  const attempt = (): Promise<Project> => ctx.db.transaction().execute(async (trx) => {
+    // Inside the transaction: SQLite serializes it with the insert; on Postgres a lost race is a unique violation (retried).
+    const slug = input.exactSlug ? base : await uniqueSlug(base, async (s) =>
+      !!(await trx.selectFrom('projects').select('id').where('entity_id', '=', input.entityId).where('slug', '=', s).executeTakeFirst()));
+    const now = new Date().toISOString();
+    const project: Project = { id: crypto.randomUUID(), entity_id: input.entityId, slug, name, created_by: actor.userId, created_at: now, archived_at: null };
+    {
+      await trx.insertInto('projects').values(project).execute();
+      await trx.insertInto('share_members').values({ target_type: 'project', target_id: project.id, user_id: actor.userId, role: 'owner', source: 'direct', created_at: now }).execute();
+      await recordAudit(ctx, { actor, action: 'project.created', targetType: 'project', targetId: project.id, entityId: input.entityId }, trx);
+    }
+    return project;
   });
+  // A concurrent create can take the slug between the lookup and the insert: retry picks the next free one.
+  // exactSlug callers (resolveProject) handle that race themselves by reusing the winner, so they get the error.
+  const project = input.exactSlug ? await attempt() : await retryOnUnique(attempt);
   return project;
 }
 
