@@ -109,7 +109,9 @@ export async function run(argv: string[], ctx: Ctx, io: IO = { log: console.log 
         io.log(JSON.stringify(await supportBundle(ctx), null, 2));
         return 0;
       case 'backup': {
-        const m = await backup(ctx, need('out'));
+        const m = await backup(ctx, need('out')).catch((e: unknown) => {
+          throw new DomainError('invalid_input', `backup failed (nothing kept): ${e instanceof Error ? e.message : String(e)}`);
+        });
         io.log(`backup: ${m.dialect} database + ${m.files} file(s) in ${need('out')}`);
         return 0;
       }

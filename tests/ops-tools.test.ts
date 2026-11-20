@@ -64,6 +64,20 @@ describe('backup / restore', () => {
     const { pgEnv } = await import('@/jobs/backup');
     const env = pgEnv('postgres://ag%40x:s%3Acret@db.internal:6543/ag_prod?sslmode=require&options=-c%20search_path%3Dapp');
     expect(env).toMatchObject({ PGHOST: 'db.internal', PGPORT: '6543', PGUSER: 'ag@x', PGPASSWORD: 's:cret', PGDATABASE: 'ag_prod', PGSSLMODE: 'require', PGOPTIONS: '-c search_path=app' });
+    expect(pgEnv('postgres://u:p@[::1]:5432/db').PGHOST).toBe('::1');
+    expect(pgEnv('postgres://u:p@x/db?host=/var/run/postgresql&ssl=true')).toMatchObject({ PGHOST: '/var/run/postgresql', PGSSLMODE: 'require' });
+    const err = (() => { try { pgEnv('not a url with s3cretpw'); } catch (e) { return String(e); } return ''; })();
+    expect(err).toMatch(/not a postgres:\/\/ URL/);
+    expect(err).not.toContain('s3cretpw');
+  });
+
+  it('a failed backup leaves no folder behind', async () => {
+    const dir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'ag-bk-')), 'b1');
+    // A database that fails mid-backup (SQLite: the VACUUM; Postgres: the dump's connection settings).
+    const db = new Proxy(ctx.db, { get: (t, k) => (k === 'getExecutor' ? () => { throw new Error('db down'); } : Reflect.get(t, k)) });
+    const broken = { ...ctx, db, config: { ...ctx.config, db: { ...ctx.config.db, url: ctx.config.db.dialect === 'postgres' ? 'not-a-url' : ctx.config.db.url } } };
+    await expect(backup(broken, dir)).rejects.toThrow();
+    expect(fs.existsSync(dir)).toBe(false);
   });
 
   it('backup refuses an existing folder', async () => {

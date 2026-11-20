@@ -19,7 +19,7 @@ export async function supportBundle(ctx: Ctx): Promise<Record<string, unknown>> 
   const c = ctx.config;
   return {
     generatedAt: new Date().toISOString(),
-    app: { version: pkg.version ?? 'unknown', node: process.version, platform: `${os.platform()} ${os.arch()}`, uptimeSec: Math.round(process.uptime()) },
+    app: { version: pkg.version ?? 'unknown', node: process.version, platform: `${os.platform()} ${os.arch()}` },
     config: {
       dialect: c.db.dialect,
       storage: c.storage.driver,

@@ -12,10 +12,14 @@ mkdir -p backups
 if [[ "${1:-}" == "--postgres" ]]; then
   compose=(docker compose -f docker-compose.yml -f docker-compose.postgres.yml)
   mkdir "$out"
+  trap 'rm -rf "$out"' ERR # never leave a half-written backup behind
+  # Files, then the database, then files again (see src/jobs/backup.ts): nothing a backed-up version needs is missed.
+  "${compose[@]}" cp app:/data/blobs "$out/storage"
   # The app image has no PostgreSQL client tools: dump from the database container.
   "${compose[@]}" exec -T db pg_dump -U artifactgate --format=custom --no-owner artifactgate > "$out/artifactgate.pgdump"
-  "${compose[@]}" cp app:/data/blobs "$out/storage"
-  files=$(find "$out/storage" -type f -regextype posix-extended -regex '.*/[0-9a-f]{64}' | wc -l | tr -d ' ')
+  "${compose[@]}" cp app:/data/blobs/. "$out/storage"
+  find "$out/storage" -type f ! -regex '.*/[0-9a-f]\{64\}' -delete # in-flight .tmp/.gc leftovers aren't data
+  files=$(find "$out/storage" -type f | wc -l | tr -d ' ')
   printf '{\n  "format": 1,\n  "createdAt": "%s",\n  "dialect": "postgres",\n  "database": "artifactgate.pgdump",\n  "files": %s\n}\n' \
     "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$files" > "$out/manifest.json"
 else

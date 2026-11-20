@@ -31,9 +31,10 @@ export async function checkIntegrity(ctx: Ctx, opts: { verifyHashes?: boolean } 
   const usedBy = async (sha: string) => (await ctx.db.selectFrom('version_files as f').innerJoin('versions as v', 'v.id', 'f.version_id')
     .select(['v.artifact_id', 'v.number', 'f.path']).where('f.blob_sha256', '=', sha).orderBy('v.artifact_id').orderBy('v.number').execute())
     .map((r) => ({ artifactId: r.artifact_id, version: Number(r.number), path: r.path }));
-  return {
-    checked: shas.length,
-    missing: await Promise.all(missing.map(async (sha) => ({ sha, versions: await usedBy(sha) }))),
-    corrupt: await Promise.all(corrupt.map(async (sha) => ({ sha, versions: await usedBy(sha) }))),
+  const withVersions = async (list: string[]) => {
+    const out: IntegrityReport['missing'] = [];
+    for (const sha of list) out.push({ sha, versions: await usedBy(sha) }); // one at a time: thousands won't flood the pool
+    return out;
   };
+  return { checked: shas.length, missing: await withVersions(missing), corrupt: await withVersions(corrupt) };
 }
