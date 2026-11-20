@@ -4,6 +4,7 @@ import { getArtifact, listArtifacts, listVersions, publishArtifact, readArtifact
 import type { Actor, Ctx } from '@/domain/ctx';
 import { listEntities, resolveEntity } from '@/domain/entities';
 import { addComment, listThreads, replyComment, setResolved } from '@/domain/comments';
+import { claimDispatch, completeDispatch, countPendingDispatches, listDispatches, pendingDispatchesForArtifact } from '@/domain/dispatch';
 import { assertCanUseTags, matchesTags, setTags, tagsFor } from '@/domain/tags';
 import { DomainError, InvalidInput } from '@/domain/errors';
 import { artifactPath, artifactPathById } from '@/domain/locate';
@@ -140,10 +141,14 @@ export function buildMcpServer(ctx: Ctx, actor: Actor): McpServer {
   }, run(async (a) => {
     const { artifact, version, files } = await getArtifact(ctx, actor, { artifactId: a.artifact_id, version: a.version });
     const entry = artifact.kind === 'html' ? 'index.html' : 'index.md';
-    const { bytes } = await readArtifactFile(ctx, actor, { artifactId: a.artifact_id, version: version.number, path: entry });
+    const [{ bytes }, pendingDispatches] = await Promise.all([
+      readArtifactFile(ctx, actor, { artifactId: a.artifact_id, version: version.number, path: entry }),
+      countPendingDispatches(ctx, artifact.id),
+    ]);
     return {
       artifact_id: artifact.id, title: artifact.title, kind: artifact.kind, slug: artifact.slug, version: version.number,
       message: version.message, created_at: version.created_at, url: await artifactUrlById(artifact.id),
+      pending_dispatches: pendingDispatches,
       files: files.map((f) => ({ path: f.path, content_type: f.contentType, size: f.size })),
       entry_text: new TextDecoder().decode(bytes),
     };
@@ -184,16 +189,55 @@ export function buildMcpServer(ctx: Ctx, actor: Actor): McpServer {
     suffix: z.string().optional(),
   });
 
+  const serializeThread = (t: Awaited<ReturnType<typeof listThreads>>[number]) => ({
+    comment_id: t.root.id, body: t.root.deleted ? '(deleted)' : t.root.bodyText, author: t.root.author.name, created_at: t.root.createdAt,
+    resolved: !!t.root.resolvedAt, on_version: t.onVersion, anchor: t.root.anchor, anchor_found: t.anchorFound,
+    replies: t.replies.map((r) => ({ comment_id: r.id, body: r.bodyText, author: r.author.name, created_at: r.createdAt })),
+  });
+  const resolveScope = async (a: { entity?: string; project?: string }) => {
+    if (a.project && !a.entity) throw new InvalidInput('entity is required when project is set', 'entity');
+    const e = a.entity ? await resolveEntity(ctx, actor, a.entity) : undefined;
+    const p = e && a.project ? await resolveProject(ctx, actor, { entityId: e.id, projectSlug: a.project, createIfMissing: false }) : undefined;
+    return { entityId: e?.id, projectId: p?.id };
+  };
+  const serializeDispatch = (d: Awaited<ReturnType<typeof listDispatches>>[number]) => ({
+    dispatch_id: d.id,
+    status: d.status,
+    artifact_id: d.artifactId,
+    slug: d.artifactSlug,
+    title: d.artifactTitle,
+    entity: d.entitySlug,
+    project: d.projectSlug,
+    version: d.version,
+    url: artifactUrl(d.entitySlug, d.artifactSlug),
+    comment_id: d.commentId,
+    note: d.note,
+    created_by: d.createdBy.name,
+    created_at: d.createdAt,
+    lease_expires_at: d.leaseExpiresAt,
+    summary: d.summary,
+    resolved_version: d.resolvedVersion,
+    completed_at: d.completedAt,
+  });
+
   server.registerTool('list_comments', {
     description: 'Review comments on an artifact: threads (with replies) visible on a version, latest by default. Threads from older versions carry forward; anchor_found tells whether the quoted text still exists in this version.',
     inputSchema: { artifact_id: z.string(), version: z.number().int().positive().optional(), unresolved_only: z.boolean().optional() },
   }, run(async (a) => {
-    const threads = await listThreads(ctx, actor, { artifactId: a.artifact_id, version: a.version, unresolvedOnly: a.unresolved_only });
-    return threads.map((t) => ({
-      comment_id: t.root.id, body: t.root.deleted ? '(deleted)' : t.root.bodyText, author: t.root.author.name, created_at: t.root.createdAt,
-      resolved: !!t.root.resolvedAt, on_version: t.onVersion, anchor: t.root.anchor, anchor_found: t.anchorFound,
-      replies: t.replies.map((r) => ({ comment_id: r.id, body: r.bodyText, author: r.author.name, created_at: r.createdAt })),
-    }));
+    const [threads, pending] = await Promise.all([
+      listThreads(ctx, actor, { artifactId: a.artifact_id, version: a.version, unresolvedOnly: a.unresolved_only }),
+      pendingDispatchesForArtifact(ctx, actor, a.artifact_id),
+    ]);
+    const batch = pending.find((d) => d.commentId === null);
+    const byComment = new Map(pending.filter((d) => d.commentId).map((d) => [d.commentId!, d]));
+    return threads.map((t) => {
+      const match = byComment.get(t.root.id) ?? (!t.root.resolvedAt ? batch : undefined);
+      return {
+        ...serializeThread(t),
+        dispatch_id: match?.id ?? null,
+        dispatch_status: match?.status ?? null,
+      };
+    });
   }));
 
   server.registerTool('add_comment', {
@@ -218,6 +262,49 @@ export function buildMcpServer(ctx: Ctx, actor: Actor): McpServer {
   }, run(async (a) => {
     await setResolved(ctx, actor, { commentId: a.comment_id, resolved: a.resolved });
     return { comment_id: a.comment_id, resolved: a.resolved };
+  }));
+
+  server.registerTool('list_dispatches', {
+    description: 'Review feedback queued by reviewers for coding agents. Defaults to pending (queued + claimed) items in FIFO order.',
+    inputSchema: {
+      entity: z.string().optional().describe('Filter by entity slug'),
+      project: z.string().optional().describe('Filter by project slug (requires entity)'),
+      artifact_id: z.string().optional().describe('Filter to one artifact'),
+      status: z.enum(['pending', 'queued', 'claimed', 'done', 'canceled', 'all']).optional().describe('Queue state filter (default pending)'),
+      limit: z.number().int().min(1).max(100).optional().describe('Maximum items (default 50, max 100)'),
+    },
+  }, run(async (a) => {
+    const scope = await resolveScope(a);
+    const items = await listDispatches(ctx, actor, { ...scope, artifactId: a.artifact_id, status: a.status, limit: a.limit });
+    return items.map(serializeDispatch);
+  }));
+
+  server.registerTool('claim_dispatch', {
+    description: 'Atomically claim a queued feedback dispatch with a timed lease and return its artifact and comment threads. Omit dispatch_id to claim the next queued item.',
+    inputSchema: {
+      dispatch_id: z.string().optional().describe('Specific dispatch id to claim; omit to claim the next queued item'),
+      entity: z.string().optional().describe('Limit FIFO claim to one entity slug'),
+      project: z.string().optional().describe('Limit FIFO claim to one project slug (requires entity)'),
+      artifact_id: z.string().optional().describe('Limit FIFO claim to one artifact'),
+      lease_seconds: z.number().int().min(60).max(3600).optional().describe('Lease duration in seconds (default 600, 60-3600)'),
+    },
+  }, run(async (a) => {
+    const scope = await resolveScope(a);
+    const claimed = await claimDispatch(ctx, actor, { dispatchId: a.dispatch_id, ...scope, artifactId: a.artifact_id, leaseSeconds: a.lease_seconds });
+    if (!claimed) return { claimed: false, dispatch: null, threads: [] };
+    return { claimed: true, dispatch: serializeDispatch(claimed.dispatch), threads: claimed.threads.map(serializeThread) };
+  }));
+
+  server.registerTool('complete_dispatch', {
+    description: 'Mark a feedback dispatch completed after publishing an updated version and resolving its threads.',
+    inputSchema: {
+      dispatch_id: z.string(),
+      summary: z.string().optional().describe('Brief note describing what changed'),
+      resolved_version: z.number().int().positive().optional().describe('Artifact version number that addressed the feedback'),
+    },
+  }, run(async (a) => {
+    const d = await completeDispatch(ctx, actor, { dispatchId: a.dispatch_id, summary: a.summary, resolvedVersion: a.resolved_version });
+    return { dispatch_id: d.id, status: d.status, resolved_version: d.resolvedVersion, completed_at: d.completedAt };
   }));
 
   server.registerTool('search', {

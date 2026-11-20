@@ -13,6 +13,7 @@ import { DomainError, InvalidInput } from '@/domain/errors';
 import { createInvite, revokeInvite } from '@/domain/invites';
 import { deleteArtifact, moveArtifact, restoreArtifact, restoreVersion, type Version } from '@/domain/artifacts';
 import { addComment, deleteComment, editComment, replyComment, setResolved, type Anchor } from '@/domain/comments';
+import { cancelDispatch, enqueueDispatch } from '@/domain/dispatch';
 import { createProject } from '@/domain/projects';
 import { createGroupGrant, deleteGroupGrant, setGroupGrantRole } from '@/domain/group-grants';
 import { linkDomain, unlinkDomain } from '@/domain/entity-domains';
@@ -233,6 +234,25 @@ export const resolveCommentAction: Core<void> = (ctx, user, fd) =>
 export async function resolveCommentForm(_: ActionState, fd: FormData) {
   'use server';
   return run(resolveCommentAction, fd, () => null);
+}
+
+export const enqueueDispatchAction: Core<void> = async (ctx, user, fd) => {
+  await enqueueDispatch(ctx, currentActor(user), {
+    artifactId: req(fd, 'artifactId'),
+    version: versionField(fd),
+    commentId: optional(fd, 'commentId') ?? null,
+    note: str(fd, 'note') || null,
+  });
+};
+export async function enqueueDispatchForm(_: ActionState, fd: FormData) {
+  'use server';
+  return run(enqueueDispatchAction, fd, () => ({ ok: 'Sent to agent queue.' }));
+}
+
+export const cancelDispatchAction: Core<void> = (ctx, user, fd) => cancelDispatch(ctx, currentActor(user), req(fd, 'dispatchId'));
+export async function cancelDispatchForm(_: ActionState, fd: FormData) {
+  'use server';
+  return run(cancelDispatchAction, fd, () => ({ ok: 'Canceled agent feedback.' }));
 }
 
 // ── Sharing ─────────────────────────────────────────────────────────────────

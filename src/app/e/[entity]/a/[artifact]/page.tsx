@@ -10,11 +10,12 @@ import { artifactIdBySlug, artifactPath, projectPath } from '@/domain/locate';
 import { listProjects } from '@/domain/projects';
 import { getCtx } from '@/runtime';
 import { listThreads } from '@/domain/comments';
+import { pendingDispatchesForArtifact } from '@/domain/dispatch';
 import { tagEditorData, tagsFor } from '@/domain/tags';
 import { KindBadge } from '@/web/kind-icon';
 import { TagEditor, TagList } from '@/web/tags';
 import {
-  addCommentForm, deleteArtifactForm, deleteCommentForm, editCommentForm, moveArtifactForm, NONE, openArtifactLink, replyCommentForm, resolveCommentForm, restoreVersionForm, setTagsForm,
+  addCommentForm, cancelDispatchForm, deleteArtifactForm, deleteCommentForm, editCommentForm, enqueueDispatchForm, moveArtifactForm, NONE, openArtifactLink, replyCommentForm, resolveCommentForm, restoreVersionForm, setTagsForm,
 } from '@/web/actions';
 import { CommentsProvider, CommentsToggle, ViewerBody } from '@/web/comments';
 import { ChromeProvider, CollapseToolbarButton, PresentButton, PrintButton, ViewerToolbar } from '@/web/viewer-chrome';
@@ -41,9 +42,13 @@ export default async function ArtifactPage({ params, searchParams }: PageProps<'
   const isOwner = roleAtLeast(v.role, 'owner');
   const projects = isOwner ? await listProjects(ctx, currentActor(user), artifact.entity_id) : [];
   const back = breadcrumb.project ? projectPath(breadcrumb.entity.slug, breadcrumb.project.slug) : `/e/${breadcrumb.entity.slug}`;
-  const threads = await listThreads(ctx, currentActor(user), { artifactId: artifact.id, version: version.number });
+  const [threads, dispatches, tagMap] = await Promise.all([
+    listThreads(ctx, currentActor(user), { artifactId: artifact.id, version: version.number }),
+    pendingDispatchesForArtifact(ctx, currentActor(user), artifact.id),
+    tagsFor(ctx, [{ type: 'artifact', id: artifact.id }]),
+  ]);
   const openThreads = threads.filter((t) => !t.root.resolvedAt).length;
-  const tags = (await tagsFor(ctx, [{ type: 'artifact', id: artifact.id }])).get(`artifact:${artifact.id}`) ?? [];
+  const tags = tagMap.get(`artifact:${artifact.id}`) ?? [];
   const tagEditor = roleAtLeast(v.role, 'editor') ? await tagEditorData(ctx, currentActor(user), artifact.entity_id) : null;
 
   return (
@@ -140,8 +145,17 @@ export default async function ArtifactPage({ params, searchParams }: PageProps<'
         artifactId={artifact.id}
         version={version.number}
         threads={threads}
+        dispatches={dispatches}
         canComment={roleAtLeast(v.role, 'commenter')}
-        actions={{ add: addCommentForm, reply: replyCommentForm, edit: editCommentForm, remove: deleteCommentForm, resolve: resolveCommentForm }}
+        actions={{
+          add: addCommentForm,
+          reply: replyCommentForm,
+          edit: editCommentForm,
+          remove: deleteCommentForm,
+          resolve: resolveCommentForm,
+          enqueueDispatch: enqueueDispatchForm,
+          cancelDispatch: cancelDispatchForm,
+        }}
         openLink={openArtifactLink}
       />
     </main>

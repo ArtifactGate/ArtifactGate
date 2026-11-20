@@ -116,6 +116,32 @@ describe('ag cli', () => {
     expect((await ag(['comments', artifact_id, '--unresolved'])).json()).toEqual([]);
   });
 
+  it('runs the dispatch inbox/claim/done loop and validates args', async () => {
+    const { enqueueDispatch } = await import('@/domain/dispatch');
+    const md = path.join(dir, 'd.md');
+    await fs.writeFile(md, '# dispatch plan');
+    const { artifact_id } = (await ag(['publish', md, '--entity', 'acme', '--title', 'Dispatch Doc'])).json();
+    const { comment_id } = (await ag(['comment', artifact_id, 'Update copy'])).json();
+    const queued = await enqueueDispatch(ctx, { userId: 'm' }, { artifactId: artifact_id, commentId: comment_id, note: 'Check copy' });
+
+    const inbox = await ag(['inbox', '--entity', 'acme']);
+    expect(inbox.code).toBe(0);
+    expect(inbox.json().map((d: { dispatch_id: string }) => d.dispatch_id)).toEqual([queued.id]);
+
+    const claimed = await ag(['claim', '--artifact', artifact_id, '--lease', '120']);
+    expect(claimed.code).toBe(0);
+    expect(claimed.json()).toMatchObject({ claimed: true, dispatch: { dispatch_id: queued.id, status: 'claimed' } });
+
+    await fs.writeFile(md, '# dispatch plan v2');
+    const { version } = (await ag(['update', artifact_id, md, '-m', 'addressed'])).json();
+    const done = await ag(['done', queued.id, '-m', 'Updated copy', '--version', String(version)]);
+    expect(done.code).toBe(0);
+    expect(done.json()).toMatchObject({ dispatch_id: queued.id, status: 'done', resolved_version: 2 });
+
+    expect((await ag(['inbox', '--status', 'bogus'])).code).toBe(2);
+    expect((await ag(['done'])).code).toBe(2);
+  });
+
   it('fails cleanly on a bad token without echoing it', async () => {
     const bad = 'ag_not-a-real-token-value';
     const r = await ag(['entities'], bad);

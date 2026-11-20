@@ -46,11 +46,14 @@ Any other MCP client: HTTP transport, URL above, header `Authorization: Bearer a
 | `update_artifact` | New version of an existing artifact (optional `expected_version`: refused with `conflict` if someone published in between) |
 | `list_versions` | Every version, newest first (number, date, author, message, file count) |
 | `restore_version` | Make an old version current again — published as a new version "Restored from vN" (editor) |
-| `get_artifact` | Metadata, file list and entry text of a version |
+| `get_artifact` | Metadata, file list, pending dispatch count and entry text of a version |
 | `read_artifact_file` | One file of a version (text as utf8, others base64) |
 | `set_tags` | Replace tags on a project or artifact |
-| `list_comments` | Review threads with replies, pinned quotes, resolved state |
+| `list_comments` | Review threads with replies, pinned quotes, resolved state and dispatch status |
 | `add_comment`, `reply_comment`, `resolve_comment` | Comment, reply, resolve/reopen |
+| `list_dispatches` | Pending/historical feedback queued by reviewers (optional `entity`, `project`, `artifact_id`, `status`) |
+| `claim_dispatch` | Atomically claim a dispatch with a timed lease (`60–3600`s) and load its threads (FIFO when `dispatch_id` omitted) |
+| `complete_dispatch` | Mark a dispatch completed (optional `summary` and `resolved_version`) |
 
 ## Option 2: the `ag` CLI
 
@@ -85,6 +88,6 @@ Full reference: [`ag` CLI](cli.md).
 ## Review loop
 
 1. The agent publishes; you open the link and comment (select text to pin a comment to it).
-2. Ask the agent: *"read the open comments on that artifact and address them"*.
-3. It lists unresolved threads, publishes one new version with the changes, replies to each thread and resolves it.
+2. Click **Send to agent** (or **Send open to agent**), or ask the agent: *"check your feedback inbox / address open comments on that artifact"*.
+3. The agent inspects `list_dispatches` (or claims one via `claim_dispatch`), publishes one new version with the changes, replies to and resolves each handled thread, and marks the dispatch done with `complete_dispatch`.
 4. Open **Diff** to see what changed.

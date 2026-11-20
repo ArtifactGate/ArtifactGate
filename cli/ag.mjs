@@ -35,6 +35,12 @@ Usage: ag <command> [args] [options]
                                              Start a thread (optionally pinned to a quote)
   reply <comment_id> <body>                  Reply to a thread
   resolve <comment_id> [--reopen]            Resolve (or reopen) a thread
+  inbox [--entity e] [--project p] [--artifact id] [--status s] [--limit n]
+                                             Queued agent feedback dispatches
+  claim [dispatch_id] [--entity e] [--project p] [--artifact id] [--lease sec]
+                                             Claim a queued dispatch and fetch threads
+  done <dispatch_id> [-m summary] [--version n]
+                                             Mark a feedback dispatch completed
   tags project <slug> --entity e [tag...]    Replace a project's tags ([] clears)
   tags artifact <artifact_id> [tag...]       Replace an artifact's tags
   tools                                      Raw MCP tool list
@@ -50,6 +56,7 @@ const OPTIONS = {
   tag: { type: 'string', multiple: true }, any: { type: 'boolean' },
   message: { type: 'string', short: 'm' }, version: { type: 'string' }, out: { type: 'string' }, expect: { type: 'string' },
   unresolved: { type: 'boolean' }, quote: { type: 'string' }, file: { type: 'string' }, reopen: { type: 'boolean' },
+  artifact: { type: 'string' }, status: { type: 'string' }, lease: { type: 'string' },
   limit: { type: 'string' }, help: { type: 'boolean', short: 'h' },
 };
 const SINGLE = /\.(html|htm|md|markdown|txt)$/i; // files that can be a whole artifact on their own
@@ -176,6 +183,34 @@ export async function main(argv, io = {}) {
       }
       case 'reply': call = ['reply_comment', { comment_id: need(pos[0], '<comment_id>'), body: need(pos[1], '<body>') }]; break;
       case 'resolve': call = ['resolve_comment', { comment_id: need(pos[0], '<comment_id>'), resolved: !o.reopen }]; break;
+      case 'inbox':
+        if (o.status && !['pending', 'queued', 'claimed', 'done', 'canceled', 'all'].includes(o.status)) {
+          throw new Usage('--status must be pending, queued, claimed, done, canceled or all');
+        }
+        call = ['list_dispatches', {
+          ...(o.entity ? { entity: o.entity } : {}),
+          ...(o.project ? { project: o.project } : {}),
+          ...(o.artifact ? { artifact_id: o.artifact } : {}),
+          ...(o.status ? { status: o.status } : {}),
+          limit: int(o.limit, 'limit'),
+        }];
+        break;
+      case 'claim':
+        call = ['claim_dispatch', {
+          ...(pos[0] ? { dispatch_id: pos[0] } : {}),
+          ...(o.entity ? { entity: o.entity } : {}),
+          ...(o.project ? { project: o.project } : {}),
+          ...(o.artifact ? { artifact_id: o.artifact } : {}),
+          lease_seconds: int(o.lease, 'lease'),
+        }];
+        break;
+      case 'done':
+        call = ['complete_dispatch', {
+          dispatch_id: need(pos[0], '<dispatch_id>'),
+          ...(o.message ? { summary: o.message } : {}),
+          resolved_version: int(o.version, 'version'),
+        }];
+        break;
       case 'tags': {
         const type = need(pos[0], 'project|artifact');
         if (type !== 'project' && type !== 'artifact') throw new Usage('tags takes project or artifact');

@@ -35,7 +35,7 @@ describe('mcp tools', () => {
   it('lists the fixed tool set', async () => {
     const c = await connect({ userId: 'm' });
     const names = (await c.listTools()).tools.map((t) => t.name).sort();
-    expect(names).toEqual(['add_comment', 'get_artifact', 'list_artifacts', 'list_comments', 'list_entities', 'list_projects', 'list_versions', 'publish_artifact', 'read_artifact_file', 'reply_comment', 'resolve_comment', 'restore_version', 'search', 'set_tags', 'update_artifact']);
+    expect(names).toEqual(['add_comment', 'claim_dispatch', 'complete_dispatch', 'get_artifact', 'list_artifacts', 'list_comments', 'list_dispatches', 'list_entities', 'list_projects', 'list_versions', 'publish_artifact', 'read_artifact_file', 'reply_comment', 'resolve_comment', 'restore_version', 'search', 'set_tags', 'update_artifact']);
   });
 
   it('publish then get roundtrip (auto-creates project)', async () => {
@@ -165,6 +165,42 @@ describe('comment tools', () => {
     expect(json(await call(ro, 'list_comments', { artifact_id }))).toEqual([]);
     const r = await call(ro, 'add_comment', { artifact_id, body: 'nope' });
     expect(r.content[0].text).toMatch(/^forbidden:/);
+  });
+});
+
+describe('dispatch tools', () => {
+  it('lists queued feedback, claims it atomically with threads, and completes it', async () => {
+    const { enqueueDispatch } = await import('@/domain/dispatch');
+    const c = await connect({ userId: 'm' });
+    const { artifact_id } = json(await call(c, 'publish_artifact', { entity: 'acme', project: 'web', title: 'Draft', kind: 'markdown', content: '# Draft\n\nNeeds clarity' }));
+    const { comment_id } = json(await call(c, 'add_comment', { artifact_id, body: 'Clarify heading', anchor: { file: 'index.md', quote: 'Draft' } }));
+    const queued = await enqueueDispatch(ctx, { userId: 'm' }, { artifactId: artifact_id, commentId: comment_id, note: 'High priority' });
+
+    const got = json(await call(c, 'get_artifact', { artifact_id }));
+    expect(got.pending_dispatches).toBe(1);
+    const comments = json(await call(c, 'list_comments', { artifact_id }));
+    expect(comments[0]).toMatchObject({ comment_id, dispatch_id: queued.id, dispatch_status: 'queued' });
+
+    const inbox = json(await call(c, 'list_dispatches', { entity: 'acme', project: 'web' }));
+    expect(inbox).toHaveLength(1);
+    expect(inbox[0]).toMatchObject({ dispatch_id: queued.id, status: 'queued', note: 'High priority', url: 'http://localhost:3000/e/acme/a/draft' });
+
+    const claimed = json(await call(c, 'claim_dispatch', { entity: 'acme', lease_seconds: 180 }));
+    expect(claimed.claimed).toBe(true);
+    expect(claimed.dispatch).toMatchObject({ dispatch_id: queued.id, status: 'claimed' });
+    expect(claimed.threads.map((t: { comment_id: string }) => t.comment_id)).toEqual([comment_id]);
+
+    const emptyPop = json(await call(c, 'claim_dispatch', { entity: 'acme' }));
+    expect(emptyPop).toEqual({ claimed: false, dispatch: null, threads: [] });
+
+    const upd = json(await call(c, 'update_artifact', { artifact_id, content: '# Clearer Draft', message: 'Clarified' }));
+    const done = json(await call(c, 'complete_dispatch', { dispatch_id: queued.id, summary: 'Clarified heading', resolved_version: upd.version }));
+    expect(done).toMatchObject({ dispatch_id: queued.id, status: 'done', resolved_version: 2 });
+    expect(json(await call(c, 'get_artifact', { artifact_id })).pending_dispatches).toBe(0);
+
+    const missingEntity = await call(c, 'list_dispatches', { project: 'web' });
+    expect(missingEntity.isError).toBe(true);
+    expect(missingEntity.content[0].text).toMatch(/^invalid_input:/);
   });
 });
 

@@ -63,7 +63,7 @@ Read the [Q4 plan](q4-plan.md) first.
 
 Anyone with commenter access or above can comment in the viewer's Comments panel. Select text inside the artifact to pin a comment to it; clicking a pinned quote highlights it again. Threads carry forward to later versions (marked "on v1") and say when the quoted text no longer exists. Bodies are Markdown (no raw HTML or images). Threads can be resolved and reopened.
 
-Agents read and answer the same comments ([Connecting agents](agents.md#review-loop)).
+Use **Send to agent** on an open thread (or **Send open to agent** above the list) to add feedback—with an optional note—to the agent dispatch queue. Pending items show a **Queued for agent** or **Claimed by agent** badge and can be canceled before completion. Agents pick them up from the queue ([Connecting agents](agents.md#review-loop)).
 
 ## Tags
 

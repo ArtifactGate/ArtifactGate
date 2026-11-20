@@ -29,6 +29,9 @@ The token is never printed. Prefer the env var or config file over `--token` (fl
 | `ag comment <artifact_id> <body> [--quote text --file path] [--version n]` | `add_comment` |
 | `ag reply <comment_id> <body>` | `reply_comment` |
 | `ag resolve <comment_id> [--reopen]` | `resolve_comment` |
+| `ag inbox [--entity e] [--project p] [--artifact id] [--status s] [--limit n]` | `list_dispatches` |
+| `ag claim [dispatch_id] [--entity e] [--project p] [--artifact id] [--lease sec]` | `claim_dispatch` |
+| `ag done <dispatch_id> [-m summary] [--version n]` | `complete_dispatch` |
 | `ag tags project <slug> --entity e [tag...]` | `set_tags` |
 | `ag tags artifact <artifact_id> [tag...]` | `set_tags` |
 | `ag tools` | raw MCP tool list with input schemas |
@@ -54,9 +57,12 @@ The token is never printed. Prefer the env var or config file over `--token` (fl
 
 ```sh
 ag publish plan.md --entity acme --project roadmap --title "Q4 plan" --tag planning -m "first draft"
+ag inbox --entity acme
+ag claim <dispatch_id>
 ag update 8f3c…  plan.md -m "address review"
 ag comments 8f3c… --unresolved
 ag reply <comment_id> "Done: moved the budget table up"
 ag resolve <comment_id>
+ag done <dispatch_id> -m "Addressed budget placement" --version 2
 ag read 8f3c… logo.png --out logo.png
 ```

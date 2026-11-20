@@ -199,6 +199,7 @@ All icons come from **Lucide** (`lucide-react`, the shadcn/ui default already in
 | TTL / expiring | `Clock` |
 | Theme toggle | `Sun` / `Moon` / `MonitorCog` (System) |
 | Comments | `MessageSquare` |
+| Agent feedback dispatch (send / queued / claimed) | `Send` / `Clock` / `Bot` |
 | Diff between versions | `GitCompare` |
 | Tags | `Tag` |
 | Search / Omni-Search | `Search` |

@@ -55,6 +55,14 @@ export interface EntityDomainsTable { entity_id: string; domain: string; created
 
 export interface InstanceSettingsTable { key: string; value: string }
 
+export interface FeedbackDispatchesTable {
+  id: string; entity_id: string; artifact_id: string; version_id: string; comment_id: string | null;
+  note: string | null; status: 'queued' | 'claimed' | 'done' | 'canceled';
+  created_by: string; claimed_by_user: string | null; claimed_by_token: string | null;
+  lease_expires_at: string | null; summary: string | null; resolved_version: number | null;
+  created_at: string; updated_at: string; completed_at: string | null;
+}
+
 export interface DB {
   users: UsersTable;
   entities: EntitiesTable;
@@ -83,4 +91,5 @@ export interface DB {
   entity_domains: EntityDomainsTable;
   auth_tokens: AuthTokensTable;
   instance_settings: InstanceSettingsTable;
+  feedback_dispatches: FeedbackDispatchesTable;
 }

@@ -5,7 +5,7 @@ import { Conflict, Forbidden, InvalidInput, NotFound } from '@/domain/errors';
 import { countVersions } from '@/domain/artifacts';
 import { resolveEntity } from '@/domain/entities';
 import { getProject } from '@/domain/projects';
-import { addCommentAction, addIdpAction, deleteTagAction, mergeTagsAction, renameTagAction, setTagsAction, createEntityAction, replyCommentAction, resolveCommentAction, createProjectAction, createTokenAction, deleteArtifactAction, inviteMemberAction, moveArtifactAction, restoreArtifactAction, restoreVersionAction, shareAction } from '@/web/actions';
+import { addCommentAction, addIdpAction, cancelDispatchAction, deleteTagAction, enqueueDispatchAction, mergeTagsAction, renameTagAction, setTagsAction, createEntityAction, replyCommentAction, resolveCommentAction, createProjectAction, createTokenAction, deleteArtifactAction, inviteMemberAction, moveArtifactAction, restoreArtifactAction, restoreVersionAction, shareAction } from '@/web/actions';
 import { seed, testCtx } from './helpers/seed';
 
 let ctx: Ctx;
@@ -254,6 +254,20 @@ describe('comment actions', () => {
     [t] = await threads(id);
     expect(t.root.resolvedAt).toBeNull();
     await expect(addCommentAction(ctx, as('carol'), form({ artifactId: id, body: 'x' }))).rejects.toBeInstanceOf(Forbidden);
+  });
+
+  it('enqueueDispatchAction & cancelDispatchAction manage agent feedback queue', async () => {
+    const id = await setup();
+    const { listDispatches } = await import('@/domain/dispatch');
+    await addCommentAction(ctx, as('bob'), form({ artifactId: id, body: 'Fix section 2' }));
+    const rootId = (await threads(id))[0].root.id;
+    await enqueueDispatchAction(ctx, as('bob'), form({ artifactId: id, version: '1', commentId: rootId, note: 'Clarify stats' }));
+    await expect(enqueueDispatchAction(ctx, as('carol'), form({ artifactId: id, commentId: rootId }))).rejects.toBeInstanceOf(Forbidden);
+    const items = await listDispatches(ctx, { userId: 'alice' }, { artifactId: id });
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({ commentId: rootId, note: 'Clarify stats', status: 'queued' });
+    await cancelDispatchAction(ctx, as('bob'), form({ dispatchId: items[0].id }));
+    expect(await listDispatches(ctx, { userId: 'alice' }, { artifactId: id })).toEqual([]);
   });
 });
 

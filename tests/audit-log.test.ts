@@ -154,3 +154,11 @@ describe('group audit actions', async () => {
   });
   it('group_* actions are in "Groups & domains"', () => expect(AUDIT_GROUPS.groups.prefixes).toEqual(expect.arrayContaining(['group_grant.', 'group_sync.'])));
 });
+
+describe('dispatch audit actions', async () => {
+  const { actionLabel, AUDIT_GROUPS } = await import('@/domain/audit-log');
+  it.each(['dispatch.queued', 'dispatch.claimed', 'dispatch.completed', 'dispatch.canceled'])('%s has a label and is in comments group', (a) => {
+    expect(actionLabel(a)).not.toBe(a);
+    expect(AUDIT_GROUPS.comments.prefixes.some((p) => a.startsWith(p))).toBe(true);
+  });
+});

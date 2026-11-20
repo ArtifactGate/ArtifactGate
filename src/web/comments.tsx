@@ -1,13 +1,14 @@
 'use client';
 
-import { createContext, useCallback, useContext, useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
-import { CheckIcon, MessageSquareIcon, QuoteIcon, RotateCcwIcon, XIcon } from 'lucide-react';
+import { createContext, useCallback, useContext, useEffect, useId, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { BotIcon, CheckIcon, ClockIcon, MessageSquareIcon, QuoteIcon, RotateCcwIcon, SendIcon, XIcon } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import type { Anchor, CommentView, Thread } from '@/domain/comments';
+import type { ArtifactPendingDispatch } from '@/domain/dispatch';
 import { cn } from '@/lib/utils';
 import type { ActionState } from './actions';
 import { tokenExpiry } from './pages';
@@ -22,7 +23,15 @@ type ServerAction = (prev: ActionState, fd: FormData) => Promise<ActionState>;
 /** Server actions are passed in from the (server) page; client modules can't import inline server functions. */
 type OpenLink = (artifactId: string, href: string) => Promise<{ url?: string; error?: string }>;
 
-export type CommentActions = { add: ServerAction; reply: ServerAction; edit: ServerAction; remove: ServerAction; resolve: ServerAction };
+export type CommentActions = {
+  add: ServerAction;
+  reply: ServerAction;
+  edit: ServerAction;
+  remove: ServerAction;
+  resolve: ServerAction;
+  enqueueDispatch: ServerAction;
+  cancelDispatch: ServerAction;
+};
 const ActionsCtx = createContext<CommentActions | null>(null);
 const useActions = () => useContext(ActionsCtx)!;
 
@@ -107,14 +116,23 @@ export function ViewerBody({ frameSrc, title, openLink, pages, ...panel }: { fra
   );
 }
 
-type PanelProps = { artifactId: string; version: number; threads: Thread[]; canComment: boolean; actions: CommentActions };
+type PanelProps = {
+  artifactId: string;
+  version: number;
+  threads: Thread[];
+  dispatches: ArtifactPendingDispatch[];
+  canComment: boolean;
+  actions: CommentActions;
+};
 
-function CommentsPanel({ artifactId, version, threads, canComment }: PanelProps) {
+function CommentsPanel({ artifactId, version, threads, dispatches, canComment }: PanelProps) {
   const actions = useActions();
   const { setOpen } = useContext(CommentsCtx);
   const [filter, setFilter] = useState<'open' | 'resolved'>('open');
   const [anchor, setAnchor] = useState<Anchor | null>(null);
   const [formKey, setFormKey] = useState(0);
+  const [batchComposing, setBatchComposing] = useState(false);
+  const batchFormId = useId();
 
   // Selections reported by the bridge script inside the artifact frame. The frame has an opaque origin
   // (CSP sandbox), so the message is accepted only when it comes from our own frame, then validated.
@@ -134,6 +152,8 @@ function CommentsPanel({ artifactId, version, threads, canComment }: PanelProps)
 
   const shown = threads.filter((t) => (filter === 'open' ? !t.root.resolvedAt : !!t.root.resolvedAt));
   const counts = { open: threads.filter((t) => !t.root.resolvedAt).length, resolved: threads.filter((t) => t.root.resolvedAt).length };
+  const batchDispatch = dispatches.find((d) => d.commentId === null);
+  const byComment = new Map(dispatches.filter((d) => d.commentId).map((d) => [d.commentId!, d]));
 
   return (
     <aside
@@ -143,13 +163,54 @@ function CommentsPanel({ artifactId, version, threads, canComment }: PanelProps)
       <div className="flex items-center justify-between gap-2 border-b px-4 py-2">
         <div className="flex gap-1" role="tablist" aria-label="Thread filter">
           {(['open', 'resolved'] as const).map((f) => (
-            <Button key={f} role="tab" aria-selected={filter === f} variant={filter === f ? 'secondary' : 'ghost'} size="sm" onClick={() => setFilter(f)}>
+            <Button type="button" key={f} role="tab" aria-selected={filter === f} variant={filter === f ? 'secondary' : 'ghost'} size="sm" onClick={() => setFilter(f)}>
               {f === 'open' ? 'Open' : 'Resolved'} <span className="tabular-nums text-muted-foreground">{counts[f]}</span>
             </Button>
           ))}
         </div>
-        <Button variant="ghost" size="icon-sm" aria-label="Close comments" onClick={() => setOpen(false)}><XIcon /></Button>
+        <Button type="button" variant="ghost" size="icon-sm" aria-label="Close comments" onClick={() => setOpen(false)}><XIcon aria-hidden="true" /></Button>
       </div>
+
+      {filter === 'open' && counts.open > 0 && (batchDispatch || canComment) && (
+        <div className="grid gap-2 border-b bg-muted/30 px-4 py-2.5">
+          {batchDispatch ? (
+            <div className="flex items-center justify-between gap-2">
+              <DispatchBadge d={batchDispatch} />
+              {batchDispatch.canCancel && (
+                <ActionForm action={actions.cancelDispatch}>
+                  <input type="hidden" name="dispatchId" value={batchDispatch.id} />
+                  <Button type="submit" variant="ghost" size="xs" aria-label="Cancel send open threads to agent">Cancel</Button>
+                </ActionForm>
+              )}
+            </div>
+          ) : (
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs text-muted-foreground">Queue open feedback for an agent</span>
+              <Button
+                type="button"
+                variant="outline"
+                size="xs"
+                aria-expanded={batchComposing}
+                aria-controls={batchComposing ? batchFormId : undefined}
+                onClick={() => setBatchComposing((v) => !v)}
+              >
+                <SendIcon aria-hidden="true" />Send open to agent
+              </Button>
+            </div>
+          )}
+          {batchDispatch?.note && (
+            <p className="text-xs text-muted-foreground">{batchDispatch.note}</p>
+          )}
+          {batchComposing && !batchDispatch && canComment && (
+            <DispatchComposeForm
+              id={batchFormId}
+              artifactId={artifactId}
+              version={version}
+              onClose={() => setBatchComposing(false)}
+            />
+          )}
+        </div>
+      )}
 
       <div className="min-h-0 flex-1 overflow-y-auto">
         {canComment ? (
@@ -160,9 +221,9 @@ function CommentsPanel({ artifactId, version, threads, canComment }: PanelProps)
               <input type="hidden" name="anchor" value={anchor ? JSON.stringify(anchor) : ''} />
               {anchor ? (
                 <div className="flex items-start gap-2 rounded-md border bg-muted/50 p-2 text-sm">
-                  <QuoteIcon className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
+                  <QuoteIcon aria-hidden="true" className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
                   <span className="line-clamp-3 flex-1 italic">{anchor.quote}</span>
-                  <Button type="button" variant="ghost" size="icon-xs" aria-label="Don't pin to this text" onClick={() => setAnchor(null)}><XIcon /></Button>
+                  <Button type="button" variant="ghost" size="icon-xs" aria-label="Don't pin to this text" onClick={() => setAnchor(null)}><XIcon aria-hidden="true" /></Button>
                 </div>
               ) : (
                 <p className="text-xs text-muted-foreground">Tip: select text in the artifact to pin your comment to it.</p>
@@ -178,7 +239,15 @@ function CommentsPanel({ artifactId, version, threads, canComment }: PanelProps)
         {shown.length ? (
           <ol className="divide-y">
             {shown.map((t) => (
-              <ThreadItem key={t.root.id} thread={t} version={version} canComment={canComment} onHighlight={highlight} />
+              <ThreadItem
+                key={t.root.id}
+                artifactId={artifactId}
+                thread={t}
+                version={version}
+                canComment={canComment}
+                dispatch={byComment.get(t.root.id) ?? null}
+                onHighlight={highlight}
+              />
             ))}
           </ol>
         ) : (
@@ -191,10 +260,54 @@ function CommentsPanel({ artifactId, version, threads, canComment }: PanelProps)
   );
 }
 
-function ThreadItem({ thread: t, version, canComment, onHighlight }: {
-  thread: Thread; version: number; canComment: boolean; onHighlight: (a: Anchor | null) => void;
+function DispatchBadge({ d }: { d: ArtifactPendingDispatch }) {
+  const claimed = d.status === 'claimed';
+  return (
+    <Badge variant="secondary" className="gap-1">
+      {claimed ? <BotIcon aria-hidden="true" /> : <ClockIcon aria-hidden="true" />}
+      {claimed ? 'Claimed by agent' : 'Queued for agent'}
+    </Badge>
+  );
+}
+
+function DispatchComposeForm({
+  id, artifactId, version, commentId, onClose,
+}: {
+  id: string; artifactId: string; version: number; commentId?: string; onClose: () => void;
+}) {
+  const actions = useActions();
+  const noteId = `${id}-note`;
+  return (
+    <ActionForm action={actions.enqueueDispatch} className="grid gap-2" onSuccess={onClose}>
+      <div id={id} className="grid gap-2">
+        <input type="hidden" name="artifactId" value={artifactId} />
+        <input type="hidden" name="version" value={version} />
+        {commentId && <input type="hidden" name="commentId" value={commentId} />}
+        <label htmlFor={noteId} className="text-xs font-medium text-foreground">
+          Note for agent (optional)
+        </label>
+        <Textarea
+          id={noteId}
+          name="note"
+          maxLength={2000}
+          placeholder="Extra context or priority for the agent"
+          className="min-h-14"
+        />
+        <div className="flex justify-end gap-2">
+          <Button type="button" variant="ghost" size="sm" onClick={onClose}>Cancel</Button>
+          <Button size="sm" type="submit">Send to agent</Button>
+        </div>
+      </div>
+    </ActionForm>
+  );
+}
+
+function ThreadItem({ artifactId, thread: t, version, canComment, dispatch, onHighlight }: {
+  artifactId: string; thread: Thread; version: number; canComment: boolean; dispatch: ArtifactPendingDispatch | null; onHighlight: (a: Anchor | null) => void;
 }) {
   const [replying, setReplying] = useState(false);
+  const [sending, setSending] = useState(false);
+  const dispatchFormId = useId();
   const actions = useActions();
   return (
     <li className={cn('grid gap-3 px-4 py-3', t.root.resolvedAt && 'opacity-80')}>
@@ -212,24 +325,65 @@ function ThreadItem({ thread: t, version, canComment, onHighlight }: {
         {t.onVersion !== version && <Badge variant="outline">on v{t.onVersion}</Badge>}
         {t.anchorFound === false && <Badge variant="outline" className="text-muted-foreground">quote not in this version</Badge>}
         {t.root.resolvedAt && <Badge variant="secondary">resolved</Badge>}
+        {dispatch && <DispatchBadge d={dispatch} />}
       </div>
+      {dispatch?.note && (
+        <p className="text-xs text-muted-foreground">Agent note: {dispatch.note}</p>
+      )}
       <CommentBody c={t.root} canComment={canComment} />
       {t.replies.length > 0 && (
         <ol className="grid gap-3 border-l pl-3">
           {t.replies.map((r) => <li key={r.id}><CommentBody c={r} canComment={canComment} /></li>)}
         </ol>
       )}
-      {canComment && (
+      {(canComment || dispatch?.canCancel) && (
         <div className="flex flex-wrap items-center gap-1">
-          {!replying && <Button variant="ghost" size="xs" onClick={() => setReplying(true)}>Reply</Button>}
-          <ActionForm action={actions.resolve}>
-            <input type="hidden" name="commentId" value={t.root.id} />
-            <input type="hidden" name="resolved" value={t.root.resolvedAt ? '0' : '1'} />
-            <Button variant="ghost" size="xs" type="submit">
-              {t.root.resolvedAt ? <><RotateCcwIcon />Reopen</> : <><CheckIcon />Resolve</>}
+          {canComment && !replying && <Button type="button" variant="ghost" size="xs" onClick={() => setReplying(true)}>Reply</Button>}
+          {canComment && (
+            <ActionForm action={actions.resolve}>
+              <input type="hidden" name="commentId" value={t.root.id} />
+              <input type="hidden" name="resolved" value={t.root.resolvedAt ? '0' : '1'} />
+              <Button variant="ghost" size="xs" type="submit">
+                {t.root.resolvedAt ? <><RotateCcwIcon aria-hidden="true" />Reopen</> : <><CheckIcon aria-hidden="true" />Resolve</>}
+              </Button>
+            </ActionForm>
+          )}
+          {canComment && !t.root.resolvedAt && !dispatch && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="xs"
+              aria-expanded={sending}
+              aria-controls={sending ? dispatchFormId : undefined}
+              aria-label={`Send to agent: thread by ${t.root.author.name}`}
+              onClick={() => setSending((v) => !v)}
+            >
+              <SendIcon aria-hidden="true" />Send to agent
             </Button>
-          </ActionForm>
+          )}
+          {dispatch?.canCancel && (
+            <ActionForm action={actions.cancelDispatch}>
+              <input type="hidden" name="dispatchId" value={dispatch.id} />
+              <Button
+                variant="ghost"
+                size="xs"
+                type="submit"
+                aria-label={`Cancel send: thread by ${t.root.author.name}`}
+              >
+                Cancel send
+              </Button>
+            </ActionForm>
+          )}
         </div>
+      )}
+      {sending && !t.root.resolvedAt && !dispatch && canComment && (
+        <DispatchComposeForm
+          id={dispatchFormId}
+          artifactId={artifactId}
+          version={version}
+          commentId={t.root.id}
+          onClose={() => setSending(false)}
+        />
       )}
       {replying && (
         <ActionForm action={actions.reply} className="grid gap-2" onSuccess={() => setReplying(false)}>

@@ -1,6 +1,6 @@
 ---
 name: artifactgate
-description: Publish HTML or Markdown artifacts (plans, reports, mockups, specs, review docs) to an ArtifactGate server so people can view, diff and comment on them, and read their review comments back. Use when the user says "publish/share/post this to ArtifactGate", "put this plan where the team can review it", "check the comments on that artifact", or "address the review feedback". Works over MCP (artifactgate tools) or, when MCP isn't available, the `ag` CLI.
+description: Publish HTML or Markdown artifacts (plans, reports, mockups, specs, review docs) to an ArtifactGate server so people can view, diff and comment on them, check queued agent feedback dispatches, and read their review comments back. Use when the user says "publish/share/post this to ArtifactGate", "put this plan where the team can review it", "check ArtifactGate inbox / queued feedback", "check the comments on that artifact", or "address the review feedback". Works over MCP (artifactgate tools) or, when MCP isn't available, the `ag` CLI.
 ---
 
 # ArtifactGate
@@ -30,10 +30,11 @@ Both return the same JSON.
 
 ## Review loop
 
-When asked to address feedback:
-1. `list_comments` with `unresolved_only: true` (`ag comments <id> --unresolved`). Each thread has `body`, `replies`, and maybe an `anchor.quote` with `anchor_found` (false = the quoted text no longer exists in the latest version).
+When checking queued feedback or asked to address feedback:
+1. Check `list_dispatches` (`ag inbox`) or claim the next item via `claim_dispatch` (`ag claim [dispatch_id]`) to get a timed lease and the target threads; otherwise inspect `list_comments` with `unresolved_only: true` (`ag comments <id> --unresolved`). Each thread has `body`, `replies`, and maybe an `anchor.quote` with `anchor_found` (false = the quoted text no longer exists in the latest version).
 2. Make the changes, then `update_artifact` once with all of them.
 3. For each thread you handled: `reply_comment` saying what you changed, then `resolve_comment` with the thread's first `comment_id`. Leave threads you disagree with or couldn't handle unresolved, with a reply explaining why.
+4. If working from a claimed dispatch, call `complete_dispatch` (`ag done <dispatch_id> -m "..." --version <n>`) so reviewers see it completed.
 
 ## Tool ↔ CLI reference
 
@@ -53,6 +54,9 @@ When asked to address feedback:
 | `add_comment {artifact_id, body, anchor?}` | `ag comment <artifact_id> <body> [--quote text --file path]` |
 | `reply_comment {comment_id, body}` | `ag reply <comment_id> <body>` |
 | `resolve_comment {comment_id, resolved}` | `ag resolve <comment_id> [--reopen]` |
+| `list_dispatches {entity?, project?, artifact_id?, status?, limit?}` | `ag inbox [--entity e] [--project p] [--artifact id] [--status s]` |
+| `claim_dispatch {dispatch_id?, entity?, project?, artifact_id?, lease_seconds?}` | `ag claim [dispatch_id] [--entity e] [--project p] [--artifact id] [--lease sec]` |
+| `complete_dispatch {dispatch_id, summary?, resolved_version?}` | `ag done <dispatch_id> [-m summary] [--version n]` |
 | `set_tags {target_type, target, entity?, tags}` | `ag tags project <slug> --entity e [tag...]` / `ag tags artifact <id> [tag...]` |
 
 CLI notes: `publish`/`update` take a UTF-8 text file (`.md` → markdown, `.html`/`.txt` → html) or a directory (all files, dotfiles and `node_modules` skipped; images and other binaries must go in a directory). For multi-file HTML, write the files to a temp directory and publish the directory. Exit code 1 = server refused (message on stderr), 2 = wrong usage.
