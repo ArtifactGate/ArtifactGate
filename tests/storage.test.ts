@@ -79,4 +79,20 @@ describe('local blob store', () => {
     await store.put(bytes('b'));
     expect(countFiles(dir)).toBe(2);
   });
+
+  it('sweepLeftovers puts back a .gc blob whose file is missing, drops redundant .gc and old .tmp files', async () => {
+    const sha = await store.put(bytes('needed'));
+    const d = path.join(dir, sha.slice(0, 2));
+    fs.renameSync(path.join(d, sha), path.join(d, `${sha}.abcdef.gc`)); // crash right after moving it aside
+    const other = await store.put(bytes('other'));
+    fs.copyFileSync(path.join(d === path.join(dir, other.slice(0, 2)) ? d : path.join(dir, other.slice(0, 2)), other), path.join(dir, other.slice(0, 2), `${other}.123456.gc`));
+    const tmp = path.join(dir, other.slice(0, 2), `${other}.aaaaaa.tmp`);
+    fs.writeFileSync(tmp, 'half');
+    const past = new Date(Date.now() - 2 * 3600_000);
+    fs.utimesSync(tmp, past, past);
+    await store.sweepLeftovers(Date.now() - 3600_000);
+    expect(await store.get(sha)).toEqual(bytes('needed'));
+    expect(await store.get(other)).toEqual(bytes('other'));
+    expect(countFiles(dir)).toBe(2);
+  });
 });

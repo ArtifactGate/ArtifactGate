@@ -72,6 +72,8 @@ export function createBlobStore(cfg: Config['storage']): BlobStore {
       assertSha(sha);
       await fs.rm(fileFor(sha), { force: true });
     },
+    // While the file is set aside (milliseconds) get/has miss it; it is unreferenced by then, and a version that
+    // references it again went through put → utimes, which this method sees and restores.
     async deleteIfStale(sha, cutoffMs) {
       assertSha(sha);
       const target = fileFor(sha);
@@ -85,13 +87,40 @@ export function createBlobStore(cfg: Config['storage']): BlobStore {
         throw e;
       }
       if ((await fs.stat(aside)).mtimeMs >= cutoffMs) {
-        // Re-put meanwhile: keep it, unless a put already wrote a new copy (then the aside one is redundant).
-        await fs.link(aside, target).catch((e: NodeJS.ErrnoException) => { if (e.code !== 'EEXIST') throw e; });
-        await fs.rm(aside, { force: true });
+        // Re-put meanwhile: put it back. If a put already wrote a fresh copy, overwriting it is harmless (same
+        // content, same sha); rename works on every filesystem (no hard links needed).
+        await fs.rename(aside, target);
         return false;
       }
       await fs.rm(aside, { force: true });
       return true;
+    },
+    async sweepLeftovers(cutoffMs) {
+      // After a crash: a `.gc` file whose blob is missing goes back (a concurrent put may have needed it), any other
+      // `.gc` file is a finished delete; `.tmp` files older than the cutoff are abandoned writes.
+      let dirs: string[];
+      try {
+        dirs = await fs.readdir(root);
+      } catch {
+        return;
+      }
+      for (const d of dirs) {
+        if (!/^[0-9a-f]{2}$/.test(d)) continue;
+        for (const name of await fs.readdir(path.join(root, d))) {
+          const m = /^([0-9a-f]{64})\.[0-9a-f]+\.(gc|tmp)$/.exec(name);
+          if (!m) continue;
+          const file = path.join(root, d, name);
+          if (m[2] === 'gc') {
+            const target = path.join(root, d, m[1]);
+            const missing = await fs.access(target).then(() => false, () => true);
+            if (missing) await fs.rename(file, target).catch(() => {});
+            else await fs.rm(file, { force: true });
+          } else {
+            const st = await fs.stat(file).catch(() => null);
+            if (st && st.mtimeMs < cutoffMs) await fs.rm(file, { force: true });
+          }
+        }
+      }
     },
     async has(sha) {
       assertSha(sha);

@@ -11,6 +11,8 @@ export interface BlobStore {
    * against a concurrent `put` of the same content. Returns whether it was deleted.
    */
   deleteIfStale(sha: string, cutoffMs: number): Promise<boolean>;
+  /** Repairs what a crash mid-write / mid-delete left behind (run at the start of GC). */
+  sweepLeftovers(cutoffMs: number): Promise<void>;
 }
 
 const SHA = /^[0-9a-f]{64}$/;

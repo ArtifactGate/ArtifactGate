@@ -12,11 +12,13 @@ const SLUG = /^[a-z0-9][a-z0-9-]{0,62}$/;
 
 /**
  * Creates an entity; with `adminUserId`, its first admin is added in the same transaction (never an admin-less
- * entity). Pass `trx` to run inside the caller's transaction (e.g. the CLI creating the admin user too).
+ * entity). Pass `trx` to run inside the caller's transaction (e.g. the CLI creating the admin user too); with `trx`
+ * the actor must be SYSTEM: the admin check for anyone else reads outside it (would wait on SQLite's single writer).
  */
 export async function createEntity(
   ctx: Ctx, actor: AnyActor, input: { slug: string; name: string; adminUserId?: string }, trx?: Transaction<DB>,
 ): Promise<{ id: string }> {
+  if (trx && !isSystem(actor)) throw new Error('createEntity: trx is for SYSTEM callers only');
   if (!isSystem(actor) && (actor.tokenId || !(await isInstanceAdmin(ctx, actor.userId)))) {
     throw new Forbidden('only instance admins can create entities');
   }

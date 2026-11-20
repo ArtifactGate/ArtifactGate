@@ -23,6 +23,7 @@ export async function runGc(ctx: Ctx, now = Date.now()): Promise<{ purgedArtifac
   }
 
   const referenced = new Set((await ctx.db.selectFrom('version_files').select('blob_sha256').distinct().execute()).map((r) => r.blob_sha256));
+  await ctx.blobs.sweepLeftovers(now - BLOB_GRACE_MS);
   let deletedBlobs = 0;
   for await (const b of ctx.blobs.list()) {
     if (referenced.has(b.sha) || now - b.mtimeMs < BLOB_GRACE_MS) continue;
