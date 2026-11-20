@@ -12,6 +12,10 @@ import { runGc } from '@/jobs/gc';
 import { runGroupSync } from '@/jobs/group-sync';
 import { seedBuiltinDocs } from '@/jobs/builtin-docs';
 import { ensureUser, normalizeEmail } from '@/domain/users';
+import type { Config } from '@/config';
+import { backup, restoreBackup } from '@/jobs/backup';
+import { checkIntegrity } from '@/jobs/integrity';
+import { supportBundle } from '@/jobs/support-bundle';
 
 const USAGE = `usage: pnpm admin <command>
   migrate
@@ -20,7 +24,11 @@ const USAGE = `usage: pnpm admin <command>
   seed-docs     (publish the built-in User/Admin guides, or a new version if docs/ changed)
   create-admin  --email <e> [--name <n>]
   create-entity --slug <s> --name <n> --admin-email <e>
-  create-token  --email <e> --name <n> [--scope read|write] [--entity <slug>]`;
+  create-token  --email <e> --name <n> [--scope read|write] [--entity <slug>]
+  check         [--fast]   (every version's stored files present and, unless --fast, unchanged; exit 1 if not)
+  support-bundle           (JSON for a bug report: versions, settings in use, counts; no secrets or content)
+  backup        --out <dir>            (database + stored files + manifest; safe while the app runs)
+  restore       --from <dir> [--force] (app stopped; --force to replace existing data; then runs check)`;
 
 type IO = { log: (s: string) => void };
 
@@ -28,7 +36,10 @@ export async function run(argv: string[], ctx: Ctx, io: IO = { log: console.log 
   const [cmd, ...rest] = argv;
   const { values: f } = parseArgs({
     args: rest, strict: false,
-    options: { email: { type: 'string' }, name: { type: 'string' }, slug: { type: 'string' }, 'admin-email': { type: 'string' }, scope: { type: 'string' }, entity: { type: 'string' } },
+    options: {
+      email: { type: 'string' }, name: { type: 'string' }, slug: { type: 'string' }, 'admin-email': { type: 'string' }, scope: { type: 'string' }, entity: { type: 'string' },
+      fast: { type: 'boolean' }, out: { type: 'string' }, from: { type: 'string' }, force: { type: 'boolean' },
+    },
   });
   const str = (k: string) => (typeof f[k] === 'string' ? (f[k] as string) : undefined);
   const need = (k: string) => {
@@ -87,6 +98,24 @@ export async function run(argv: string[], ctx: Ctx, io: IO = { log: console.log 
         io.log(`token for ${email} (shown once, store it now):\n${token}`);
         return 0;
       }
+      case 'check': {
+        const r = await checkIntegrity(ctx, { verifyHashes: !f.fast });
+        for (const m of r.missing) io.log(`missing ${m.sha}: ${m.versions.map((v) => `${v.artifactId} v${v.version} ${v.path}`).join(', ')}`);
+        for (const c of r.corrupt) io.log(`corrupt ${c.sha}: ${c.versions.map((v) => `${v.artifactId} v${v.version} ${v.path}`).join(', ')}`);
+        io.log(`check: ${r.checked} file(s), ${r.missing.length} missing, ${r.corrupt.length} corrupt${f.fast ? ' (contents not hashed: --fast)' : ''}`);
+        return r.missing.length || r.corrupt.length ? 1 : 0;
+      }
+      case 'support-bundle':
+        io.log(JSON.stringify(await supportBundle(ctx), null, 2));
+        return 0;
+      case 'backup': {
+        const m = await backup(ctx, need('out'));
+        io.log(`backup: ${m.dialect} database + ${m.files} file(s) in ${need('out')}`);
+        return 0;
+      }
+      case 'restore':
+        io.log('restore runs before the app opens its database: use `pnpm admin restore --from <dir>` directly');
+        return 1;
       default:
         io.log(USAGE);
         return 1;
@@ -100,10 +129,40 @@ export async function run(argv: string[], ctx: Ctx, io: IO = { log: console.log 
   }
 }
 
+/**
+ * `restore` works from config alone: the database it replaces must not be open (and SQLite's file is replaced whole).
+ * Afterwards it opens the restored data (migrating it if the backup is older) and runs `check`.
+ */
+export async function runRestore(argv: string[], config: Config, openCtx: () => Promise<Ctx>, io: IO = { log: console.log }): Promise<number> {
+  const { values: f } = parseArgs({ args: argv, strict: false, options: { from: { type: 'string' }, force: { type: 'boolean' } } });
+  if (typeof f.from !== 'string') {
+    io.log('error: --from is required');
+    return 1;
+  }
+  try {
+    const m = await restoreBackup(config, f.from, { force: !!f.force });
+    io.log(`restored ${m.dialect} database and ${m.files} file(s) from ${f.from} (backup of ${m.createdAt})`);
+  } catch (e) {
+    io.log(`error: ${e instanceof Error ? e.message : String(e)}`);
+    return 1;
+  }
+  const ctx = await openCtx();
+  try {
+    return await run(['check'], ctx, io);
+  } finally {
+    await ctx.db.destroy();
+  }
+}
+
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   try {
     process.loadEnvFile();
   } catch {}
+  if (process.argv[2] === 'restore') {
+    const { loadConfig } = await import('@/config');
+    const { getCtx } = await import('@/runtime');
+    process.exit(await runRestore(process.argv.slice(3), loadConfig(process.env), getCtx));
+  }
   const { getCtx } = await import('@/runtime');
   const ctx = await getCtx();
   const code = await run(process.argv.slice(2), ctx);

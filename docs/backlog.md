@@ -13,7 +13,7 @@ Priority: **P1** = needed to run it for real / users will hit it soon · **P2** 
 - [x] P1 CI (lint, typecheck, both test suites, build) — first run green 2026-11-19 (run 44446867363: test 5.1 min, image 3.3 min; ghcr.io/marvello/artifactgate:latest + sha-28e65dc), dependency audit
 - [ ] P2 k8s manifests / Helm chart (homelab k3s)
 - [ ] P2 Playwright e2e smoke (sign-in, publish, view, comment, link)
-- [ ] P2 Backup/restore scripts (DB + STORAGE_PATH) (upstream: compose backup/restore)
+- [x] P2 Backup/restore scripts (DB + STORAGE_PATH) — done 2026-11-21: `admin backup/restore`, `scripts/backup.sh` / `restore.sh` (compose scripts syntax-checked only: no Docker here)
 - [ ] P3 Signed image + SBOM + provenance (upstream)
 
 - Ship-basics review minors (deferred 2026-11-19; fixed 2026-11-20 on `fix/ops-bugs` except the first): ~~MCP auth check/count straddle an await~~ (in-flight lookups count once an IP has a failure; thrown lookups release); ~~pnpm version in Dockerfile + postgres CI digest not under Dependabot~~ (Dockerfile reads `packageManager`, Dependabot npm, `tests/ci.test.ts` ties CI's postgres to compose); ~~runner label ubuntu-24.04~~ (ubuntu-26.04, GA 2026-09-17); ~~rate-limited SSO start shows raw JSON~~ (redirect to `/login?error=rate_limited`); ~~/readyz has no DB timeout and doesn't log failures~~ (2 s per check, warn log); ~~pg pool has no 'error' handler~~ (logged, reconnects). Still open by design: shared NAT behind one bad-token agent blocks that IP (documented).
@@ -59,7 +59,7 @@ Priority: **P1** = needed to run it for real / users will hit it soon · **P2** 
 
 ### Ops
 - [ ] P2 S3-compatible storage driver (MinIO etc.); P3 GCS, Azure Blob (our §11)
-- [ ] P2 Integrity check command (every version file's blob present + hash ok), support bundle
+- [x] P2 Integrity check command (every version file's blob present + hash ok), support bundle — done 2026-11-21: `admin check [--fast]`, `admin support-bundle`
 - [ ] P3 OpenTelemetry traces/metrics
 
 ## 3. Our own post-v1 list (spec §11, not in upstream)

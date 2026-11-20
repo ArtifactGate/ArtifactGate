@@ -18,7 +18,7 @@ Next.js (App Router) + TypeScript, Tailwind v4 + shadcn/ui (Radix base, zinc neu
 - `pnpm typecheck`, `pnpm lint`
 - SQLite: `createDb` creates the database file's folder; the blob store creates `STORAGE_PATH` on first write.
 - `pnpm tsx tests/helpers/stub-idp.ts --serve` — local stub OIDC provider on :4000 (`STUB_PORT`, `STUB_EMAIL`), auto-approves; dev/tests only
-- `pnpm admin <cmd>` — bootstrap CLI in `scripts/admin.mts` (create-admin, create-entity, create-token, migrate, gc, group-sync, seed-docs); runs as SYSTEM actor, never import it from HTTP code
+- `pnpm admin <cmd>` — bootstrap CLI in `scripts/admin.mts` (create-admin, create-entity, create-token, migrate, gc, group-sync, seed-docs, check, support-bundle, backup, restore); runs as SYSTEM actor, never import it from HTTP code. `restore` runs before any ctx (`runRestore`): the database it replaces must not be open. `src/jobs/backup.ts`: SQLite `VACUUM INTO`, Postgres pg_dump/pg_restore with the connection in `PG*` env (`pgEnv`), never on the command line. Compose wrappers: `scripts/backup.sh`, `scripts/restore.sh`.
 
 ## Docs, CLI, skill
 - Docs are Markdown: `docs/user/` (User guide) and `docs/admin/` (Admin guide), each with `index.md`; both are also published into the app (see Built-in docs). Links stay inside their guide folder (`tests/docs.test.ts`), except the User guide download links `../../cli/ag.mjs` / `../../skills/artifactgate/SKILL.md`. Repo-only: `docs/development.md`, `docs/design.md`, `docs/specs/`. README keeps only the quick start + links. No docs site (repo is private).

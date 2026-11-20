@@ -9,4 +9,5 @@ For whoever runs the ArtifactGate server (instance admins). Everyday use — sha
 - [Sign-in](sign-in.md): OIDC providers (Google, Authentik, …), email + password, mail, API token policy
 - [Google groups and linked domains](google-groups.md)
 - [Deployment](deployment.md): content domain, database, background jobs, backups, the built-in guides
+- [Backup and restore](backup.md): backups, restoring, checking stored files, support bundle
 - [Admin CLI](admin-cli.md): `pnpm admin …`
