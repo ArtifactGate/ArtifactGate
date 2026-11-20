@@ -8,7 +8,14 @@ import { isTextPath } from './paths';
 export type Hunk = { type: 'add' | 'del' | 'ctx'; lines: string[] } | { type: 'skip'; count: number };
 export type FileDiff = {
   path: string;
-  status: 'added' | 'removed' | 'changed' | 'same';
+  status: 'added' | 'removed' | 'changed' | 'same' | 'renamed';
+  /** Renamed: the old path (same content, so no hunks). */
+  fromPath?: string;
+  /** Binary / image / too_large: size in bytes and the first 12 hex chars of the sha256, per existing side. */
+  fromSize?: number;
+  toSize?: number;
+  fromSha?: string;
+  toSha?: string;
   kind: 'text' | 'image' | 'binary' | 'too_large' | 'too_different';
   hunks?: Hunk[];
   fromSrc?: string;
@@ -64,21 +71,34 @@ export async function diffVersions(ctx: Ctx, actor: Actor, input: { artifactId: 
 
   const before = new Map(a.files.map((f) => [f.path, f]));
   const after = new Map(b.files.map((f) => [f.path, f]));
-  const paths = [...new Set([...before.keys(), ...after.keys()])].sort();
+  // Renames: a removed path whose exact content reappears at an added path. One-to-one, in path order.
+  const renamedFrom = new Map<string, string>();
+  const added = [...after.values()].filter((f) => !before.has(f.path)).sort((p, q) => p.path.localeCompare(q.path));
+  for (const r of [...before.values()].filter((f) => !after.has(f.path)).sort((p, q) => p.path.localeCompare(q.path))) {
+    const to = added.find((f) => f.sha256 === r.sha256 && !renamedFrom.has(f.path));
+    if (to) renamedFrom.set(to.path, r.path);
+  }
+  const renamedAway = new Set(renamedFrom.values());
+  const paths = [...new Set([...before.keys(), ...after.keys()])].filter((p) => !renamedAway.has(p)).sort();
 
   const files: FileDiff[] = [];
   for (const path of paths) { // sequential: each text diff is CPU-bound
     files.push(await (async (): Promise<FileDiff> => {
-    const x = before.get(path);
+    const oldPath = renamedFrom.get(path);
+    const x = before.get(oldPath ?? path);
     const y = after.get(path);
-    const status = !x ? 'added' : !y ? 'removed' : x.sha256 === y.sha256 ? 'same' : 'changed';
+    const status = oldPath ? 'renamed' : !x ? 'added' : !y ? 'removed' : x.sha256 === y.sha256 ? 'same' : 'changed';
     const kind = IMAGE.test(path) ? 'image' : !isTextPath(path) ? 'binary' : Math.max(x?.size ?? 0, y?.size ?? 0) > MAX_DIFF_BYTES ? 'too_large' : 'text';
-    const d: FileDiff = { path, status, kind };
+    const d: FileDiff = { path, status, kind, ...(oldPath && { fromPath: oldPath }) };
     if (kind === 'image') {
-      if (x) d.fromSrc = fromSrc(path);
+      if (x) d.fromSrc = fromSrc(x.path);
       if (y) d.toSrc = toSrc(path);
     }
-    if (kind === 'text' && status !== 'same') {
+    if (kind !== 'text') {
+      if (x) Object.assign(d, { fromSize: x.size, fromSha: x.sha256.slice(0, 12) });
+      if (y) Object.assign(d, { toSize: y.size, toSha: y.sha256.slice(0, 12) });
+    }
+    if (kind === 'text' && status !== 'same' && status !== 'renamed') {
       let [ta, tb] = [x ? await text(x.sha256) : '', y ? await text(y.sha256) : ''];
       if (input.format && canFormat(path)) {
         const pair = formatPair(path, ta, tb);

@@ -15,7 +15,14 @@ import { cn } from '@/lib/utils';
 
 const num = (v: unknown) => (typeof v === 'string' && /^\d+$/.test(v) ? Number(v) : undefined);
 const STATUS_VARIANT: Record<FileDiff['status'], 'default' | 'secondary' | 'destructive' | 'outline'> = {
-  added: 'default', removed: 'destructive', changed: 'secondary', same: 'outline',
+  added: 'default', removed: 'destructive', changed: 'secondary', same: 'outline', renamed: 'secondary',
+};
+const label = (f: FileDiff) => (f.fromPath ? `${f.fromPath} → ${f.path}` : f.path);
+const kb = (n: number) => (n < 1024 ? `${n} B` : `${(n / 1024).toFixed(1)} KB`);
+/** "12.3 KB · 1a2b3c4d5e6f → 12.5 KB · 6f5e4d3c2b1a" for files that get no line diff. */
+const sizes = (f: FileDiff) => {
+  const side = (size?: number, sha?: string) => (size === undefined ? '—' : `${kb(size)} · ${sha}`);
+  return f.fromSize === undefined && f.toSize === undefined ? undefined : `${side(f.fromSize, f.fromSha)} → ${side(f.toSize, f.toSha)}`;
 };
 
 export async function generateMetadata({ params }: PageProps<'/e/[entity]/a/[artifact]/diff'>) {
@@ -70,7 +77,7 @@ export default async function DiffPage({ params, searchParams }: PageProps<'/e/[
               <Badge variant={STATUS_VARIANT[f.status]} className="w-16 justify-center">{f.status}</Badge>
               {f.status === 'same'
                 ? <span className="font-mono text-muted-foreground">{f.path}</span>
-                : <a className="font-mono hover:underline" href={`#f-${encodeURIComponent(f.path)}`}>{f.path}</a>}
+                : <a className="font-mono hover:underline" href={`#f-${encodeURIComponent(f.path)}`}>{label(f)}</a>}
             </li>
           ))}
         </ul>
@@ -80,8 +87,8 @@ export default async function DiffPage({ params, searchParams }: PageProps<'/e/[
         <Section
           key={f.path}
           id={`f-${encodeURIComponent(f.path)}`}
-          title={<span className="font-mono">{f.path}</span>}
-          description={f.formatting === 'formatted' ? 'Both versions formatted for comparison.' : f.formatting === 'unformattable' ? 'Couldn’t format this file (it doesn’t parse or is over 256 KB), so it’s compared as stored.' : undefined}
+          title={<span className="font-mono">{label(f)}</span>}
+          description={f.formatting === 'formatted' ? 'Both versions formatted for comparison.' : f.formatting === 'unformattable' ? 'Couldn’t format this file (it doesn’t parse or is over 256 KB), so it’s compared as stored.' : sizes(f)}
           action={<Badge variant={STATUS_VARIANT[f.status]}>{f.status}</Badge>}
           flush
         >
@@ -110,6 +117,7 @@ function FileBody({ f, split }: { f: FileDiff; split: boolean }) {
     );
     /* eslint-enable @next/next/no-img-element */
   }
+  if (f.status === 'renamed') return <Empty>Moved without changes.</Empty>;
   if (f.kind !== 'text' || !f.hunks) {
     return (
       <Empty>

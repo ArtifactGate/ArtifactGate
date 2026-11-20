@@ -94,5 +94,29 @@ describe('diffVersions', () => {
     expect(f['index.html']).toMatchObject({ status: 'changed', kind: 'too_different' });
     expect(f['index.html'].hunks).toBeUndefined();
   });
+
+  it('same content at a new path is renamed', async () => {
+    await updateArtifact(ctx, { userId: 'm' }, { artifactId, files: [u('index.html', 'x'), u('old.css', 'a{color:blue}')] });
+    await updateArtifact(ctx, { userId: 'm' }, { artifactId, files: [u('index.html', 'x'), u('new.css', 'a{color:blue}')] });
+    const { files } = await diffVersions(ctx, { userId: 'm' }, { artifactId, from: 3, to: 4 });
+    expect(files.filter((f) => f.path !== 'index.html')).toEqual([expect.objectContaining({ path: 'new.css', fromPath: 'old.css', status: 'renamed' })]);
+  });
+
+  it('identical-content files pair one-to-one in path order', async () => {
+    await updateArtifact(ctx, { userId: 'm' }, { artifactId, files: [u('index.html', 'x'), u('a.txt', 'same'), u('b.txt', 'same')] });
+    await updateArtifact(ctx, { userId: 'm' }, { artifactId, files: [u('index.html', 'x'), u('c.txt', 'same')] });
+    const f = await byPath(3, 4);
+    expect(f['c.txt']).toMatchObject({ status: 'renamed', fromPath: 'a.txt' });
+    expect(f['b.txt'].status).toBe('removed');
+    expect(f['a.txt']).toBeUndefined();
+  });
+
+  it('binary changed carries sizes and short hashes', async () => {
+    const img = (await byPath())['logo.png'];
+    expect(img).toMatchObject({ fromSize: 5, toSize: 5 });
+    expect(img.fromSha).toMatch(/^[0-9a-f]{12}$/);
+    expect(img.toSha).toMatch(/^[0-9a-f]{12}$/);
+    expect(img.fromSha).not.toBe(img.toSha);
+  });
 });
 
