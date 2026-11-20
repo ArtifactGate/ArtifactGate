@@ -16,6 +16,7 @@ export async function runGc(ctx: Ctx, now = Date.now()): Promise<{ purgedArtifac
     await ctx.db.transaction().execute(async (trx) => {
       await trx.deleteFrom('share_members').where('target_type', '=', 'artifact').where('target_id', '=', a.id).execute();
       await trx.deleteFrom('group_grants').where('scope', '=', 'artifact').where('target_id', '=', a.id).execute();
+      await trx.deleteFrom('invites').where('scope', '=', 'artifact').where('target_id', '=', a.id).execute(); // no FK: by hand
       await trx.deleteFrom('artifacts').where('id', '=', a.id).execute(); // versions + version_files cascade
       await recordAudit(ctx, { actor: SYSTEM, action: 'artifact.purged', targetType: 'artifact', targetId: a.id, entityId: a.entity_id }, trx);
     });

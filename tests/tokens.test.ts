@@ -67,6 +67,18 @@ describe('api tokens', () => {
     }
   });
 
+  it('last_used_at is written at most once a minute per token', async () => {
+    const { id, token } = await createApiToken(ctx, { userId: 'u' }, { name: 'x', scope: 'write' });
+    await authenticateBearer(ctx, `Bearer ${token}`);
+    const first = await lastUsed(id);
+    await authenticateBearer(ctx, `Bearer ${token}`);
+    expect(await lastUsed(id)).toBe(first);
+    const old = new Date(Date.now() - 61_000).toISOString();
+    await ctx.db.updateTable('api_tokens').set({ last_used_at: old }).where('id', '=', id).execute();
+    await authenticateBearer(ctx, `Bearer ${token}`);
+    expect(await lastUsed(id)).not.toBe(old);
+  });
+
   it('last_used_at unchanged on failure', async () => {
     const { id, token } = await createApiToken(ctx, { userId: 'u' }, { name: 'x', scope: 'write' });
     await revokeApiToken(ctx, { userId: 'u' }, id);

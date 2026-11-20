@@ -8,6 +8,7 @@ import { Forbidden, InvalidInput, NotFound } from '@/domain/errors';
 import { requireInstanceAdmin } from '@/domain/users';
 
 const TOKEN = /^ag_[A-Za-z0-9_-]{43}$/;
+const LAST_USED_EVERY_MS = 60_000;
 const sha256 = (s: string) => crypto.createHash('sha256').update(s).digest('hex');
 
 /**
@@ -52,11 +53,15 @@ export async function authenticateBearer(ctx: Ctx, header: string | null, ip?: s
   if (!m || !TOKEN.test(m[1])) return null;
   // Lookup is by sha256 of the presented token: timing reveals nothing usable about stored tokens.
   const row = await ctx.db.selectFrom('api_tokens as t').innerJoin('users as u', 'u.id', 't.user_id')
-    .select(['t.id', 't.user_id', 't.scope', 't.entity_id', 't.project_id', 't.expires_at', 't.revoked_at', 'u.status'])
+    .select(['t.id', 't.user_id', 't.scope', 't.entity_id', 't.project_id', 't.expires_at', 't.revoked_at', 't.last_used_at', 'u.status'])
     .where('t.token_hash', '=', sha256(m[1])).executeTakeFirst();
   if (!row || row.revoked_at || row.status !== 'active') return null;
   if (row.expires_at && Date.parse(row.expires_at) <= Date.now()) return null;
-  await ctx.db.updateTable('api_tokens').set({ last_used_at: new Date().toISOString() }).where('id', '=', row.id).execute();
+  // One write per token per minute at most: an agent making many calls shouldn't turn every read into a DB write.
+  const now = Date.now();
+  if (!row.last_used_at || now - Date.parse(row.last_used_at) >= LAST_USED_EVERY_MS) {
+    await ctx.db.updateTable('api_tokens').set({ last_used_at: new Date(now).toISOString() }).where('id', '=', row.id).execute();
+  }
   return { userId: row.user_id, tokenId: row.id, tokenScope: row.scope, tokenEntityId: row.entity_id ?? undefined, tokenProjectId: row.project_id ?? undefined, ip };
 }
 

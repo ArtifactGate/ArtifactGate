@@ -2,11 +2,11 @@ import { lockRow } from '@/db/lock';
 import { refuseManagedRemoval } from './entities';
 import type { Transaction } from 'kysely';
 import type { DB } from '@/db/types';
-import { isEntityMember, requireRole, type Role, type Target } from './access';
+import { requireRole, type Role, type Target } from './access';
 import { recordAudit } from './audit';
 import type { Actor, Ctx } from './ctx';
 import { Conflict, Forbidden, InvalidInput, NotFound } from './errors';
-import { assertGrantAllowed } from './invites';
+import { assertGrantAllowed, isInsider } from './invites';
 
 const ROLES: readonly string[] = ['viewer', 'commenter', 'editor', 'owner'];
 
@@ -45,7 +45,7 @@ export async function setShareMember(ctx: Ctx, actor: Actor, target: Target, use
   const { entityId, needsOwner } = await authorize(ctx, actor, target, 'owner', true);
   const user = await ctx.db.selectFrom('users').select('id').where('id', '=', userId).executeTakeFirst();
   if (!user) throw new NotFound('user');
-  await assertGrantAllowed(ctx, ctx.db, { entityId, userIsEntityMember: !!(await isEntityMember(ctx, userId, entityId)), role });
+  await assertGrantAllowed(ctx, ctx.db, { entityId, userIsEntityMember: await isInsider(ctx.db, userId, entityId), role });
   await ctx.db.transaction().execute(async (trx) => {
     if (needsOwner) await lockRow(trx, tableOf(target), target.id); // last-owner check below is read-then-write
     const cur = await trx.selectFrom('share_members').select('role')

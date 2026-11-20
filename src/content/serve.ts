@@ -12,9 +12,22 @@ const NOT_FOUND = () => new Response('Not found', { status: 404, headers: { 'con
  * Serves one file of one version on the isolated content host. Every failure (bad token, lost access,
  * deleted artifact, bad or missing path) is the same 404. Never sets or reads cookies.
  */
+// Versions are immutable, so their file lists can be kept: a multi-page site no longer re-reads the list per page.
+const pathCache = new Map<string, string[]>();
+const PATH_CACHE_MAX = 500;
+async function versionPaths(ctx: Ctx, versionId: string): Promise<string[]> {
+  const hit = pathCache.get(versionId);
+  if (hit) return hit;
+  const paths = (await ctx.db.selectFrom('version_files').select('path').where('version_id', '=', versionId).execute()).map((f) => f.path).sort();
+  if (pathCache.size >= PATH_CACHE_MAX) pathCache.delete(pathCache.keys().next().value!); // oldest first
+  pathCache.set(versionId, paths);
+  return paths;
+}
+
 /** File path from the catch-all route params. They drop a trailing slash; keep it so a folder URL ("about/") serves its index.html. */
 export function contentPathFromRoute(segments: string[] | undefined, url: string): string {
-  const path = (segments ?? []).join('/');
+  // Route params arrive decoded: a "%2F" inside one segment must stay part of that name, not become a folder separator.
+  const path = (segments ?? []).map((p) => p.replaceAll('/', '%2F')).join('/');
   return path && new URL(url).pathname.endsWith('/') ? `${path}/` : path;
 }
 
@@ -54,9 +67,7 @@ export async function serveContentFile(ctx: Ctx, input: { versionId: string; tok
   const html = isMarkdown ? new TextEncoder().encode(renderMarkdownPage(new TextDecoder().decode(bytes), v.title, { mermaidSrc })) : bytes;
   // HTML pages get the comment selection bridge (see src/content/annotate.ts); everything else is served as stored.
   // The bridge also needs the version's file list: links to anything else are handed to the viewer (sibling artifacts).
-  const files = isHtml
-    ? (await ctx.db.selectFrom('version_files').select('path').where('version_id', '=', input.versionId).execute()).map((f) => f.path).sort()
-    : [];
+  const files = isHtml ? await versionPaths(ctx, input.versionId) : [];
   const body = isHtml ? injectAnnotator(html, { appOrigin, file: path, files }) : bytes;
   return new Response(body as BodyInit, {
     status: 200,

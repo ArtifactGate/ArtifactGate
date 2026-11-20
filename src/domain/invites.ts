@@ -16,6 +16,14 @@ const ENTITY_RANK: Record<string, number> = { member: 1, admin: 2 };
 const hash = (v: string) => crypto.createHash('sha256').update(v).digest('hex');
 const iso = (ms = Date.now()) => new Date(ms).toISOString();
 
+/** Inside the entity for sharing rules: a member, or an instance admin (they act as admin of every entity). */
+export async function isInsider(db: Kysely<DB> | Transaction<DB>, userId: string, entityId: string): Promise<boolean> {
+  const m = await db.selectFrom('entity_members').select('user_id').where('entity_id', '=', entityId).where('user_id', '=', userId).executeTakeFirst();
+  if (m) return true;
+  const u = await db.selectFrom('users').select('is_instance_admin').where('id', '=', userId).executeTakeFirst();
+  return Number(u?.is_instance_admin) === 1;
+}
+
 /**
  * Shared by invites and direct sharing. A grantee outside the entity needs allow_external_sharing and can never be owner.
  */
@@ -65,7 +73,7 @@ export async function createInvite(
 
   if (input.scope !== 'entity') {
     const u = await ctx.db.selectFrom('users').select('id').where('email', '=', email).executeTakeFirst();
-    const member = !!u && !!(await isEntityMember(ctx, u.id, entityId));
+    const member = !!u && (await isInsider(ctx.db, u.id, entityId));
     await assertGrantAllowed(ctx, ctx.db, { entityId, userIsEntityMember: member, role: input.role });
   }
 
@@ -124,8 +132,7 @@ export async function applyInvite(ctx: Ctx, trx: Transaction<DB>, inv: InvitesTa
     if (!row) return false;
     entityId = row.entity_id;
     // Re-check at accept time: membership and the entity's sharing policy may have changed since the invite was created.
-    const m = await trx.selectFrom('entity_members').select('user_id').where('entity_id', '=', entityId).where('user_id', '=', userId).executeTakeFirst();
-    await assertGrantAllowed(ctx, trx, { entityId, userIsEntityMember: !!m, role: inv.role });
+    await assertGrantAllowed(ctx, trx, { entityId, userIsEntityMember: await isInsider(trx, userId, entityId), role: inv.role });
   }
   const claimed = await trx.updateTable('invites').set({ accepted_at: iso(), accepted_by: userId })
     .where('id', '=', inv.id).where('accepted_at', 'is', null).executeTakeFirst();

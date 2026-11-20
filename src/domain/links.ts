@@ -1,4 +1,4 @@
-import { getArtifact, listArtifacts } from './artifacts';
+import { effectiveRole, requireRole, visibleProjectId } from './access';
 import type { Actor, Ctx } from './ctx';
 import { NotFound } from './errors';
 import { artifactPath } from './locate';
@@ -23,12 +23,17 @@ function slugFromHref(href: string): string | null {
  * project with that slug, as an app path. Hidden, deleted, other-project and missing targets are all NotFound.
  */
 export async function resolveArtifactLink(ctx: Ctx, actor: Actor, input: { artifactId: string; href: string }): Promise<string> {
-  const { artifact } = await getArtifact(ctx, actor, { artifactId: input.artifactId });
+  await requireRole(ctx, actor, { type: 'artifact', id: input.artifactId }, 'viewer');
+  const src = await ctx.db.selectFrom('artifacts').select(['entity_id', 'project_id']).where('id', '=', input.artifactId).executeTakeFirstOrThrow();
   const slug = slugFromHref(input.href);
-  if (!slug || !artifact.project_id) throw new NotFound('artifact');
-  const sibling = (await listArtifacts(ctx, actor, { entityId: artifact.entity_id, projectId: artifact.project_id }))
-    .find((a) => a.slug === slug);
-  if (!sibling) throw new NotFound('artifact');
-  const e = await ctx.db.selectFrom('entities').select('slug').where('id', '=', artifact.entity_id).executeTakeFirstOrThrow();
+  // A project the actor can't see doesn't exist for them: no sibling lookup at all (as listArtifacts on it returns []).
+  const projectId = await visibleProjectId(ctx, actor, src.project_id);
+  if (!slug || !projectId) throw new NotFound('artifact');
+  // One indexed row instead of the whole project: slugs are unique per entity.
+  const sibling = await ctx.db.selectFrom('artifacts').select(['id', 'slug'])
+    .where('entity_id', '=', src.entity_id).where('project_id', '=', projectId).where('slug', '=', slug).where('deleted_at', 'is', null)
+    .executeTakeFirst();
+  if (!sibling || !(await effectiveRole(ctx, actor, { type: 'artifact', id: sibling.id }))) throw new NotFound('artifact');
+  const e = await ctx.db.selectFrom('entities').select('slug').where('id', '=', src.entity_id).executeTakeFirstOrThrow();
   return artifactPath(e.slug, sibling.slug);
 }
