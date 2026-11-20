@@ -133,8 +133,10 @@ export async function restoreArtifactForm(_: ActionState, fd: FormData) {
 /** "Make current": the posted version's content becomes a new latest version. */
 export const restoreVersionAction: Core<Version> = async (ctx, user, fd) => {
   const v = req(fd, 'version');
-  if (!/^\d+$/.test(v)) throw new InvalidInput('version must be a number', 'version');
-  return restoreVersion(ctx, currentActor(user), { artifactId: req(fd, 'artifactId'), version: Number(v) });
+  const expected = optional(fd, 'expectedVersion');
+  if (!/^\d+$/.test(v) || (expected !== undefined && !/^\d+$/.test(expected))) throw new InvalidInput('version must be a number', 'version');
+  // expectedVersion = the latest version when the page rendered: a publish in between becomes a Conflict, not a silent restore on top.
+  return restoreVersion(ctx, currentActor(user), { artifactId: req(fd, 'artifactId'), version: Number(v), expectedVersion: expected === undefined ? undefined : Number(expected) });
 };
 export async function restoreVersionForm(_: ActionState, fd: FormData) {
   'use server';

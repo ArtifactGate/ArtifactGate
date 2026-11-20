@@ -87,6 +87,7 @@ export default async function ArtifactPage({ params, searchParams }: PageProps<'
               >
                 <input type="hidden" name="artifactId" value={artifact.id} />
                 <input type="hidden" name="version" value={version.number} />
+                <input type="hidden" name="expectedVersion" value={v.versions[0].number} />
                 <input type="hidden" name="returnTo" value={self} />
                 <Button variant="outline" size="sm" type="submit"><RotateCcwIcon />Make current</Button>
               </ActionForm>

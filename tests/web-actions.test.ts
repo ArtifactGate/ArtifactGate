@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { SessionUser } from '@/auth/sessions';
 import type { Ctx } from '@/domain/ctx';
-import { Forbidden, InvalidInput, NotFound } from '@/domain/errors';
+import { Conflict, Forbidden, InvalidInput, NotFound } from '@/domain/errors';
 import { countVersions } from '@/domain/artifacts';
 import { resolveEntity } from '@/domain/entities';
 import { getProject } from '@/domain/projects';
@@ -175,6 +175,16 @@ describe('artifact lifecycle actions', () => {
     expect(v.number).toBe(3);
     const cur = await getArtifact(ctx, { userId: 'bob' }, { artifactId: id });
     expect(cur.version.message).toBe('Restored from v1');
+  });
+
+  it('restoreVersionAction: stale expectedVersion (someone published meanwhile) is a Conflict', async () => {
+    const id = await setup();
+    const { updateArtifact } = await import('@/domain/artifacts');
+    await updateArtifact(ctx, { userId: 'bob' }, { artifactId: id, files: [{ path: 'index.html', content: '<p>two</p>', encoding: 'utf8' }] });
+    // page rendered at v2 as latest; an agent publishes v3 before the click
+    await updateArtifact(ctx, { userId: 'bob' }, { artifactId: id, files: [{ path: 'index.html', content: '<p>three</p>', encoding: 'utf8' }] });
+    await expect(restoreVersionAction(ctx, as('bob'), form({ artifactId: id, version: '1', expectedVersion: '2' }))).rejects.toBeInstanceOf(Conflict);
+    expect((await restoreVersionAction(ctx, as('bob'), form({ artifactId: id, version: '1', expectedVersion: '3' }))).number).toBe(4);
   });
 
   it('moveArtifactAction: empty toProjectId means loose', async () => {
