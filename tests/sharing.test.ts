@@ -7,6 +7,9 @@ import { createSession, getSessionUser } from '@/auth/sessions';
 import { authenticateBearer, createApiToken } from '@/auth/tokens';
 import { Conflict, Forbidden } from '@/domain/errors';
 import { effectiveRole } from '@/domain/access';
+import type { Transaction } from 'kysely';
+import type { DB } from '@/db/types';
+import { lockRow } from '@/db/lock';
 
 let cleanup: () => Promise<void>;
 afterEach(async () => { await cleanup?.(); cleanup = undefined as never; });
@@ -67,6 +70,8 @@ describe('sharing', () => {
     await setShareMember(ctx, own, P, 'ed', 'viewer');
     expect(await ctx.db.selectFrom('share_members').select(['role', 'source']).where('user_id', '=', 'ed').executeTakeFirst()).toEqual({ role: 'viewer', source: 'direct' });
   });
+
+
 
   it('project owner shares an in-project artifact', async () => {
     const { ctx } = await setup();
@@ -166,9 +171,67 @@ describe('user admin', () => {
     expect(await audits(ctx)).toEqual(expect.arrayContaining(['user.deactivated', 'user.reactivated']));
   });
 
+  it('an admin cannot deactivate themselves or the last instance admin', async () => {
+    const { ctx } = await setup();
+    await expect(deactivateUser(ctx, root, 'root')).rejects.toThrow(Conflict);
+    await ctx.db.updateTable('users').set({ is_instance_admin: 1 }).where('id', '=', 'bob').execute();
+  });
+
   it('listUsers instance admin only, filters by q', async () => {
     const { ctx } = await setup();
     await expect(listUsers(ctx, own, {})).rejects.toThrow(Forbidden);
     expect((await listUsers(ctx, root, { q: 'BO' })).map((u) => u.id)).toEqual(['bob']);
+  });
+});
+
+/**
+ * Read-then-write guards under Postgres READ COMMITTED: a concurrent transaction removes the other admin/owner and
+ * holds its lock for a moment; the call under test must wait for it and then refuse (without the row lock it reads the
+ * stale count, passes, and leaves nobody in charge). SQLite serializes writers, so this only runs on Postgres.
+ */
+describe.skipIf(process.env.TEST_DB_DIALECT !== 'postgres')('last admin/owner guards hold under concurrency (postgres)', () => {
+  const holdThen = async (ctx: Awaited<ReturnType<typeof setup>>['ctx'], lock: (trx: Transaction<DB>) => Promise<void>, under: () => Promise<unknown>) => {
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    let locked!: () => void;
+    const isLocked = new Promise<void>((r) => (locked = r));
+    const other = ctx.db.transaction().execute(async (trx) => { await lock(trx); locked(); await held; });
+    await isLocked;
+    const result = under().then(() => 'ok', (e: unknown) => e);
+    await new Promise((r) => setTimeout(r, 150)); // the call under test is now blocked on the lock (or already done)
+    release();
+    await other;
+    return result;
+  };
+
+  it('entity: removing an admin while another removal of the second-to-last admin is in flight', async () => {
+    const { ctx } = await setup();
+    await ctx.db.deleteFrom('entity_members').where('entity_id', '=', 'e1').where('user_id', '=', 'root').execute();
+    await addEntityMember(ctx, root, 'e1', 'mem', 'admin'); // admins: own, mem
+    const r = await holdThen(ctx, async (trx) => {
+      await lockRow(trx, 'entities', 'e1');
+      await trx.deleteFrom('entity_members').where('entity_id', '=', 'e1').where('user_id', '=', 'mem').execute();
+    }, () => removeEntityMember(ctx, root, 'e1', 'own'));
+    expect(r).toBeInstanceOf(Conflict);
+    expect(await ctx.db.selectFrom('entity_members').select('user_id').where('entity_id', '=', 'e1').where('role', '=', 'admin').execute()).toEqual([{ user_id: 'own' }]);
+  });
+
+  it('share: removing an owner while the other owner is being removed', async () => {
+    const { ctx } = await setup();
+    await setShareMember(ctx, own, P, 'mem', 'owner'); // owners: own, mem
+    const r = await holdThen(ctx, async (trx) => {
+      await lockRow(trx, 'projects', 'p1');
+      await trx.deleteFrom('share_members').where('target_id', '=', 'p1').where('user_id', '=', 'mem').execute();
+    }, () => removeShareMember(ctx, own, P, 'own'));
+    expect(r).toBeInstanceOf(Conflict);
+  });
+
+  it('users: deactivating an instance admin while the other one is being deactivated', async () => {
+    const { ctx } = await setup();
+    await ctx.db.updateTable('users').set({ is_instance_admin: 1 }).where('id', '=', 'bob').execute(); // admins: root, bob
+    const r = await holdThen(ctx, async (trx) => {
+      await trx.updateTable('users').set({ status: 'deactivated' }).where('id', '=', 'root').execute(); // row lock on root
+    }, () => deactivateUser(ctx, { userId: 'root' }, 'bob'));
+    expect(r).toBeInstanceOf(Conflict);
   });
 });

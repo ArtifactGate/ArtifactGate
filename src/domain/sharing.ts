@@ -1,3 +1,4 @@
+import { lockRow } from '@/db/lock';
 import { refuseManagedRemoval } from './entities';
 import type { Transaction } from 'kysely';
 import type { DB } from '@/db/types';
@@ -37,6 +38,8 @@ export async function listShareMembers(ctx: Ctx, actor: Actor, target: Target) {
   return rows.map((r) => ({ userId: r.user_id, email: r.email, name: r.name, role: r.role, source: r.source, external: r.member === null }));
 }
 
+const tableOf = (t: Target): 'projects' | 'artifacts' => (t.type === 'project' ? 'projects' : 'artifacts');
+
 export async function setShareMember(ctx: Ctx, actor: Actor, target: Target, userId: string, role: string): Promise<void> {
   if (!ROLES.includes(role)) throw new InvalidInput(`role must be one of ${ROLES.join(', ')}`, 'role');
   const { entityId, needsOwner } = await authorize(ctx, actor, target, 'owner', true);
@@ -44,6 +47,7 @@ export async function setShareMember(ctx: Ctx, actor: Actor, target: Target, use
   if (!user) throw new NotFound('user');
   await assertGrantAllowed(ctx, ctx.db, { entityId, userIsEntityMember: !!(await isEntityMember(ctx, userId, entityId)), role });
   await ctx.db.transaction().execute(async (trx) => {
+    if (needsOwner) await lockRow(trx, tableOf(target), target.id); // last-owner check below is read-then-write
     const cur = await trx.selectFrom('share_members').select('role')
       .where('target_type', '=', target.type).where('target_id', '=', target.id).where('user_id', '=', userId).executeTakeFirst();
     if (needsOwner && cur?.role === 'owner' && role !== 'owner' && (await owners(trx, target)) <= 1) {
@@ -60,6 +64,7 @@ export async function setShareMember(ctx: Ctx, actor: Actor, target: Target, use
 export async function removeShareMember(ctx: Ctx, actor: Actor, target: Target, userId: string): Promise<void> {
   const { entityId, needsOwner } = await authorize(ctx, actor, target, 'owner', true);
   await ctx.db.transaction().execute(async (trx) => {
+    if (needsOwner) await lockRow(trx, tableOf(target), target.id);
     const cur = await trx.selectFrom('share_members').select(['role', 'source'])
       .where('target_type', '=', target.type).where('target_id', '=', target.id).where('user_id', '=', userId).executeTakeFirst();
     if (!cur) throw new NotFound('member');

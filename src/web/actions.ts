@@ -395,11 +395,12 @@ export async function addIdpForm(_: ActionState, fd: FormData) {
   return run(addIdpAction, fd, () => ({ ok: 'Provider added and enabled.' }));
 }
 
-/** Only fields present in the form change; a blank secret keeps the stored one. */
+/** Only fields present in the form change; a blank secret keeps the stored one, `noSecret` clears it (public client). */
 export const updateIdpAction: Core<void> = (ctx, user, fd) => updateIdp(ctx, currentActor(user), req(fd, 'id'), {
   ...(fd.has('name') && { name: str(fd, 'name') }),
   ...(fd.has('clientId') && { clientId: str(fd, 'clientId') }),
   ...(str(fd, 'clientSecret') && { clientSecret: str(fd, 'clientSecret') }),
+  ...(fd.has('noSecret') && { clientSecret: '' }),
   ...(fd.has('enabled') && { enabled: str(fd, 'enabled') === '1' }),
 });
 export async function updateIdpForm(_: ActionState, fd: FormData) {

@@ -10,7 +10,8 @@ import type { AddressInfo } from 'node:net';
 import { exportJWK, generateKeyPair, SignJWT, type CryptoKey } from 'jose';
 
 type Claims = Record<string, unknown>;
-export type StubIdp = { issuer: string; close: () => Promise<void>; setClaims: (c: Claims) => void };
+/** `hits` counts requests per path (e.g. how often the JWKS was fetched). */
+export type StubIdp = { issuer: string; close: () => Promise<void>; setClaims: (c: Claims) => void; hits: Record<string, number> };
 
 const subFor = (email: string) => `stub-${crypto.createHash('sha256').update(email).digest('hex').slice(0, 16)}`;
 
@@ -33,8 +34,10 @@ export async function startStubIdp(opts: { port?: number; email?: string; rogueK
     return new URLSearchParams(s);
   };
 
+  const hits: Record<string, number> = {};
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url ?? '/', issuer);
+    hits[url.pathname] = (hits[url.pathname] ?? 0) + 1;
     try {
       if (url.pathname === '/.well-known/openid-configuration') {
         return json(res, 200, {
@@ -84,6 +87,7 @@ export async function startStubIdp(opts: { port?: number; email?: string; rogueK
   const issuer = `http://localhost:${(server.address() as AddressInfo).port}`;
   return {
     issuer,
+    hits,
     setClaims: (c) => { extra = c; },
     close: () => new Promise<void>((resolve, reject) => {
       server.closeAllConnections();
