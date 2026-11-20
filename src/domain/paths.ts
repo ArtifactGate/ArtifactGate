@@ -30,7 +30,7 @@ export function normalizeFilePath(p: string, opts: { anyExtension?: boolean } = 
   for (const seg of p.split('/')) {
     if (seg === '' || seg === '.' || seg === '..') throw bad('empty, "." or ".." segment');
   }
-  if (!opts.anyExtension && (!p.includes('.') || !(ext(p) in TYPES))) throw bad(`extension not allowed (${Object.keys(TYPES).join(', ')})`);
+  if (!opts.anyExtension && (!p.includes('.') || !Object.hasOwn(TYPES, ext(p)))) throw bad(`extension not allowed (${Object.keys(TYPES).join(', ')})`);
   return p;
 }
 
@@ -40,4 +40,5 @@ export function entryPath(kind: 'html' | 'markdown' | 'file', paths: string[]): 
   return kind === 'markdown' ? 'index.md' : 'index.html';
 }
 
-export const contentTypeFor = (p: string): string => (p.includes('.') && TYPES[ext(p)]) || 'application/octet-stream';
+// Object.hasOwn: a name like `x.constructor` must not reach Object.prototype.
+export const contentTypeFor = (p: string): string => (p.includes('.') && Object.hasOwn(TYPES, ext(p)) && TYPES[ext(p)]) || 'application/octet-stream';

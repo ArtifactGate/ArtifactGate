@@ -108,9 +108,10 @@ export function ViewerBody({ frameSrc, title, openLink, pages, file, ...panel }:
         {file?.view === 'download' ? <DownloadCard file={file} /> : file?.view === 'pdf' ? (
           // The only unsandboxed frame: browsers won't show PDFs in sandboxed frames. The content host serves
           // this response as application/pdf + nosniff, framed by the app only (src/content/serve.ts).
-          <iframe id={FRAME_ID} className="size-full border-0 bg-white" title={title} src={frame.src} referrerPolicy="no-referrer" />
+          <iframe key="pdf" id={FRAME_ID} className="size-full border-0 bg-white" title={title} src={frame.src} referrerPolicy="no-referrer" />
         ) : (
           <iframe
+            key="sandboxed" // never reuse the unsandboxed PDF frame element for other content
             id={FRAME_ID}
             className={cn('size-full border-0', file?.view === 'media' ? 'bg-zinc-900' : 'bg-white')}
             title={title}

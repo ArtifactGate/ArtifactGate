@@ -38,7 +38,8 @@ export async function loadViewer(ctx: Ctx, actor: Actor, input: { artifactId: st
     version,
     versions,
     breadcrumb: { entity, ...(project && { project }) },
-    frameSrc: contentUrl(ctx.config, { versionId: version.id, token, path: '' }),
+    // A file artifact's page in a subfolder opens at its real path, so its relative links resolve.
+    frameSrc: contentUrl(ctx.config, { versionId: version.id, token, path: artifact.kind === 'file' && files[0] && fileView(files[0].contentType) === 'inline' ? files[0].path : '' }),
     role,
     canMove,
     ...(artifact.kind === 'file' && files[0] && {

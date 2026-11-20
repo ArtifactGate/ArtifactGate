@@ -72,6 +72,10 @@ describe('mcp tools', () => {
     const bad = await call(c, 'publish_artifact', { entity: 'acme', title: 'Bad', kind: 'file', content: 'x' });
     expect(bad.isError).toBe(true);
     expect(bad.content[0].text).toMatch(/file artifact takes files/);
+    // Updating the image with text content: the text gets its own name (and type), never the old .png name.
+    json(await call(c, 'update_artifact', { artifact_id: pub.artifact_id, content: '# notes', path: 'notes.md' }));
+    const v2 = json(await call(c, 'get_artifact', { artifact_id: pub.artifact_id }));
+    expect(v2).toMatchObject({ version: 2, files: [{ path: 'notes.md', content_type: 'text/markdown; charset=utf-8' }], entry_text: '# notes' });
   });
 
   it('update returns version 2; read_artifact_file reads old version', async () => {

@@ -106,4 +106,23 @@ describe('file artifacts', () => {
     expect(rows.find((r) => r.artifact_id === txt.artifact.id)?.body_text).toContain('beacon');
     expect(rows.find((r) => r.artifact_id === bin.artifact.id)?.body_text ?? '').toBe('');
   });
+
+  it('odd names (no dot, dotfile, prototype words) are plain downloads', async () => {
+    const { contentTypeFor } = await import('@/domain/paths');
+    expect(['Makefile', '.htaccess', 'x.constructor', 'y.__proto__'].map(contentTypeFor)).toEqual(Array(4).fill('application/octet-stream'));
+    const { version } = await publish('x.constructor', 'data');
+    expect((await serve(version.id)).headers.get('content-disposition')).toMatch(/^attachment/);
+  });
+
+  it('an HTML file in a subfolder opens at its real path (relative links resolve)', async () => {
+    const { artifact } = await publish('docs/a.html', '<a href="b.html">b</a>');
+    expect((await loadViewer(ctx, { userId: 'm' }, { artifactId: artifact.id })).frameSrc).toMatch(/\/t\/[^/]+\/docs\/a\.html$/);
+    const { artifact: img } = await publish('shots/x.png', PNG);
+    expect((await loadViewer(ctx, { userId: 'm' }, { artifactId: img.id })).frameSrc).toMatch(/\/t\/[^/]+\/$/); // media page at the root
+  });
+
+  it('a site updated with a single binary file fails cleanly', async () => {
+    const site = await publishArtifact(ctx, { userId: 'm' }, { entityId: 'e1', title: 's', kind: 'html', files: [{ path: 'index.html', content: 'x', encoding: 'utf8' }] });
+    await expect(updateArtifact(ctx, { userId: 'm' }, { artifactId: site.artifact.id, files: [{ path: 'shot.png', ...b64(PNG) }] })).rejects.toThrow(/needs an index.html/);
+  });
 });

@@ -33,6 +33,13 @@ function toFiles(kind: 'html' | 'markdown' | 'file', a: { content?: string; file
   return a.content !== undefined ? [{ path: kind === 'html' ? 'index.html' : 'index.md', content: a.content, encoding: 'utf8' }] : a.files!;
 }
 
+/** A `file` artifact updated with text `content`: the given name, else the current one (never a .png name for text). */
+function fileUpdatePath(given: string | undefined, current: string | undefined): string {
+  if (given) return given;
+  if (!current) throw new InvalidInput('pass path: the file name for this content');
+  return current;
+}
+
 /** One MCP server per request/actor; tools are thin wrappers over src/domain. */
 export function buildMcpServer(ctx: Ctx, actor: Actor): McpServer {
   const server = new McpServer({ name: 'artifactgate', version: '0.1.0' });
@@ -142,13 +149,16 @@ export function buildMcpServer(ctx: Ctx, actor: Actor): McpServer {
 
   server.registerTool('update_artifact', {
     description: 'Publish a new version of an existing artifact. Old versions are kept.',
-    inputSchema: { artifact_id: z.string(), ...body, expected_version: expectedVersion },
+    inputSchema: {
+      artifact_id: z.string(), ...body, expected_version: expectedVersion,
+      path: z.string().optional().describe('Kind "file" with `content`: the file name for it (default: the current name). ag update sends it'),
+    },
   }, run(async (a) => {
     publishAllowed();
     const { artifact, files: current } = await getArtifact(ctx, actor, { artifactId: a.artifact_id });
     // A `file` artifact updated with text `content` keeps its file name (e.g. `ag update` with a .txt or .csv).
-    const files = artifact.kind === 'file' && a.content !== undefined && a.files === undefined && current[0]
-      ? [{ path: current[0].path, content: a.content, encoding: 'utf8' as const }]
+    const files = artifact.kind === 'file' && a.content !== undefined && a.files === undefined
+      ? [{ path: fileUpdatePath(a.path, current[0]?.path), content: a.content, encoding: 'utf8' as const }]
       : toFiles(artifact.kind, a);
     const version = await updateArtifact(ctx, actor, { artifactId: a.artifact_id, files, message: a.message, expectedVersion: a.expected_version });
     return { artifact_id: a.artifact_id, version: version.number, url: await artifactUrlById(a.artifact_id) };
@@ -170,7 +180,7 @@ export function buildMcpServer(ctx: Ctx, actor: Actor): McpServer {
   }));
 
   server.registerTool('get_artifact', {
-    description: 'Artifact metadata, file list, and the entry file text for one version (latest by default).',
+    description: 'Artifact metadata, file list, and the entry file text for one version (latest by default). entry_text is null when the entry is binary (a "file" artifact\'s image, PDF, …): read it with read_artifact_file.',
     inputSchema: { artifact_id: z.string(), version: z.number().int().positive().optional() },
   }, run(async (a) => {
     const { artifact, version, files } = await getArtifact(ctx, actor, { artifactId: a.artifact_id, version: a.version });

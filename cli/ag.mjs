@@ -187,7 +187,10 @@ export async function main(argv, io = {}) {
       }
       case 'update': {
         const id = need(pos[0], '<artifact_id>');
-        const { body } = await readBody(need(pos[1], '<file|dir>'), (m) => stderr(`ag: ${m}\n`));
+        const src = need(pos[1], '<file|dir>');
+        const { body } = await readBody(src, (m) => stderr(`ag: ${m}\n`));
+        // A text file sent as content carries its own name, so a file artifact keeps the right name and type.
+        if (body.content !== undefined) body.path = path.basename(src);
         call = ['update_artifact', { artifact_id: id, ...body, ...(o.message ? { message: o.message } : {}), expected_version: int(o.expect, 'expect') }];
         break;
       }
