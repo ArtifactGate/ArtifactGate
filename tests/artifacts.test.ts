@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Ctx } from '@/domain/ctx';
-import { getArtifact, listArtifacts, listVersions, publishArtifact, readArtifactFile, restoreVersion, updateArtifact, type FileInput } from '@/domain/artifacts';
+import { downloadVersion, getArtifact, listArtifacts, listVersions, publishArtifact, readArtifactFile, restoreVersion, updateArtifact, type FileInput } from '@/domain/artifacts';
 import { createProject } from '@/domain/projects';
 import { Conflict, Forbidden, InvalidInput, NotFound } from '@/domain/errors';
 import { seed, testCtx } from './helpers/seed';
@@ -244,5 +244,27 @@ describe('version tools', () => {
     expect(list[0]).toMatchObject({ message: null });
     expect(typeof list[0].author).toBe('string');
     await expect(listVersions(ctx, { userId: 'stranger' }, { artifactId: id })).rejects.toBeInstanceOf(NotFound);
+  });
+
+  it('downloadVersion: one file raw, several files as zip, any version', async () => {
+    const { artifact: md } = await publishArtifact(ctx, m, { entityId: 'e1', projectId: 'p1', title: 'Notes', kind: 'markdown', files: [{ path: 'index.md', content: '# n', encoding: 'utf8' }] });
+    const one = await downloadVersion(ctx, { userId: 'v' }, { artifactId: md.id });
+    expect(one).toMatchObject({ filename: 'notes-v1.md' });
+    expect(one.contentType).toMatch(/^text\/markdown/);
+    expect(new TextDecoder().decode(one.bytes)).toBe('# n');
+
+    const id = await twoVersions();
+    const latest = await downloadVersion(ctx, m, { artifactId: id });
+    expect(latest.filename).toBe('v-v2.html');
+    const v1 = await downloadVersion(ctx, m, { artifactId: id, version: 1 });
+    expect(v1).toMatchObject({ filename: 'v-v1.zip', contentType: 'application/zip' });
+    expect(Buffer.from(v1.bytes.subarray(0, 4)).toString('hex')).toBe('504b0304');
+  });
+
+  it('downloadVersion: strangers and deleted artifacts get NotFound', async () => {
+    const id = await twoVersions();
+    await expect(downloadVersion(ctx, { userId: 'stranger' }, { artifactId: id })).rejects.toBeInstanceOf(NotFound);
+    await ctx.db.updateTable('artifacts').set({ deleted_at: new Date().toISOString() }).where('id', '=', id).execute();
+    await expect(downloadVersion(ctx, m, { artifactId: id })).rejects.toBeInstanceOf(NotFound);
   });
 });

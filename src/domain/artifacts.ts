@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import { sql, type Transaction } from 'kysely';
 import { extractSearchText } from '@/content/search-text';
+import { zip } from '@/content/zip';
 import type { ArtifactsTable, DB, VersionsTable } from '@/db/types';
 import { effectiveRole, isEntityMember, isInstanceAdmin, requireEntityCreator, requireRole, visibleProjectId } from './access';
 import { recordAudit } from './audit';
@@ -171,6 +172,23 @@ export async function readArtifactFile(ctx: Ctx, actor: Actor, input: { artifact
   const bytes = await ctx.blobs.get(f.sha256);
   if (!bytes) throw new Error(`blob ${f.sha256} missing from storage`);
   return { bytes, contentType: f.contentType };
+}
+
+/** A version as one download (viewer+): a single file as itself, several files as a ZIP keeping their paths. */
+export async function downloadVersion(ctx: Ctx, actor: Actor, input: { artifactId: string; version?: number }): Promise<{ filename: string; contentType: string; bytes: Uint8Array }> {
+  const { artifact, version, files } = await getArtifact(ctx, actor, input);
+  const read = async (f: FileMeta) => {
+    const bytes = await ctx.blobs.get(f.sha256);
+    if (!bytes) throw new Error(`blob ${f.sha256} missing from storage`);
+    return bytes;
+  };
+  const base = `${artifact.slug}-v${version.number}`;
+  if (files.length === 1) {
+    const ext = /\.[A-Za-z0-9]+$/.exec(files[0].path)?.[0] ?? '';
+    return { filename: `${base}${ext}`, contentType: files[0].contentType, bytes: await read(files[0]) };
+  }
+  const entries = await Promise.all(files.map(async (f) => ({ path: f.path, bytes: await read(f), mtime: new Date(version.created_at) })));
+  return { filename: `${base}.zip`, contentType: 'application/zip', bytes: zip(entries) };
 }
 
 /** Artifacts the actor can view. Mirrors effectiveRole's rules in SQL; project_id is null where the project is hidden. */
