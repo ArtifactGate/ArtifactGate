@@ -35,7 +35,7 @@ const LABELS: Record<string, string> = {
   'invite.created': 'Invited', 'invite.accepted': 'Accepted invite', 'invite.revoked': 'Revoked invite',
   'artifact.published': 'Published artifact', 'artifact.versioned': 'Published new version', 'artifact.moved': 'Moved artifact',
   'artifact.deleted': 'Deleted artifact', 'artifact.restored': 'Restored artifact', 'artifact.purged': 'Purged artifact',
-  'project.created': 'Created project',
+  'project.created': 'Created project', 'project.renamed': 'Renamed project', 'project.archived': 'Archived project', 'project.unarchived': 'Unarchived project',
   'comment.created': 'Commented', 'comment.edited': 'Edited comment', 'comment.deleted': 'Deleted comment',
   'comment.resolved': 'Resolved comment', 'comment.reopened': 'Reopened comment',
   'dispatch.queued': 'Sent feedback to agent', 'dispatch.claimed': 'Agent claimed feedback',

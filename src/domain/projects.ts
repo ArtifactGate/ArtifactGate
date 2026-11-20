@@ -2,10 +2,10 @@ import crypto from 'node:crypto';
 import { effectiveRole, isEntityMember, isInstanceAdmin, requireEntityCreator, requireRole, type Role } from './access';
 import { recordAudit } from './audit';
 import type { Actor, Ctx } from './ctx';
-import { InvalidInput, NotFound } from './errors';
+import { Conflict, InvalidInput, NotFound } from './errors';
 import { slugify, uniqueSlug } from './slug';
 
-export type Project = { id: string; entity_id: string; slug: string; name: string; created_by: string; created_at: string };
+export type Project = { id: string; entity_id: string; slug: string; name: string; created_by: string; created_at: string; archived_at: string | null };
 
 export async function createProject(ctx: Ctx, actor: Actor, input: { entityId: string; name: string; slug?: string; exactSlug?: boolean }): Promise<Project> {
   await requireEntityCreator(ctx, actor, input.entityId);
@@ -15,7 +15,7 @@ export async function createProject(ctx: Ctx, actor: Actor, input: { entityId: s
   const slug = input.exactSlug ? base : await uniqueSlug(base, async (s) =>
     !!(await ctx.db.selectFrom('projects').select('id').where('entity_id', '=', input.entityId).where('slug', '=', s).executeTakeFirst()));
   const now = new Date().toISOString();
-  const project: Project = { id: crypto.randomUUID(), entity_id: input.entityId, slug, name, created_by: actor.userId, created_at: now };
+  const project: Project = { id: crypto.randomUUID(), entity_id: input.entityId, slug, name, created_by: actor.userId, created_at: now, archived_at: null };
   await ctx.db.transaction().execute(async (trx) => {
     await trx.insertInto('projects').values(project).execute();
     await trx.insertInto('share_members').values({ target_type: 'project', target_id: project.id, user_id: actor.userId, role: 'owner', source: 'direct', created_at: now }).execute();
@@ -65,4 +65,38 @@ export async function getProject(ctx: Ctx, actor: Actor, projectId: string): Pro
   const p = await ctx.db.selectFrom('projects as p').innerJoin('entities as e', 'e.id', 'p.entity_id')
     .selectAll('p').select(['e.slug as entity_slug', 'e.name as entity_name']).where('p.id', '=', projectId).executeTakeFirstOrThrow();
   return { ...p, role };
+}
+
+/** Owners change a project's display name; the slug (and so every link) stays. */
+export async function renameProject(ctx: Ctx, actor: Actor, input: { projectId: string; name: string }): Promise<void> {
+  await requireRole(ctx, actor, { type: 'project', id: input.projectId }, 'owner');
+  const name = input.name.trim();
+  if (!name) throw new InvalidInput('name required', 'name');
+  const p = await ctx.db.selectFrom('projects').select(['entity_id', 'name']).where('id', '=', input.projectId).executeTakeFirstOrThrow();
+  if (p.name === name) return;
+  await ctx.db.transaction().execute(async (trx) => {
+    await trx.updateTable('projects').set({ name }).where('id', '=', input.projectId).execute();
+    await recordAudit(ctx, { actor, action: 'project.renamed', targetType: 'project', targetId: input.projectId, entityId: p.entity_id, metadata: { from: p.name, to: name } }, trx);
+  });
+}
+
+/** Archive (hidden from the entity list, no new work) or unarchive a project. Owners only; a no-op when already in that state. */
+export async function setProjectArchived(ctx: Ctx, actor: Actor, input: { projectId: string; archived: boolean }): Promise<void> {
+  await requireRole(ctx, actor, { type: 'project', id: input.projectId }, 'owner');
+  const p = await ctx.db.selectFrom('projects').select(['entity_id', 'archived_at']).where('id', '=', input.projectId).executeTakeFirstOrThrow();
+  if (!!p.archived_at === input.archived) return;
+  await ctx.db.transaction().execute(async (trx) => {
+    await trx.updateTable('projects').set({ archived_at: input.archived ? new Date().toISOString() : null }).where('id', '=', input.projectId).execute();
+    await recordAudit(ctx, { actor, action: input.archived ? 'project.archived' : 'project.unarchived', targetType: 'project', targetId: input.projectId, entityId: p.entity_id }, trx);
+  });
+}
+
+/**
+ * Refuses new work (new artifacts, versions, moves in) for an archived project. Callers have already checked the
+ * actor's role on it, so the refusal reveals nothing they can't see. `db` may be a transaction.
+ */
+export async function assertProjectActive(db: Pick<Ctx['db'], 'selectFrom'>, projectId: string | null): Promise<void> {
+  if (!projectId) return;
+  const p = await db.selectFrom('projects').select('archived_at').where('id', '=', projectId).executeTakeFirst();
+  if (p?.archived_at) throw new Conflict('project is archived');
 }

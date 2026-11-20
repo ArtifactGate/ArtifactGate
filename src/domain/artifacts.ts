@@ -8,6 +8,7 @@ import { recordAudit } from './audit';
 import type { Actor, Ctx } from './ctx';
 import { Conflict, Forbidden, InvalidInput, NotFound } from './errors';
 import { contentTypeFor, isTextPath, normalizeFilePath } from './paths';
+import { assertProjectActive } from './projects';
 import { slugify, uniqueSlug } from './slug';
 
 export type FileInput = { path: string; content: string; encoding: 'utf8' | 'base64' };
@@ -66,6 +67,7 @@ export async function publishArtifact(
     await requireRole(ctx, actor, { type: 'project', id: input.projectId }, 'editor');
     const p = await ctx.db.selectFrom('projects').select('entity_id').where('id', '=', input.projectId).executeTakeFirstOrThrow();
     if (p.entity_id !== input.entityId) throw new InvalidInput('project belongs to a different entity', 'project');
+    await assertProjectActive(ctx.db, input.projectId);
   } else {
     await requireEntityCreator(ctx, actor, input.entityId);
   }
@@ -105,6 +107,8 @@ async function insertVersion(
   const now = new Date().toISOString();
   return ctx.db.transaction().execute(async (trx) => {
     await trx.updateTable('artifacts').set({ updated_at: now }).where('id', '=', input.artifactId).execute();
+    const { project_id } = await trx.selectFrom('artifacts').select('project_id').where('id', '=', input.artifactId).executeTakeFirstOrThrow();
+    await assertProjectActive(trx, project_id); // inside the lock: an archive that commits first wins
     const { max } = await trx.selectFrom('versions').select(sql<number>`coalesce(max(number), 0)`.as('max')).where('artifact_id', '=', input.artifactId).executeTakeFirstOrThrow();
     const current = Number(max);
     if (input.expectedVersion !== undefined && input.expectedVersion !== current) throw new Conflict(`artifact is at v${current}, not v${input.expectedVersion}`);
@@ -288,6 +292,7 @@ export async function moveArtifact(ctx: Ctx, actor: Actor, input: { artifactId: 
     const target = await ctx.db.selectFrom('projects').select('entity_id').where('id', '=', input.toProjectId).executeTakeFirst();
     if (target && target.entity_id !== art.entity_id) throw new InvalidInput('artifacts can only move within their entity', 'project');
     await requireRole(ctx, actor, { type: 'project', id: input.toProjectId }, 'editor');
+    await assertProjectActive(ctx.db, input.toProjectId);
   }
   let owner = art.created_by;
   if (!input.toProjectId) {
