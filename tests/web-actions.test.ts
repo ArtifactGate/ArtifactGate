@@ -69,6 +69,9 @@ describe('web action cores', () => {
     expect((await ctx.db.selectFrom('share_members').select('role').where('user_id', '=', 'bob').executeTakeFirstOrThrow()).role).toBe('editor');
     expect(await ctx.db.selectFrom('invites').select('id').execute()).toEqual([]);
     await expect(setShareRoleAction(ctx, as('bob'), form({ type: 'project', id: 'p1', userId: 'alice', role: 'viewer' }))).rejects.toBeInstanceOf(Forbidden);
+    await seed(ctx.db).user('carol');
+    await expect(setShareRoleAction(ctx, as('alice'), form({ type: 'project', id: 'p1', userId: 'carol', role: 'viewer' }))).rejects.toBeInstanceOf(NotFound);
+    expect(await ctx.db.selectFrom('share_members').select('user_id').where('user_id', '=', 'carol').execute()).toEqual([]); // never adds
   });
 
   it('createTokenAction returns token once and snippets containing APP_URL/mcp', async () => {

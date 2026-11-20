@@ -161,7 +161,7 @@ export function PagesSidebar({ pages, frameSrc }: { pages: string[]; frameSrc: s
   useEffect(() => {
     if (!(narrow && overlay)) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
+      if (e.key === 'Escape' && !e.defaultPrevented) { // a dialog above us handled it already
         focusNext.current = 'button';
         setOverlay(false);
       }
@@ -184,7 +184,10 @@ export function PagesSidebar({ pages, frameSrc }: { pages: string[]; frameSrc: s
     const f = frameElement();
     if (f) f.src = pageUrl(frameSrc, p);
     setCurrent(p);
-    if (narrow) setOverlay(false);
+    if (narrow) {
+      focusNext.current = 'button'; // the overlay closes: keep keyboard focus on the Pages button, not <body>
+      setOverlay(false);
+    }
   };
 
   if (!open) {

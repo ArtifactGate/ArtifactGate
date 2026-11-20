@@ -1,3 +1,4 @@
+import { lockRow } from '@/db/lock';
 import crypto from 'node:crypto';
 import { sql, type Transaction } from 'kysely';
 import { extractSearchText } from '@/content/search-text';
@@ -303,6 +304,7 @@ export async function moveArtifact(ctx: Ctx, actor: Actor, input: { artifactId: 
   }
   const now = new Date().toISOString();
   await ctx.db.transaction().execute(async (trx) => {
+    await lockRow(trx, 'artifacts', input.artifactId); // artifact before project, the same order as insertVersion
     await assertProjectActiveLocked(trx, input.toProjectId); // re-checked under the project lock
     await trx.updateTable('artifacts').set({ project_id: input.toProjectId, updated_at: now }).where('id', '=', input.artifactId).execute();
     if (!input.toProjectId) {

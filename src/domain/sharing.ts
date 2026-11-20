@@ -40,7 +40,8 @@ export async function listShareMembers(ctx: Ctx, actor: Actor, target: Target) {
 
 const tableOf = (t: Target): 'projects' | 'artifacts' => (t.type === 'project' ? 'projects' : 'artifacts');
 
-export async function setShareMember(ctx: Ctx, actor: Actor, target: Target, userId: string, role: string): Promise<void> {
+/** `onlyExisting`: a role change for someone already on the list; NotFound('member') instead of adding them. */
+export async function setShareMember(ctx: Ctx, actor: Actor, target: Target, userId: string, role: string, opts: { onlyExisting?: boolean } = {}): Promise<void> {
   if (!ROLES.includes(role)) throw new InvalidInput(`role must be one of ${ROLES.join(', ')}`, 'role');
   const { entityId, needsOwner } = await authorize(ctx, actor, target, 'owner', true);
   const user = await ctx.db.selectFrom('users').select('id').where('id', '=', userId).executeTakeFirst();
@@ -50,6 +51,7 @@ export async function setShareMember(ctx: Ctx, actor: Actor, target: Target, use
     if (needsOwner) await lockRow(trx, tableOf(target), target.id); // last-owner check below is read-then-write
     const cur = await trx.selectFrom('share_members').select('role')
       .where('target_type', '=', target.type).where('target_id', '=', target.id).where('user_id', '=', userId).executeTakeFirst();
+    if (opts.onlyExisting && !cur) throw new NotFound('member');
     if (needsOwner && cur?.role === 'owner' && role !== 'owner' && (await owners(trx, target)) <= 1) {
       throw new Conflict('cannot demote the last owner; add another owner first');
     }

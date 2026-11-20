@@ -298,7 +298,8 @@ export async function shareForm(_: ActionState, fd: FormData) {
 
 /** Role change for someone already on the list: by user id, never by email (an unverified account's email would
  * look unknown and turn the change into an invite). setShareMember checks owner rights first. */
-export const setShareRoleAction: Core<void> = (ctx, user, fd) => setShareMember(ctx, currentActor(user), target(fd), req(fd, 'userId'), req(fd, 'role'));
+export const setShareRoleAction: Core<void> = (ctx, user, fd) =>
+  setShareMember(ctx, currentActor(user), target(fd), req(fd, 'userId'), req(fd, 'role'), { onlyExisting: true }); // never adds anyone
 export async function setShareRoleForm(_: ActionState, fd: FormData) {
   'use server';
   return run(setShareRoleAction, fd, () => ({ ok: 'Access updated.' }));
