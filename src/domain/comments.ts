@@ -1,3 +1,4 @@
+import { inChunks } from '@/db/chunks';
 import crypto from 'node:crypto';
 import { sql } from 'kysely';
 import type { CommentsTable } from '@/db/types';
@@ -191,18 +192,16 @@ export async function listThreads(ctx: Ctx, actor: Actor, input: { artifactId: s
 
 /**
  * Per artifact: open threads (unresolved roots, as listThreads shows them) and the newest live comment or reply. No access check:
- * callers pass ids they already got from listArtifacts. One grouped query per 500 ids.
+ * callers pass ids they already got from listArtifacts. One grouped query per chunk of ids (`inChunks`).
  */
 export async function commentStats(ctx: Ctx, artifactIds: string[]): Promise<Map<string, { open: number; last: string | null }>> {
   const out = new Map<string, { open: number; last: string | null }>();
-  for (let i = 0; i < artifactIds.length; i += 500) {
-    const rows = await ctx.db.selectFrom('comments')
-      .select(['artifact_id',
-        // A root deleted after it got replies stays as a placeholder thread and still counts, as in listThreads.
-        sql<number>`sum(case when parent_id is null and resolved_at is null then 1 else 0 end)`.as('open'),
-        sql<string | null>`max(case when deleted_at is null then created_at end)`.as('last')])
-      .where('artifact_id', 'in', artifactIds.slice(i, i + 500)).groupBy('artifact_id').execute();
-    for (const r of rows) out.set(r.artifact_id, { open: Number(r.open ?? 0), last: r.last ?? null });
-  }
+  const rows = await inChunks(artifactIds, (chunk) => ctx.db.selectFrom('comments')
+    .select(['artifact_id',
+      // A root deleted after it got replies stays as a placeholder thread and still counts, as in listThreads.
+      sql<number>`sum(case when parent_id is null and resolved_at is null then 1 else 0 end)`.as('open'),
+      sql<string | null>`max(case when deleted_at is null then created_at end)`.as('last')])
+    .where('artifact_id', 'in', chunk).groupBy('artifact_id').execute());
+  for (const r of rows) out.set(r.artifact_id, { open: Number(r.open ?? 0), last: r.last ?? null });
   return out;
 }

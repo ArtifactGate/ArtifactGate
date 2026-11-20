@@ -1,3 +1,4 @@
+import { inChunks } from '@/db/chunks';
 import { isInstanceAdmin } from './access';
 import { recordAudit } from './audit';
 import type { Actor, Ctx } from './ctx';
@@ -31,7 +32,7 @@ const LABELS: Record<string, string> = {
   'user.created': 'User created', 'user.deactivated': 'Deactivated user', 'user.reactivated': 'Reactivated user',
   'user.promoted_instance_admin': 'Made instance admin', 'user.tokens_forbidden': 'Turned off API tokens', 'user.tokens_allowed': 'Allowed API tokens',
   'token.created': 'Created API token', 'token.revoked': 'Revoked API token',
-  'share.set': 'Shared', 'share.removed': 'Removed access', 'share.owner_downgraded': 'Downgraded an owner',
+  'share.set': 'Shared', 'share.builtin': 'Shared the User guide', 'share.removed': 'Removed access', 'share.owner_downgraded': 'Downgraded an owner',
   'invite.created': 'Invited', 'invite.accepted': 'Accepted invite', 'invite.revoked': 'Revoked invite',
   'artifact.published': 'Published artifact', 'artifact.versioned': 'Published new version', 'artifact.moved': 'Moved artifact',
   'artifact.deleted': 'Deleted artifact', 'artifact.restored': 'Restored artifact', 'artifact.purged': 'Purged artifact',
@@ -111,12 +112,6 @@ function query(ctx: Ctx, scope: AuditScope, f: AuditFilter) {
   return q.orderBy('ev.at', 'desc').orderBy('ev.id', 'desc');
 }
 
-/** IN-list lookups in chunks: SQLite and Postgres cap bound parameters (~32k / 65k), exports can exceed that. */
-async function inChunks<T>(ids: string[], run: (chunk: string[]) => Promise<T[]>): Promise<T[]> {
-  const out: T[] = [];
-  for (let i = 0; i < ids.length; i += 1000) out.push(...await run(ids.slice(i, i + 1000)));
-  return out;
-}
 
 type Raw = Awaited<ReturnType<ReturnType<typeof query>['execute']>>[number];
 

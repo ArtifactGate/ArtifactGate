@@ -5,7 +5,7 @@ import type { Actor, Ctx } from '@/domain/ctx';
 import { listEntities, resolveEntity } from '@/domain/entities';
 import { addComment, listThreads, replyComment, setResolved } from '@/domain/comments';
 import { claimDispatch, completeDispatch, countPendingDispatches, listDispatches, pendingDispatchesForArtifact } from '@/domain/dispatch';
-import { assertCanUseTags, matchesTags, setTags, tagsFor } from '@/domain/tags';
+import { assertCanUseTags, checkTagNames, matchesTags, setTags, tagsFor } from '@/domain/tags';
 import { DomainError, InvalidInput } from '@/domain/errors';
 import { artifactPath, artifactPathById } from '@/domain/locate';
 import { isTextPath } from '@/domain/paths';
@@ -126,7 +126,10 @@ export function buildMcpServer(ctx: Ctx, actor: Actor): McpServer {
     const files = toFiles(a.kind, a);
     validateArtifactInput(ctx, { title: a.title, kind: a.kind, files }); // before any side effect such as creating the project
     const e = await resolveEntity(ctx, actor, a.entity);
-    if (a.tags?.length) await assertCanUseTags(ctx, actor, e.id, a.tags);
+    if (a.tags?.length) {
+      checkTagNames(a.tags); // names and count first: nothing is published when the tag list would be refused
+      await assertCanUseTags(ctx, actor, e.id, a.tags);
+    }
     const p = a.project ? await resolveProject(ctx, actor, { entityId: e.id, projectSlug: a.project, createIfMissing: true }) : undefined;
     const { artifact, version } = await publishArtifact(ctx, actor, { entityId: e.id, projectId: p?.id, title: a.title, kind: a.kind, files, message: a.message });
     const tags = a.tags?.length ? await setTags(ctx, actor, { target: { type: 'artifact', id: artifact.id }, names: a.tags }) : [];

@@ -116,6 +116,38 @@ describe('ag cli', () => {
     expect((await ag(['search', 'x', '--limit', '0'])).code).toBe(2);
   });
 
+  it('skips symlinks in a published folder and says so; refuses an empty --quote; no stack for local file errors', async () => {
+    const site = path.join(dir, 'linked');
+    await fs.mkdir(site);
+    await fs.writeFile(path.join(site, 'index.html'), '<h1>x</h1>');
+    await fs.writeFile(path.join(dir, 'secret.txt'), 'outside the folder');
+    await fs.symlink(path.join(dir, 'secret.txt'), path.join(site, 'secret.txt'));
+    const pub = await ag(['publish', site, '--entity', 'acme', '--title', 'Linked']);
+    expect(pub.code).toBe(0);
+    expect(pub.err).toMatch(/skipped 1 symlink\(s\), not followed: secret\.txt/);
+    const files = (await ag(['get', pub.json().artifact_id])).json().files.map((f: { path: string }) => f.path);
+    expect(files).toEqual(['index.html']);
+
+    const empty = await ag(['comment', pub.json().artifact_id, 'x', '--quote', '', '--file', 'index.html']);
+    expect(empty.code).toBe(2);
+    expect(empty.err).toMatch(/--quote must not be empty/);
+
+    const unreadable = path.join(dir, 'locked');
+    await fs.mkdir(unreadable);
+    await fs.writeFile(path.join(unreadable, 'index.html'), 'x');
+    await fs.chmod(path.join(unreadable, 'index.html'), 0o000);
+    try {
+      const r = await ag(['publish', unreadable, '--entity', 'acme', '--title', 'Locked']);
+      if (process.getuid?.() !== 0) { // root reads anything
+        expect(r.code).toBe(1);
+        expect(r.err).toMatch(/^ag: EACCES/);
+        expect(r.err).not.toMatch(/\n\s+at /);
+      }
+    } finally {
+      await fs.chmod(path.join(unreadable, 'index.html'), 0o600);
+    }
+  });
+
   it('runs the comment loop', async () => {
     const md = path.join(dir, 'p.md');
     await fs.writeFile(md, '# plan text');

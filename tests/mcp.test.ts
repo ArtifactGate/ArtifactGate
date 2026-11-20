@@ -55,6 +55,14 @@ describe('mcp tools', () => {
     expect(json(await call(c, 'list_artifacts', { entity: 'acme', project: 'roadmap' }))).toHaveLength(1);
   });
 
+  it('publish with a tag list that would be refused publishes nothing', async () => {
+    const c = await connect({ userId: 'm' });
+    const tooMany = Array.from({ length: 21 }, (_, i) => `t${i}`);
+    const r = await call(c, 'publish_artifact', { entity: 'acme', title: 'Tagged', kind: 'markdown', content: '# x', tags: tooMany });
+    expect(r.isError).toBe(true);
+    expect(await ctx.db.selectFrom('artifacts').select('id').where('title', '=', 'Tagged').execute()).toEqual([]);
+  });
+
   it('update returns version 2; read_artifact_file reads old version', async () => {
     const c = await connect({ userId: 'm' });
     const { artifact_id } = json(await call(c, 'publish_artifact', { entity: 'acme', title: 'Notes', kind: 'markdown', content: '# one' }));

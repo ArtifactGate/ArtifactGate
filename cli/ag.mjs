@@ -45,8 +45,8 @@ Usage: ag <command> [args] [options]
                                              Claim a queued dispatch and fetch threads
   done <dispatch_id> [-m summary] [--version n]
                                              Mark a feedback dispatch completed
-  tags project <slug> --entity e [tag...]    Replace a project's tags ([] clears)
-  tags artifact <artifact_id> [tag...]       Replace an artifact's tags
+  tags project <slug> --entity e [tag...]    Replace a project's tags (no tags = remove all)
+  tags artifact <artifact_id> [tag...]       Replace an artifact's tags (no tags = remove all)
   tools                                      Raw MCP tool list
 
 Connection: --url/--token, else AG_URL/AG_TOKEN, else ~/.config/artifactgate/config.json
@@ -84,19 +84,21 @@ async function defaultReadConfig(env) {
   }
 }
 
-async function walk(root, rel = '') {
+// Symlinks are never followed (one could point outside the folder, e.g. at ~/.ssh): they are skipped and reported.
+async function walk(root, rel = '', skipped = []) {
   const out = [];
   for (const d of await fs.readdir(path.join(root, rel), { withFileTypes: true })) {
     if (d.name.startsWith('.') || d.name === 'node_modules') continue;
     const r = rel ? `${rel}/${d.name}` : d.name;
-    if (d.isDirectory()) out.push(...(await walk(root, r)));
+    if (d.isSymbolicLink()) skipped.push(r);
+    else if (d.isDirectory()) out.push(...(await walk(root, r, skipped)));
     else if (d.isFile()) out.push(r);
   }
   return out;
 }
 
 /** A text file becomes `content`; a directory becomes `files[]`, all base64 so bytes are stored exactly. */
-async function readBody(p) {
+async function readBody(p, warn = () => {}) {
   const st = await fs.stat(p).catch(() => { throw new Usage(`no such file or directory: ${p}`); });
   if (!st.isDirectory()) {
     if (!SINGLE.test(p)) throw new Usage(`${p}: a single file must be .html, .md or .txt; put other files in a directory with an index.html or index.md`);
@@ -108,7 +110,9 @@ async function readBody(p) {
     }
     return { kind: /\.(md|markdown)$/i.test(p) ? 'markdown' : 'html', body: { content } };
   }
-  const names = await walk(p);
+  const skipped = [];
+  const names = await walk(p, '', skipped);
+  if (skipped.length) warn(`skipped ${skipped.length} symlink(s), not followed: ${skipped.slice(0, 5).join(', ')}${skipped.length > 5 ? ', …' : ''}`);
   const files = await Promise.all(names.map(async (n) => ({ path: n, content: (await fs.readFile(path.join(p, n))).toString('base64'), encoding: 'base64' })));
   return { kind: names.includes('index.md') && !names.includes('index.html') ? 'markdown' : 'html', body: { files } };
 }
@@ -165,7 +169,7 @@ export async function main(argv, io = {}) {
         need(o.entity, '--entity');
         need(o.title, '--title');
         if (o.kind && o.kind !== 'html' && o.kind !== 'markdown') throw new Usage('--kind must be html or markdown');
-        const { kind, body } = await readBody(src);
+        const { kind, body } = await readBody(src, (m) => stderr(`ag: ${m}\n`));
         call = ['publish_artifact', {
           entity: o.entity, title: o.title, kind: o.kind ?? kind, ...body,
           ...(o.project ? { project: o.project } : {}), ...(o.tag ? { tags: o.tag } : {}), ...(o.message ? { message: o.message } : {}),
@@ -174,7 +178,7 @@ export async function main(argv, io = {}) {
       }
       case 'update': {
         const id = need(pos[0], '<artifact_id>');
-        const { body } = await readBody(need(pos[1], '<file|dir>'));
+        const { body } = await readBody(need(pos[1], '<file|dir>'), (m) => stderr(`ag: ${m}\n`));
         call = ['update_artifact', { artifact_id: id, ...body, ...(o.message ? { message: o.message } : {}), expected_version: int(o.expect, 'expect') }];
         break;
       }
@@ -187,6 +191,7 @@ export async function main(argv, io = {}) {
       case 'comments': call = ['list_comments', { artifact_id: need(pos[0], '<artifact_id>'), version: int(o.version, 'version'), unresolved_only: o.unresolved }]; break;
       case 'comment': {
         if ((o.quote === undefined) !== (o.file === undefined)) throw new Usage('--quote and --file go together');
+        if (o.quote !== undefined && !o.quote.trim()) throw new Usage('--quote must not be empty (leave out --quote and --file for a comment on the whole page)');
         call = ['add_comment', {
           artifact_id: need(pos[0], '<artifact_id>'), body: need(pos[1], '<body>'), version: int(o.version, 'version'),
           ...(o.quote ? { anchor: { file: o.file, quote: o.quote } } : {}),
@@ -289,7 +294,9 @@ export async function main(argv, io = {}) {
       stderr(`ag: ${e.message}\nRun "ag help" for usage.\n`);
       return 2;
     }
-    stderr(`ag: ${e instanceof Failure ? e.message : e.stack ?? e}\n`);
+    // Local file errors (EACCES, EISDIR, …) are the user's to fix: the message, not a stack trace.
+    const local = e && typeof e.code === 'string' && typeof e.syscall === 'string';
+    stderr(`ag: ${e instanceof Failure || local ? e.message : e.stack ?? e}\n`);
     return 1;
   }
 }
