@@ -29,7 +29,8 @@ export function rateLimiter({ windowMs, max }: { windowMs: number; max: number }
 export const LIMITS = {
   mcpAuthFailPerIp: { windowMs: 60_000, max: 20 }, // bad bearer tokens per client IP (only with CLIENT_IP_HEADER)
   mcpPerToken: { windowMs: 60_000, max: 120 }, // MCP/CLI calls per API token
-  publishPerUser: { windowMs: 60_000, max: 30 }, // publish + update per user
+  publishPerUser: { windowMs: 60_000, max: 30 }, // publish + update + restore per user (MCP and web)
+  downloadPerUser: { windowMs: 60_000, max: 30 }, // version downloads per user (each may build a ZIP in memory)
   loginStartPerIp: { windowMs: 60_000, max: 20 }, // SSO sign-in starts per client IP (each writes a login attempt row)
 } as const;
 

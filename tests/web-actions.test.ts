@@ -5,7 +5,7 @@ import { Conflict, Forbidden, InvalidInput, NotFound } from '@/domain/errors';
 import { countVersions } from '@/domain/artifacts';
 import { resolveEntity } from '@/domain/entities';
 import { getProject } from '@/domain/projects';
-import { updateIdpAction, renameProjectAction, setProjectArchivedAction, addCommentAction, addIdpAction, cancelDispatchAction, deleteTagAction, enqueueDispatchAction, mergeTagsAction, renameTagAction, setTagsAction, createEntityAction, replyCommentAction, resolveCommentAction, createProjectAction, createTokenAction, deleteArtifactAction, inviteMemberAction, moveArtifactAction, restoreArtifactAction, restoreVersionAction, shareAction } from '@/web/actions';
+import { setShareRoleAction, updateIdpAction, renameProjectAction, setProjectArchivedAction, addCommentAction, addIdpAction, cancelDispatchAction, deleteTagAction, enqueueDispatchAction, mergeTagsAction, renameTagAction, setTagsAction, createEntityAction, replyCommentAction, resolveCommentAction, createProjectAction, createTokenAction, deleteArtifactAction, inviteMemberAction, moveArtifactAction, restoreArtifactAction, restoreVersionAction, shareAction } from '@/web/actions';
 import { seed, testCtx } from './helpers/seed';
 
 let ctx: Ctx;
@@ -58,6 +58,20 @@ describe('web action cores', () => {
     expect(known.inviteUrl).toBeUndefined();
     const m = await ctx.db.selectFrom('share_members').select('role').where('target_id', '=', 'p1').where('user_id', '=', 'bob').executeTakeFirstOrThrow();
     expect(m.role).toBe('editor');
+  });
+
+  it('setShareRoleAction changes an existing member by id, even one whose account is unverified (no invite)', async () => {
+    await seed(ctx.db).project('p1', 'acme', 'alice');
+    await seed(ctx.db).share('project', 'p1', 'alice', 'owner');
+    await seed(ctx.db).share('project', 'p1', 'bob', 'viewer');
+    await ctx.db.insertInto('password_credentials').values({ user_id: 'bob', hash: 'x', pepper_version: 1, updated_at: new Date().toISOString() } as never).execute();
+    await setShareRoleAction(ctx, as('alice'), form({ type: 'project', id: 'p1', userId: 'bob', role: 'editor' }));
+    expect((await ctx.db.selectFrom('share_members').select('role').where('user_id', '=', 'bob').executeTakeFirstOrThrow()).role).toBe('editor');
+    expect(await ctx.db.selectFrom('invites').select('id').execute()).toEqual([]);
+    await expect(setShareRoleAction(ctx, as('bob'), form({ type: 'project', id: 'p1', userId: 'alice', role: 'viewer' }))).rejects.toBeInstanceOf(Forbidden);
+    await seed(ctx.db).user('carol');
+    await expect(setShareRoleAction(ctx, as('alice'), form({ type: 'project', id: 'p1', userId: 'carol', role: 'viewer' }))).rejects.toBeInstanceOf(NotFound);
+    expect(await ctx.db.selectFrom('share_members').select('user_id').where('user_id', '=', 'carol').execute()).toEqual([]); // never adds
   });
 
   it('createTokenAction returns token once and snippets containing APP_URL/mcp', async () => {

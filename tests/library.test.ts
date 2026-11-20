@@ -44,6 +44,9 @@ describe('listLibrary', () => {
 
     const lib = await listLibrary(ctx, { userId: 'me' });
     expect(names(lib.created.projects)).toEqual(['mine']);
+    expect(lib.created.projects[0].archived).toBe(false);
+    await ctx.db.updateTable('projects').set({ archived_at: new Date().toISOString() }).where('id', '=', 'mine').execute();
+    expect((await listLibrary(ctx, { userId: 'me' })).created.projects[0].archived).toBe(true); // flagged, still listed
     expect(titles(lib.created.artifacts)).toEqual(['In mine', 'In theirs', 'Loose mine']);
     const inTheirs = lib.created.artifacts.find((a) => a.title === 'In theirs')!;
     expect(inTheirs).toMatchObject({ entitySlug: 'e1', projectName: 'theirs', kind: 'html' });

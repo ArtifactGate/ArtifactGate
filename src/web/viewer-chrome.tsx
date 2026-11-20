@@ -136,8 +136,39 @@ export function PagesSidebar({ pages, frameSrc }: { pages: string[]; frameSrc: s
   const narrow = useSyncExternalStore(subscribeNarrow, () => window.matchMedia(NARROW).matches, () => true);
   const stored = useSyncExternalStore(subscribeOpen, readOpen, () => null); // wide screens: the remembered choice
   const [overlay, setOverlay] = useState(false); // narrow screens: open over the artifact, never remembered
+  // Crossing the breakpoint drops the overlay state (React's "adjust state on change" pattern, no effect).
+  const [wasNarrow, setWasNarrow] = useState(narrow);
+  if (wasNarrow !== narrow) {
+    setWasNarrow(narrow);
+    setOverlay(false);
+  }
   const open = narrow ? overlay : (stored ?? true);
-  const setOpen = (v: boolean) => (narrow ? setOverlay(v) : writeOpen(v));
+  // Keyboard users follow the toggle: into the list on open (current page), back to the Pages button on close.
+  const focusNext = useRef<'list' | 'button' | null>(null);
+  const navRef = useRef<HTMLElement>(null);
+  const showRef = useRef<HTMLButtonElement>(null);
+  const setOpen = (v: boolean) => {
+    focusNext.current = v ? 'list' : 'button';
+    if (narrow) setOverlay(v);
+    else writeOpen(v);
+  };
+  useEffect(() => {
+    const target = focusNext.current;
+    focusNext.current = null;
+    if (target === 'list') (navRef.current?.querySelector<HTMLElement>('[aria-current="page"]') ?? navRef.current?.querySelector<HTMLElement>('button'))?.focus();
+    if (target === 'button') showRef.current?.focus();
+  }, [open]);
+  useEffect(() => {
+    if (!(narrow && overlay)) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !e.defaultPrevented) { // a dialog above us handled it already
+        focusNext.current = 'button';
+        setOverlay(false);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [narrow, overlay]);
 
   useEffect(() => {
     const onMessage = (e: MessageEvent) => {
@@ -153,12 +184,16 @@ export function PagesSidebar({ pages, frameSrc }: { pages: string[]; frameSrc: s
     const f = frameElement();
     if (f) f.src = pageUrl(frameSrc, p);
     setCurrent(p);
-    if (narrow) setOverlay(false);
+    if (narrow) {
+      focusNext.current = 'button'; // the overlay closes: keep keyboard focus on the Pages button, not <body>
+      setOverlay(false);
+    }
   };
 
   if (!open) {
     return (
       <Button
+        ref={showRef}
         variant="outline"
         size="sm"
         onClick={() => setOpen(true)}
@@ -173,6 +208,7 @@ export function PagesSidebar({ pages, frameSrc }: { pages: string[]; frameSrc: s
     <>
       {narrow && <button type="button" tabIndex={-1} aria-hidden="true" className="absolute inset-0 z-20 bg-black/35" onClick={() => setOpen(false)} />}
       <nav
+        ref={navRef}
         aria-label="Pages"
         className={cn('flex w-56 shrink-0 flex-col gap-0.5 overflow-y-auto border-r bg-background p-2', narrow && 'absolute inset-y-0 left-0 z-30 w-72 shadow-xl')}
       >

@@ -48,5 +48,7 @@ describe('tokenExpiry', () => {
       folder('x/y'), page('x/y/z.md', 'z', true),
     ]);
     expect(groupPages(['index.html', 'about.html'], 'index.html')).toEqual([page('index.html', 'Start'), page('about.html', 'about')]);
+    const folders = groupPages(['index.md', 'guide-old/a.md', 'guide/sub/b.md', 'guide/c.md'], 'index.md').filter((r) => r.kind === 'folder');
+    expect(folders.map((r) => (r as { folder: string }).folder)).toEqual(['guide', 'guide/sub', 'guide-old']);
   });
 });

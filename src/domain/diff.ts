@@ -73,8 +73,8 @@ export async function diffVersions(ctx: Ctx, actor: Actor, input: { artifactId: 
   const after = new Map(b.files.map((f) => [f.path, f]));
   // Renames: a removed path whose exact content reappears at an added path. One-to-one, in path order.
   const renamedFrom = new Map<string, string>();
-  const added = [...after.values()].filter((f) => !before.has(f.path)).sort((p, q) => p.path.localeCompare(q.path));
-  for (const r of [...before.values()].filter((f) => !after.has(f.path)).sort((p, q) => p.path.localeCompare(q.path))) {
+  const added = [...after.values()].filter((f) => !before.has(f.path)).sort((p, q) => (p.path < q.path ? -1 : p.path > q.path ? 1 : 0)); // code-unit order, like every other path sort
+  for (const r of [...before.values()].filter((f) => !after.has(f.path)).sort((p, q) => (p.path < q.path ? -1 : p.path > q.path ? 1 : 0))) {
     const to = added.find((f) => f.sha256 === r.sha256 && !renamedFrom.has(f.path));
     if (to) renamedFrom.set(to.path, r.path);
   }

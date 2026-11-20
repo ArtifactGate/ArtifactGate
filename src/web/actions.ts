@@ -10,6 +10,7 @@ import { requireRole, type Target } from '@/domain/access';
 import type { Ctx } from '@/domain/ctx';
 import { addEntityMember, createEntity, removeEntityMember, requireEntityAdmin, updateEntitySettings } from '@/domain/entities';
 import { DomainError, InvalidInput } from '@/domain/errors';
+import { limitsFor } from '@/ops/rate-limit';
 import { createInvite, revokeInvite } from '@/domain/invites';
 import { deleteArtifact, moveArtifact, restoreArtifact, restoreVersion, type Version } from '@/domain/artifacts';
 import { addComment, deleteComment, editComment, replyComment, setResolved, type Anchor } from '@/domain/comments';
@@ -150,6 +151,9 @@ export const restoreVersionAction: Core<Version> = async (ctx, user, fd) => {
   const v = req(fd, 'version');
   const expected = optional(fd, 'expectedVersion');
   if (!/^\d+$/.test(v) || (expected !== undefined && !/^\d+$/.test(expected))) throw new InvalidInput('version must be a number', 'version');
+  // Same budget as MCP publish/update/restore: Make current writes a new version too.
+  const limited = limitsFor(ctx).publishPerUser.hit(user.userId);
+  if (!limited.ok) throw new DomainError('rate_limited', `Too many new versions; try again in ${limited.retryAfterSec}s`);
   // expectedVersion = the latest version when the page rendered: a publish in between becomes a Conflict, not a silent restore on top.
   return restoreVersion(ctx, currentActor(user), { artifactId: req(fd, 'artifactId'), version: Number(v), expectedVersion: expected === undefined ? undefined : Number(expected) });
 };
@@ -290,6 +294,15 @@ export async function shareForm(_: ActionState, fd: FormData) {
   return run(shareAction, fd, (r) => r.inviteUrl
     ? inviteView(r, 'No account with that email yet.')
     : { ok: 'Access updated.' });
+}
+
+/** Role change for someone already on the list: by user id, never by email (an unverified account's email would
+ * look unknown and turn the change into an invite). setShareMember checks owner rights first. */
+export const setShareRoleAction: Core<void> = (ctx, user, fd) =>
+  setShareMember(ctx, currentActor(user), target(fd), req(fd, 'userId'), req(fd, 'role'), { onlyExisting: true }); // never adds anyone
+export async function setShareRoleForm(_: ActionState, fd: FormData) {
+  'use server';
+  return run(setShareRoleAction, fd, () => ({ ok: 'Access updated.' }));
 }
 
 export const removeShareAction: Core<void> = (ctx, user, fd) => removeShareMember(ctx, currentActor(user), target(fd), req(fd, 'userId'));

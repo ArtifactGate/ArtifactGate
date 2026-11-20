@@ -20,7 +20,7 @@ export default async function Home() {
     artifacts: (await listArtifacts(ctx, actor, { entityId: e.id })).filter((a) => !a.project_id),
   })));
   const sharedRows = shared.flatMap(({ entity, projects, artifacts }) => [
-    ...projects.map((p) => ({ key: p.id, href: projectPath(entity.slug, p.slug), title: p.name, meta: `Project in ${entity.name}`, badge: 'project' as const })),
+    ...projects.map((p) => ({ key: p.id, href: projectPath(entity.slug, p.slug), title: p.name, meta: `Project in ${entity.name}${p.archived_at ? ' · archived' : ''}`, badge: 'project' as const })),
     ...artifacts.map((a) => ({ key: a.id, href: artifactPath(entity.slug, a.slug), title: a.title, meta: `${entity.name} · updated ${fmtDate(a.updated_at)}`, badge: a.kind })),
   ]);
 

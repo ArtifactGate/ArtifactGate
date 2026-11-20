@@ -13,6 +13,8 @@ export type SearchTier = TitleTier | 5;
 export type OmniSearchResult = {
   type: 'entity' | 'project' | 'artifact';
   id: string;
+  /** Projects only: archived (read-only, hidden from entity lists unless asked). */
+  archived?: boolean;
   slug: string;
   title: string;
   href: string;
@@ -205,6 +207,7 @@ export async function omniSearch(
     candidates.push({
       type: 'project',
       id: p.id,
+      ...(p.archived_at && { archived: true }),
       slug: p.slug,
       title: p.name,
       href: projectPath(e.slug, p.slug),

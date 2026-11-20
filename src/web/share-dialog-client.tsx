@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { LinkIcon, XIcon } from 'lucide-react';
 import { toast } from 'sonner';
@@ -40,6 +40,9 @@ export function ShareDialogFrame({ title, description, children, footer }: { tit
 
 export function CopyLinkButton({ url }: { url: string }) {
   const [copied, setCopied] = useState(false);
+  // The dialog can close within the 2 s: clear the timer on unmount (and restart it on a second click).
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
   return (
     <Button
       type="button"
@@ -49,7 +52,8 @@ export function CopyLinkButton({ url }: { url: string }) {
         try {
           await navigator.clipboard.writeText(url);
           setCopied(true);
-          setTimeout(() => setCopied(false), 2000);
+          if (timer.current) clearTimeout(timer.current);
+          timer.current = setTimeout(() => setCopied(false), 2000);
         } catch {
           toast.error('Copy failed. Your browser blocked clipboard access (it needs HTTPS).');
         }

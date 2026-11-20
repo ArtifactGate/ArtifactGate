@@ -89,7 +89,7 @@ export default async function ArtifactPage({ params, searchParams }: PageProps<'
             {canRestore && (
               <ActionForm
                 action={restoreVersionForm}
-                confirm={{ title: `Make v${version.number} current?`, description: `Publishes v${version.number}’s content as a new version. Nothing is deleted.`, action: 'Make current' }}
+                confirm={{ title: `Make v${version.number} current?`, description: `Publishes v${version.number}’s content as a new version. Nothing is deleted.`, action: 'Make current', safe: true }}
               >
                 <input type="hidden" name="artifactId" value={artifact.id} />
                 <input type="hidden" name="version" value={version.number} />

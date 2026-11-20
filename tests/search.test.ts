@@ -58,7 +58,9 @@ describe('omniSearch', () => {
     // Force content-only match to be strictly newest so tier priority over recency is guaranteed.
     await ctx.db.updateTable('artifacts').set({ updated_at: '2099-01-01T00:00:00.000Z' }).where('id', '=', contentOnly.artifact.id).execute();
 
+    await ctx.db.updateTable('projects').set({ archived_at: new Date().toISOString() }).where('id', '=', p.id).execute();
     const res = await omniSearch(ctx, A('ea'), { q: 'beacon' });
+    expect(res.find((r) => r.type === 'project')?.archived).toBe(true); // archived projects stay findable, flagged
     expect(res.map((r) => [r.type, r.title, r.match, r.tier])).toEqual([
       ['artifact', 'Beacon', 'title', 1],
       ['artifact', 'Beacon Overview', 'title', 2],

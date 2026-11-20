@@ -5,7 +5,7 @@ import { Input } from '@/components/ui/input';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { getCtx } from '@/runtime';
 import { loadShare } from '@/web/share-data';
-import { removeShareForm, revokeInviteForm, shareForm } from '@/web/actions';
+import { removeShareForm, revokeInviteForm, setShareRoleForm, shareForm } from '@/web/actions';
 import { Empty, Field, Page, PageHeader, Row, RowList, Section, SectionGrid, roleBadge } from '@/web/page';
 import type { SessionUser } from '@/auth/sessions';
 import { currentActor, fmtDate, isPast, orNotFound } from '@/web/session';
@@ -50,9 +50,9 @@ export async function SharePage({ type, id, user }: { type: 'project' | 'artifac
                   </TableCell>
                   <TableCell>
                     {canManage ? (
-                      <ActionForm action={shareForm} className="flex items-center gap-2">
+                      <ActionForm action={setShareRoleForm} className="flex items-center gap-2">
                         {hidden}
-                        <input type="hidden" name="email" value={m.email} />
+                        <input type="hidden" name="userId" value={m.userId} />
                         <FormSelect name="role" defaultValue={m.role} options={ROLES} className="w-32" ariaLabel={`Role for ${m.email}`} />
                         <Button variant="outline" type="submit">Save</Button>
                       </ActionForm>
