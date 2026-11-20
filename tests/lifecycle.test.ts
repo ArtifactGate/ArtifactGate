@@ -39,6 +39,27 @@ const age = (id: string, days: number) => ctx.db.updateTable('artifacts').set({ 
 const blobCount = (d = blobDir): number => (fs.existsSync(d) ? fs.readdirSync(d, { withFileTypes: true }).reduce((n, e) => n + (e.isDirectory() ? blobCount(path.join(d, e.name)) : 1), 0) : 0);
 
 describe('delete / restore', () => {
+  it('the deleted list matches effectiveRole(owner) for every user and token kind (batched check)', async () => {
+    const inP1 = await inProject('in-p1');
+    const loose = (await publishArtifact(ctx, { userId: 'ed' }, { entityId: 'e1', title: 'loose', kind: 'html', files: f('l') })).artifact.id;
+    const inP2 = (await publishArtifact(ctx, { userId: 'ed' }, { entityId: 'e1', projectId: 'p2', title: 'p2', kind: 'html', files: f('p') })).artifact.id;
+    for (const id of [inP1, loose, inP2]) await deleteArtifact(ctx, { userId: 'ea' }, id);
+    await ctx.db.updateTable('users').set({ status: 'deactivated' }).where('id', '=', 'out').execute();
+    const actors = [
+      ...['own', 'ed', 'v', 'ea', 'out'].map((u) => ({ userId: u })),
+      { userId: 'ea', tokenId: 't', tokenScope: 'read' as const },
+      { userId: 'ea', tokenId: 't', tokenScope: 'write' as const, tokenProjectId: 'p1' },
+      { userId: 'ed', tokenId: 't', tokenScope: 'write' as const, tokenEntityId: 'e2' },
+    ];
+    for (const actor of actors) {
+      const expected: string[] = [];
+      for (const id of [inP1, loose, inP2]) if ((await effectiveRole(ctx, actor, { type: 'artifact', id }, { includeDeleted: true })) === 'owner') expected.push(id);
+      const got = (await listDeletedArtifacts(ctx, actor, { entityId: 'e1' })).map((a) => a.id);
+      expect(got.sort(), JSON.stringify(actor)).toEqual(expected.sort());
+    }
+  });
+
+
   it('delete hides from list, get, and access checks', async () => {
     const id = await inProject();
     await deleteArtifact(ctx, { userId: 'own' }, id);

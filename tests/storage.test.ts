@@ -44,4 +44,39 @@ describe('local blob store', () => {
     await expect(store.get('../../etc/passwd')).rejects.toThrow(/invalid sha/i);
     await expect(store.has('A'.repeat(64))).rejects.toThrow(/invalid sha/i);
   });
+
+  it('deleteIfStale deletes an old blob, keeps one re-put after the cutoff, and leaves no side files', async () => {
+    const old = await store.put(bytes('old'));
+    const file = path.join(dir, old.slice(0, 2), old);
+    const past = new Date(Date.now() - 2 * 3600_000);
+    fs.utimesSync(file, past, past);
+    const cutoff = Date.now() - 3600_000;
+    expect(await store.deleteIfStale(old, cutoff)).toBe(true);
+    expect(await store.has(old)).toBe(false);
+    expect(await store.deleteIfStale(old, cutoff)).toBe(false); // already gone
+
+    const kept = await store.put(bytes('kept'));
+    expect(await store.deleteIfStale(kept, cutoff)).toBe(false); // written after the cutoff
+    expect(await store.get(kept)).toEqual(bytes('kept'));
+    expect(countFiles(dir)).toBe(1);
+  });
+
+  it('GC racing a re-upload: the blob survives when the upload refreshed it after GC listed it', async () => {
+    const sha = await store.put(bytes('shared'));
+    const file = path.join(dir, sha.slice(0, 2), sha);
+    const past = new Date(Date.now() - 2 * 3600_000);
+    fs.utimesSync(file, past, past);
+    const listed = [];
+    for await (const b of store.list()) listed.push(b); // GC sees it as old…
+    expect(Date.now() - listed[0].mtimeMs).toBeGreaterThan(3600_000);
+    await store.put(bytes('shared')); // …then an upload of the same content refreshes it…
+    expect(await store.deleteIfStale(sha, Date.now() - 3600_000)).toBe(false); // …so GC must not delete it
+    expect(await store.get(sha)).toEqual(bytes('shared'));
+  });
+
+  it('put leaves no temporary files behind', async () => {
+    await store.put(bytes('a'));
+    await store.put(bytes('b'));
+    expect(countFiles(dir)).toBe(2);
+  });
 });

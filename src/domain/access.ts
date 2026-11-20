@@ -1,3 +1,4 @@
+import { inChunks } from '@/db/chunks';
 import { Forbidden, NotFound } from './errors';
 import type { Actor, Ctx } from './ctx';
 
@@ -55,6 +56,33 @@ export async function effectiveRole(ctx: Ctx, actor: Actor, target: Target, opts
   }
   if (role && actor.tokenScope === 'read') return 'viewer';
   return role;
+}
+
+/**
+ * Batch form of `effectiveRole(…) === 'owner'` for artifacts of one entity (deleted ones included): same order of
+ * rules, a fixed number of queries instead of several per artifact. Returns the ids the actor owns.
+ */
+export async function ownedArtifacts(ctx: Ctx, actor: Actor, entityId: string, rows: { id: string; project_id: string | null }[]): Promise<Set<string>> {
+  const out = new Set<string>();
+  if (!rows.length) return out;
+  const user = await ctx.db.selectFrom('users').select(['status', 'is_instance_admin']).where('id', '=', actor.userId).executeTakeFirst();
+  if (!user || user.status !== 'active') return out;
+  if (actor.tokenEntityId && actor.tokenEntityId !== entityId) return out;
+  if (actor.tokenScope === 'read') return out; // read tokens cap at viewer
+  const inScope = rows.filter((r) => !actor.tokenProjectId || actor.tokenProjectId === r.project_id);
+  if (Number(user.is_instance_admin) === 1 || (await isEntityMember(ctx, actor.userId, entityId)) === 'admin') {
+    for (const r of inScope) out.add(r.id);
+    return out;
+  }
+  const artifactIds = inScope.map((r) => r.id);
+  const projectIds = [...new Set(inScope.map((r) => r.project_id).filter((p): p is string => !!p))];
+  const owned = async (type: 'artifact' | 'project', ids: string[]) => new Set((await inChunks(ids, (chunk) => ctx.db.selectFrom('share_members')
+    .select('target_id').where('user_id', '=', actor.userId).where('role', '=', 'owner')
+    .where('target_type', '=', type).where('target_id', 'in', chunk).execute())).map((r) => r.target_id));
+  const ownA = await owned('artifact', artifactIds);
+  const ownP = await owned('project', projectIds);
+  for (const r of inScope) if (ownA.has(r.id) || (r.project_id && ownP.has(r.project_id))) out.add(r.id);
+  return out;
 }
 
 /**

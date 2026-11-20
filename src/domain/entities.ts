@@ -1,4 +1,5 @@
 import { lockRow } from '@/db/lock';
+import { isUniqueViolation } from '@/db/errors';
 import crypto from 'node:crypto';
 import type { Transaction } from 'kysely';
 import type { DB } from '@/db/types';
@@ -9,22 +10,39 @@ import { Conflict, Forbidden, InvalidInput, NotFound } from './errors';
 
 const SLUG = /^[a-z0-9][a-z0-9-]{0,62}$/;
 
-export async function createEntity(ctx: Ctx, actor: AnyActor, input: { slug: string; name: string }): Promise<{ id: string }> {
+/**
+ * Creates an entity; with `adminUserId`, its first admin is added in the same transaction (never an admin-less
+ * entity). Pass `trx` to run inside the caller's transaction (e.g. the CLI creating the admin user too).
+ */
+export async function createEntity(
+  ctx: Ctx, actor: AnyActor, input: { slug: string; name: string; adminUserId?: string }, trx?: Transaction<DB>,
+): Promise<{ id: string }> {
   if (!isSystem(actor) && (actor.tokenId || !(await isInstanceAdmin(ctx, actor.userId)))) {
     throw new Forbidden('only instance admins can create entities');
   }
   if (!SLUG.test(input.slug)) throw new InvalidInput('slug must be lowercase letters, digits, dashes', 'slug');
   if (!input.name.trim()) throw new InvalidInput('name required', 'name');
-  const exists = await ctx.db.selectFrom('entities').select('id').where('slug', '=', input.slug).executeTakeFirst();
-  if (exists) throw new Conflict(`entity "${input.slug}" already exists`);
   const id = crypto.randomUUID();
-  await ctx.db.transaction().execute(async (trx) => {
-    await trx.insertInto('entities').values({
+  const work = async (t: Transaction<DB>) => {
+    const exists = await t.selectFrom('entities').select('id').where('slug', '=', input.slug).executeTakeFirst();
+    if (exists) throw new Conflict(`entity "${input.slug}" already exists`);
+    const now = new Date().toISOString();
+    await t.insertInto('entities').values({
       id, slug: input.slug, name: input.name.trim(), allow_external_sharing: 1,
-      created_by: isSystem(actor) ? null : actor.userId, created_at: new Date().toISOString(),
+      created_by: isSystem(actor) ? null : actor.userId, created_at: now,
     }).execute();
-    await recordAudit(ctx, { actor, action: 'entity.created', targetType: 'entity', targetId: id, entityId: id }, trx);
-  });
+    await recordAudit(ctx, { actor, action: 'entity.created', targetType: 'entity', targetId: id, entityId: id }, t);
+    if (input.adminUserId) {
+      await t.insertInto('entity_members').values({ entity_id: id, user_id: input.adminUserId, role: 'admin', source: 'direct', created_at: now }).execute();
+      await recordAudit(ctx, { actor, action: 'entity.member_set', targetType: 'user', targetId: input.adminUserId, entityId: id, metadata: { role: 'admin' } }, t);
+    }
+  };
+  try {
+    await (trx ? work(trx) : ctx.db.transaction().execute(work));
+  } catch (e) {
+    if (isUniqueViolation(e)) throw new Conflict(`entity "${input.slug}" already exists`); // concurrent create won
+    throw e;
+  }
   return { id };
 }
 

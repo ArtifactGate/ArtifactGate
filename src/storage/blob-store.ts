@@ -6,6 +6,11 @@ export interface BlobStore {
   /** Every stored blob with its write time (used by GC). */
   list(): AsyncIterable<{ sha: string; mtimeMs: number }>;
   delete(sha: string): Promise<void>;
+  /**
+   * GC delete: removes the blob only if it wasn't written or re-put (mtime) after `cutoffMs`, checked atomically
+   * against a concurrent `put` of the same content. Returns whether it was deleted.
+   */
+  deleteIfStale(sha: string, cutoffMs: number): Promise<boolean>;
 }
 
 const SHA = /^[0-9a-f]{64}$/;

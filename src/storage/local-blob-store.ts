@@ -4,6 +4,16 @@ import path from 'node:path';
 import type { Config } from '@/config';
 import { assertSha, type BlobStore } from './blob-store';
 
+async function syncDir(dir: string): Promise<void> {
+  const d = await fs.open(dir, 'r').catch(() => null); // not every platform can open a directory
+  if (!d) return;
+  try {
+    await d.sync().catch(() => {});
+  } finally {
+    await d.close();
+  }
+}
+
 // ponytail: local disk only; S3/GCS/Azure drivers are TODO behind the same BlobStore interface.
 export function createBlobStore(cfg: Config['storage']): BlobStore {
   const root = path.resolve(cfg.path);
@@ -20,8 +30,17 @@ export function createBlobStore(cfg: Config['storage']): BlobStore {
       } catch {}
       await fs.mkdir(path.dirname(target), { recursive: true });
       const tmp = `${target}.${crypto.randomBytes(6).toString('hex')}.tmp`;
-      await fs.writeFile(tmp, bytes);
+      // Durable before visible: data fsynced before the rename, the folder entry fsynced after it. A power loss
+      // never leaves a committed version pointing at an empty or partial file.
+      const fh = await fs.open(tmp, 'w');
+      try {
+        await fh.writeFile(bytes);
+        await fh.sync();
+      } finally {
+        await fh.close();
+      }
       await fs.rename(tmp, target); // atomic within one directory
+      await syncDir(path.dirname(target));
       return sha;
     },
     async get(sha) {
@@ -43,7 +62,7 @@ export function createBlobStore(cfg: Config['storage']): BlobStore {
       for (const d of dirs) {
         if (!/^[0-9a-f]{2}$/.test(d)) continue;
         for (const name of await fs.readdir(path.join(root, d))) {
-          if (!/^[0-9a-f]{64}$/.test(name)) continue; // skips *.tmp files from in-flight writes
+          if (!/^[0-9a-f]{64}$/.test(name)) continue; // skips *.tmp / *.gc files from in-flight writes and deletes
           const st = await fs.stat(path.join(root, d, name));
           yield { sha: name, mtimeMs: st.mtimeMs };
         }
@@ -52,6 +71,27 @@ export function createBlobStore(cfg: Config['storage']): BlobStore {
     async delete(sha) {
       assertSha(sha);
       await fs.rm(fileFor(sha), { force: true });
+    },
+    async deleteIfStale(sha, cutoffMs) {
+      assertSha(sha);
+      const target = fileFor(sha);
+      // Move it aside first (atomic). A put racing with us either refreshed the mtime before the move (seen below,
+      // moved back) or finds no file afterwards and writes a fresh copy; it never returns a sha we then delete.
+      const aside = `${target}.${crypto.randomBytes(6).toString('hex')}.gc`;
+      try {
+        await fs.rename(target, aside);
+      } catch (e) {
+        if ((e as NodeJS.ErrnoException).code === 'ENOENT') return false;
+        throw e;
+      }
+      if ((await fs.stat(aside)).mtimeMs >= cutoffMs) {
+        // Re-put meanwhile: keep it, unless a put already wrote a new copy (then the aside one is redundant).
+        await fs.link(aside, target).catch((e: NodeJS.ErrnoException) => { if (e.code !== 'EEXIST') throw e; });
+        await fs.rm(aside, { force: true });
+        return false;
+      }
+      await fs.rm(aside, { force: true });
+      return true;
     },
     async has(sha) {
       assertSha(sha);
