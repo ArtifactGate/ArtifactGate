@@ -110,3 +110,54 @@ describe('browseEntity', () => {
     expect(hits[1].snippet).toContain('zeppelin ballast');
   });
 });
+
+describe('browse by comments + archived', () => {
+  const at = (id: string, iso: string) => ctx.db.updateTable('comments').set({ created_at: iso }).where('id', '=', id).execute();
+  const setup = async () => {
+    const { addComment, replyComment, setResolved, deleteComment } = await import('@/domain/comments');
+    const run = await addComment(ctx, A('ea'), { artifactId: ids['Runbook'], body: 'old, resolved' });
+    await at(run.id, '2026-01-01T00:00:00.000Z');
+    await setResolved(ctx, A('ea'), { commentId: run.id, resolved: true });
+    const mock = await addComment(ctx, A('ea'), { artifactId: ids['Mockup'], body: 'open' });
+    await at(mock.id, '2026-02-01T00:00:00.000Z');
+    const reply = await replyComment(ctx, A('ea'), { commentId: mock.id, body: 'reply' });
+    await at(reply.id, '2026-03-01T00:00:00.000Z');
+    const gone = await addComment(ctx, A('ea'), { artifactId: ids['Loose 100% plan'], body: 'deleted' });
+    await deleteComment(ctx, A('ea'), gone.id);
+  };
+  const byTitle = async (f: Omit<Parameters<typeof browseEntity>[2], 'entityId'>) =>
+    Object.fromEntries((await browseEntity(ctx, A('ea'), { entityId: 'e1', ...f })).map((i) => [`${i.type}:${i.title}`, i]));
+
+  it('counts open root threads and the latest comment, projects over their artifacts; deleted comments ignored', async () => {
+    await setup();
+    const items = await byTitle({});
+    expect(items['project:design']).toMatchObject({ openComments: 1, lastCommentAt: '2026-03-01T00:00:00.000Z' });
+    expect(items['project:infra']).toMatchObject({ openComments: 0, lastCommentAt: '2026-01-01T00:00:00.000Z' });
+    expect(items['artifact:Loose 100% plan']).toMatchObject({ openComments: 0, lastCommentAt: null });
+  });
+
+  it('openOnly keeps items with open threads; sort by comments puts the newest first and uncommented last', async () => {
+    await setup();
+    expect(await titles('ea', { openOnly: true })).toEqual(['project:design']);
+    const order = (await browseEntity(ctx, A('ea'), { entityId: 'e1', sort: 'comments' })).map((i) => `${i.type}:${i.title}`);
+    expect(order.slice(0, 2)).toEqual(['project:design', 'project:infra']);
+    expect(order.slice(2).sort()).toEqual(['artifact:Loose 100% plan', 'artifact:Loose_other']);
+  });
+
+  it('a project only counts comments on artifacts the viewer can see', async () => {
+    await setup();
+    // m sees design (editor) but not infra; nothing from infra may leak into what m sees.
+    const items = Object.fromEntries((await browseEntity(ctx, A('m'), { entityId: 'e1' })).map((i) => [`${i.type}:${i.title}`, i]));
+    expect(items['project:infra']).toBeUndefined();
+    expect(items['project:design']).toMatchObject({ openComments: 1 });
+  });
+
+  it('archived projects are hidden unless asked for, and flagged', async () => {
+    const { setProjectArchived } = await import('@/domain/projects');
+    await setProjectArchived(ctx, A('ea'), { projectId: 'infra', archived: true });
+    expect(await titles('ea', {})).not.toContain('project:infra');
+    const shown = await byTitle({ archived: true });
+    expect(shown['project:infra']).toMatchObject({ archived: true });
+    expect(shown['project:design']).toMatchObject({ archived: false });
+  });
+});

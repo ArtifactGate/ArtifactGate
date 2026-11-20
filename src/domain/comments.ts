@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { sql } from 'kysely';
 import type { CommentsTable } from '@/db/types';
 import { renderCommentMarkdown } from '@/content/comment-markdown';
 import { renderMarkdownBody } from '@/content/markdown';
@@ -186,4 +187,21 @@ export async function listThreads(ctx: Ctx, actor: Actor, input: { artifactId: s
     threads.push({ root, replies, onVersion: Number(r.number), anchorFound: root.anchor ? !!text?.includes(collapseWs(root.anchor.quote)) : null });
   }
   return threads.sort((x, y) => Number(!!x.root.resolvedAt) - Number(!!y.root.resolvedAt));
+}
+
+/**
+ * Per artifact: open threads (unresolved, not deleted roots) and the newest live comment or reply. No access check:
+ * callers pass ids they already got from listArtifacts. One grouped query per 500 ids.
+ */
+export async function commentStats(ctx: Ctx, artifactIds: string[]): Promise<Map<string, { open: number; last: string | null }>> {
+  const out = new Map<string, { open: number; last: string | null }>();
+  for (let i = 0; i < artifactIds.length; i += 500) {
+    const rows = await ctx.db.selectFrom('comments')
+      .select(['artifact_id',
+        sql<number>`sum(case when parent_id is null and resolved_at is null and deleted_at is null then 1 else 0 end)`.as('open'),
+        sql<string | null>`max(case when deleted_at is null then created_at end)`.as('last')])
+      .where('artifact_id', 'in', artifactIds.slice(i, i + 500)).groupBy('artifact_id').execute();
+    for (const r of rows) out.set(r.artifact_id, { open: Number(r.open ?? 0), last: r.last ?? null });
+  }
+  return out;
 }
