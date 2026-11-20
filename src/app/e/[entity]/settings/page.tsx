@@ -12,7 +12,7 @@ import { listDomains } from '@/domain/entity-domains';
 import { getCtx } from '@/runtime';
 import { deleteTagForm, inviteMemberForm, linkDomainForm, unlinkDomainForm, mergeTagsForm, removeMemberForm, renameTagForm, revokeInviteForm, setMemberRoleForm, updateEntityForm } from '@/web/actions';
 import { Empty, Field, Page, PageHeader, Row, RowList, Section, SectionGrid, EntitySettingsTabs } from '@/web/page';
-import { currentActor, fmtDate, orNotFound, requireUser } from '@/web/session';
+import { currentActor, fmtDate, isPast, orNotFound, requireUser } from '@/web/session';
 import { ActionForm, FormSelect } from '@/web/ui';
 import { GroupGrantsSection, SourceBadge } from '@/web/group-grants';
 
@@ -89,7 +89,7 @@ export default async function EntitySettingsPage({ params }: PageProps<'/e/[enti
                 <Row key={i.id}>
                   <div className="grid min-w-0">
                     <span className="truncate font-medium">{i.email}</span>
-                    <span className="text-xs text-muted-foreground">Pending · {i.role} · expires {fmtDate(i.expires_at)}</span>
+                    <span className="text-xs text-muted-foreground">{isPast(i.expires_at) ? `Expired · ${i.role} ·` : `Pending · ${i.role} · expires`} {fmtDate(i.expires_at)}</span>
                   </div>
                   <ActionForm action={revokeInviteForm}>
                     <input type="hidden" name="inviteId" value={i.id} />

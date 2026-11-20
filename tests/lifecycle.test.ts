@@ -6,6 +6,7 @@ import { deleteArtifact, getArtifact, listArtifacts, listDeletedArtifacts, moveA
 import { effectiveRole } from '@/domain/access';
 import { Forbidden, InvalidInput, NotFound } from '@/domain/errors';
 import { runGc } from '@/jobs/gc';
+import { createInvite } from '@/domain/invites';
 import { seed, testCtx } from './helpers/seed';
 
 let ctx: Ctx;
@@ -153,6 +154,7 @@ describe('gc', () => {
       { path: 'index.html', content: shared, encoding: 'utf8' }, { path: 'only.css', content: 'only-here', encoding: 'utf8' },
     ] })).artifact.id;
     const recent = await inProject('recently deleted');
+    await createInvite(ctx, { userId: 'own' }, { email: 'later@x.com', scope: 'artifact', targetId: gone, role: 'viewer' });
     await deleteArtifact(ctx, { userId: 'own' }, gone);
     await deleteArtifact(ctx, { userId: 'own' }, recent);
     await age(gone, 31);
@@ -164,6 +166,7 @@ describe('gc', () => {
     const res = await runGc(ctx, Date.now() + 2 * 3600_000);
     expect(res).toEqual({ purgedArtifacts: 1, deletedBlobs: 2, prunedAuditEvents: 0 }); // only.css + orphan
     expect(await ctx.db.selectFrom('artifacts').select('id').where('id', '=', gone).executeTakeFirst()).toBeUndefined();
+    expect(await ctx.db.selectFrom('invites').select('id').where('target_id', '=', gone).execute()).toEqual([]); // no FK: purged by hand
     expect(await ctx.blobs.has(orphanSha)).toBe(false);
     expect((await getArtifact(ctx, { userId: 'v' }, { artifactId: keep })).files).toHaveLength(1);
     expect(await ctx.db.selectFrom('artifacts').select('id').where('id', '=', recent).executeTakeFirst()).toBeTruthy();

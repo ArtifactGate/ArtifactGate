@@ -10,7 +10,7 @@ import {
   createGroupGrantForm, deleteGroupGrantForm, removeShareForm, revokeInviteForm, setGroupGrantRoleForm, shareForm,
 } from './actions';
 import { SourceBadge } from './group-grants';
-import { fmtDate, currentActor, orNotFound } from './session';
+import { fmtDate, isPast, currentActor, orNotFound } from './session';
 import { AutoRoleSelect, CopyLinkButton, Reveal, ShareDialogFrame } from './share-dialog-client';
 import { initials, loadShare, memberEditable, type ShareTarget } from './share-data';
 import { ActionForm, FormSelect } from './ui';
@@ -95,7 +95,7 @@ export async function ShareDialog({ target, user, link }: { target: ShareTarget;
                 <span aria-hidden="true" className="flex size-8 shrink-0 items-center justify-center rounded-full border border-dashed text-muted-foreground"><MailIcon className="size-3.5" /></span>
                 <div className="grid min-w-0 flex-1">
                   <span className="truncate font-medium">{i.email}</span>
-                  <span className="text-xs text-muted-foreground">{cap(i.role)} · invite expires {fmtDate(i.expires_at)}</span>
+                  <span className="text-xs text-muted-foreground">{cap(i.role)} · invite {isPast(i.expires_at) ? 'expired' : 'expires'} {fmtDate(i.expires_at)}</span>
                 </div>
                 <ActionForm action={revokeInviteForm}>
                   <input type="hidden" name="inviteId" value={i.id} />

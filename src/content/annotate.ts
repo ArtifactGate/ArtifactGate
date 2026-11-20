@@ -56,11 +56,14 @@ window.addEventListener('message',function(e){
 document.addEventListener('click',function(e){
   if(e.defaultPrevented||e.button!==0||e.metaKey||e.ctrlKey||e.shiftKey||e.altKey)return;
   var a=e.target&&e.target.closest?e.target.closest('a[href]'):null;
-  if(!a||(a.target&&a.target!=='_self'))return;
+  if(!a||(a.target&&a.target!=='_self')||a.hasAttribute('download'))return; // downloads stay with the browser
   var m=/^\\/t\\/[^/]+\\//.exec(location.pathname),u;
   try{u=new URL(a.href)}catch(x){return}
   if(!m||u.origin!==location.origin||u.pathname.indexOf(m[0])!==0)return;
-  var rel;try{rel=decodeURIComponent(u.pathname.slice(m[0].length))}catch(x){return}
+  // Decode per segment: an encoded slash (%2F) inside a name must not turn into a folder separator.
+  var rel,segs;try{segs=u.pathname.slice(m[0].length).split('/').map(decodeURIComponent)}catch(x){return}
+  if(segs.some(function(p){return p.indexOf('/')>=0}))return;
+  rel=segs.join('/');
   if(!rel||FILES.indexOf(rel)>=0||FILES.indexOf(rel.replace(/\\/?$/,'/')+'index.html')>=0)return; // own file, or own folder (served as its index.html)
   e.preventDefault();
   try{parent.postMessage({type:'ag:open',href:rel.slice(0,512)},O)}catch(x){}

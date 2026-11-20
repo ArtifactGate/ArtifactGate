@@ -80,7 +80,7 @@ describe('bridge print/scroll', () => {
 
 describe('bridge click hand-off (behaviour)', () => {
   // Runs the real script against a minimal fake DOM and fires its click listener.
-  function click(files: string[], page: string, href: string, opts: { meta?: boolean; target?: string } = {}) {
+  function click(files: string[], page: string, href: string, opts: { meta?: boolean; target?: string; download?: boolean } = {}) {
     const listeners: Record<string, (e: unknown) => void> = {};
     const posted: unknown[] = [];
     const location = new URL(page);
@@ -93,7 +93,7 @@ describe('bridge click hand-off (behaviour)', () => {
     new Function('window', 'document', 'parent', 'location', annotatorScript({ appOrigin: 'http://app', file: 'index.html', files }))(window, document, parent, location);
     loaded = posted.splice(0); // the page-load report; these tests are about clicks
     let prevented = false;
-    const a = { href: new URL(href, location).href, target: opts.target ?? '' };
+    const a = { href: new URL(href, location).href, target: opts.target ?? '', hasAttribute: (n: string) => n === 'download' && !!opts.download };
     listeners.click({ button: 0, metaKey: !!opts.meta, ctrlKey: false, shiftKey: false, altKey: false, defaultPrevented: false,
       target: { closest: () => a }, preventDefault: () => { prevented = true; } });
     return { prevented, posted };
@@ -117,5 +117,14 @@ describe('bridge click hand-off (behaviour)', () => {
       expect(click(files, page, href), href).toEqual({ prevented: false, posted: [] });
     expect(click(files, page, 'q4-plan.md', { meta: true }).prevented).toBe(false);
     expect(click(files, page, 'q4-plan.md', { target: '_blank' }).prevented).toBe(false);
+  });
+
+  it('leaves <a download> links to the browser', () => {
+    expect(click(files, page, 'report.csv', { download: true })).toEqual({ prevented: false, posted: [] });
+  });
+
+  it('an encoded slash is part of a name, not a folder: no hand-off of a rewritten path', () => {
+    expect(click(files, page, 'about%2Findex.html')).toEqual({ prevented: false, posted: [] });
+    expect(click(files, page, 'q4%2Fplan')).toEqual({ prevented: false, posted: [] });
   });
 });

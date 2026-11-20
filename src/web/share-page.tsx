@@ -8,7 +8,7 @@ import { loadShare } from '@/web/share-data';
 import { removeShareForm, revokeInviteForm, shareForm } from '@/web/actions';
 import { Empty, Field, Page, PageHeader, Row, RowList, Section, SectionGrid, roleBadge } from '@/web/page';
 import type { SessionUser } from '@/auth/sessions';
-import { currentActor, fmtDate, orNotFound } from '@/web/session';
+import { currentActor, fmtDate, isPast, orNotFound } from '@/web/session';
 import { ActionForm, FormSelect } from '@/web/ui';
 import { GroupGrantsSection, SourceBadge } from '@/web/group-grants';
 
@@ -93,7 +93,7 @@ export async function SharePage({ type, id, user }: { type: 'project' | 'artifac
                     <Row key={i.id}>
                       <div className="grid min-w-0">
                         <span className="truncate font-medium">{i.email}</span>
-                        <span className="text-xs text-muted-foreground">{i.role} · expires {fmtDate(i.expires_at)}</span>
+                        <span className="text-xs text-muted-foreground">{i.role} · {isPast(i.expires_at) ? 'expired' : 'expires'} {fmtDate(i.expires_at)}</span>
                       </div>
                       <ActionForm action={revokeInviteForm}>
                         <input type="hidden" name="inviteId" value={i.id} />

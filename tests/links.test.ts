@@ -4,6 +4,7 @@ import { deleteArtifact, publishArtifact } from '@/domain/artifacts';
 import { resolveArtifactLink } from '@/domain/links';
 import { parseOpenMessage } from '@/web/selection';
 import { seed, testCtx } from './helpers/seed';
+import { NotFound } from '@/domain/errors';
 
 let ctx: Ctx;
 let cleanup: () => Promise<void>;
@@ -49,6 +50,12 @@ describe('resolveArtifactLink', () => {
 });
 
 describe('parseOpenMessage', () => {
+  it('a token narrowed to a project resolves siblings there and nothing for an artifact outside it', async () => {
+    const tok = { userId: 'm', tokenId: 't', tokenScope: 'read' as const, tokenProjectId: 'p1' };
+    expect(await resolveArtifactLink(ctx, tok, { artifactId: ids.overview, href: 'q4-plan.md' })).toBe('/e/e1/a/q4-plan');
+    await expect(resolveArtifactLink(ctx, tok, { artifactId: ids.elsewhere, href: 'overview' })).rejects.toBeInstanceOf(NotFound);
+  });
+
   it('accepts only a short string href', () => {
     expect(parseOpenMessage({ type: 'ag:open', href: 'q4-plan.md' })).toBe('q4-plan.md');
     expect(parseOpenMessage({ type: 'ag:open', href: '' })).toBeNull();

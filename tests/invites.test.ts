@@ -133,6 +133,15 @@ describe('invites', () => {
     expect(await ctx.db.selectFrom('share_members').select('user_id').where('user_id', '=', 'bob').execute()).toHaveLength(0);
   });
 
+  it('an instance admin who is not an entity member is not external: accepts with external sharing off, may own', async () => {
+    const { ctx, s } = await setup();
+    await s.user('iadm', { admin: true });
+    await ctx.db.updateTable('entities').set({ allow_external_sharing: 0 }).execute();
+    const { url } = await createInvite(ctx, boss, { email: 'iadm@x.com', scope: 'project', targetId: 'p1', role: 'owner' });
+    await acceptInvite(ctx, 'iadm', tok(url));
+    expect(await ctx.db.selectFrom('share_members').select('role').where('user_id', '=', 'iadm').executeTakeFirst()).toEqual({ role: 'owner' });
+  });
+
   it('acceptInvitesForEmail skips a now-disallowed invite but applies the others', async () => {
     const { ctx } = await setup();
     await createInvite(ctx, boss, { email: 'bob@x.com', scope: 'project', targetId: 'p1', role: 'viewer' });

@@ -1,6 +1,6 @@
 'use client';
 
-import { createContext, useCallback, useContext, useEffect, useId, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { BotIcon, CheckIcon, ClockIcon, MessageSquareIcon, QuoteIcon, RotateCcwIcon, SendIcon, XIcon } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
@@ -35,8 +35,9 @@ export type CommentActions = {
 const ActionsCtx = createContext<CommentActions | null>(null);
 const useActions = () => useContext(ActionsCtx)!;
 
-type Ctx = { open: boolean; setOpen: (v: boolean) => void };
-const CommentsCtx = createContext<Ctx>({ open: false, setOpen: () => {} });
+/** `auto`: the user hasn't toggled and there are comments: the panel follows the screen width through CSS. */
+type Ctx = { open: boolean; auto: boolean; setOpen: (v: boolean) => void };
+const CommentsCtx = createContext<Ctx>({ open: false, auto: false, setOpen: () => {} });
 
 /** Holds the panel's open/closed state for the toolbar toggle and the panel. Open by default on wide screens when there are comments. */
 const WIDE = '(min-width: 1024px)';
@@ -51,7 +52,7 @@ export function CommentsProvider({ hasComments, children }: { hasComments: boole
   const wide = useSyncExternalStore(subscribeWide, () => window.matchMedia(WIDE).matches, () => false);
   const [choice, setOpen] = useState<boolean | null>(null);
   const open = choice ?? (wide && hasComments);
-  return <CommentsCtx.Provider value={{ open, setOpen }}>{children}</CommentsCtx.Provider>;
+  return <CommentsCtx.Provider value={{ open, auto: choice === null && hasComments, setOpen }}>{children}</CommentsCtx.Provider>;
 }
 
 export function CommentsToggle({ openCount }: { openCount: number }) {
@@ -66,7 +67,7 @@ export function CommentsToggle({ openCount }: { openCount: number }) {
 
 /** The sandboxed artifact frame plus the comments panel beside it (overlay on narrow screens). */
 export function ViewerBody({ frameSrc, title, openLink, pages, ...panel }: { frameSrc: string; title: string; openLink: OpenLink; pages: string[] } & PanelProps) {
-  const { open } = useContext(CommentsCtx);
+  const { open, auto } = useContext(CommentsCtx);
   const router = useRouter();
   // Every server refresh (e.g. after posting a comment) mints a new content token, so frameSrc changes. Keep the
   // first src per artifact version: a new src would reload the frame and drop the reader's page and scroll position.
@@ -111,7 +112,9 @@ export function ViewerBody({ frameSrc, title, openLink, pages, ...panel }: { fra
         />
         <ShowToolbarButton />
       </div>
-      {open && <ActionsCtx.Provider value={panel.actions}><CommentsPanel {...panel} /></ActionsCtx.Provider>}
+      {/* Auto mode renders the panel on the server too and lets CSS hide it below 1024 px (= WIDE): no closed-then-open
+          flash on wide screens after hydration. Once the user toggles, `open` alone decides. */}
+      {(open || auto) && <ActionsCtx.Provider value={panel.actions}><CommentsPanel {...panel} autoHidden={auto} shown={open} /></ActionsCtx.Provider>}
     </div>
   );
 }
@@ -125,10 +128,12 @@ type PanelProps = {
   actions: CommentActions;
 };
 
-function CommentsPanel({ artifactId, version, threads, dispatches, canComment }: PanelProps) {
+function CommentsPanel({ artifactId, version, threads, dispatches, canComment, autoHidden, shown: visible }: PanelProps & { autoHidden: boolean; shown: boolean }) {
   const actions = useActions();
   const { setOpen } = useContext(CommentsCtx);
   const [filter, setFilter] = useState<'open' | 'resolved'>('open');
+  const shownRef = useRef(visible);
+  useEffect(() => { shownRef.current = visible; }, [visible]);
   const [anchor, setAnchor] = useState<Anchor | null>(null);
   const [formKey, setFormKey] = useState(0);
   const [batchComposing, setBatchComposing] = useState(false);
@@ -140,6 +145,7 @@ function CommentsPanel({ artifactId, version, threads, dispatches, canComment }:
     const onMessage = (e: MessageEvent) => {
       if (e.source !== frameWindow()) return;
       if ((e.data as { type?: unknown })?.type !== 'ag:selection') return;
+      if (!shownRef.current) return; // hidden by CSS (narrow, auto mode): don't keep a selection the reader never saw
       setAnchor(parseSelectionMessage(e.data));
     };
     window.addEventListener('message', onMessage);
@@ -158,7 +164,7 @@ function CommentsPanel({ artifactId, version, threads, dispatches, canComment }:
   return (
     <aside
       aria-label="Comments"
-      className="absolute inset-0 z-20 flex flex-col border-l bg-background md:static md:w-96 md:shrink-0"
+      className={cn('absolute inset-0 z-20 flex flex-col border-l bg-background md:static md:w-96 md:shrink-0', autoHidden && 'max-lg:hidden')}
     >
       <div className="flex items-center justify-between gap-2 border-b px-4 py-2">
         <div className="flex gap-1" role="tablist" aria-label="Thread filter">

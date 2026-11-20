@@ -74,6 +74,7 @@ describe('serveContentFile', () => {
     expect(contentPathFromRoute(['about'], `http://x/content/${vid}/t/about/`)).toBe('about/');
     expect(contentPathFromRoute(['about'], `http://x/content/${vid}/t/about`)).toBe('about');
     expect(contentPathFromRoute(undefined, `http://x/content/${vid}/t/`)).toBe('');
+    expect(contentPathFromRoute(['about/index.html'], `http://x/content/${vid}/t/about%2Findex.html`)).toBe('about%2Findex.html'); // %2F is not a separator
     const res = await serve(contentPathFromRoute(['about'], 'http://x/c/v/t/about/'), vid);
     expect(res.status).toBe(200);
     expect(await res.text()).toContain('<h1>About</h1>');
