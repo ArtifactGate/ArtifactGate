@@ -20,7 +20,9 @@ The token is never printed. Prefer the env var or config file over `--token` (fl
 | `ag projects <entity> [--tag t]... [--any]` | `list_projects` |
 | `ag list <entity> [--project p] [--tag t]... [--any]` | `list_artifacts` |
 | `ag publish <file\|dir> --entity e --title t [--project p] [--kind html\|markdown] [--tag t]... [-m msg]` | `publish_artifact` |
-| `ag update <artifact_id> <file\|dir> [-m msg]` | `update_artifact` |
+| `ag update <artifact_id> <file\|dir> [-m msg] [--expect n]` | `update_artifact` |
+| `ag versions <artifact_id>` | `list_versions` |
+| `ag restore <artifact_id> <version> [--expect n]` | `restore_version` |
 | `ag get <artifact_id> [--version n]` | `get_artifact` |
 | `ag read <artifact_id> <path> [--version n] [--out file]` | `read_artifact_file` |
 | `ag comments <artifact_id> [--unresolved] [--version n]` | `list_comments` |

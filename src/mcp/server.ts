@@ -1,6 +1,6 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
-import { getArtifact, listArtifacts, publishArtifact, readArtifactFile, updateArtifact, validateArtifactInput, type FileInput } from '@/domain/artifacts';
+import { getArtifact, listArtifacts, listVersions, publishArtifact, readArtifactFile, restoreVersion, updateArtifact, validateArtifactInput, type FileInput } from '@/domain/artifacts';
 import type { Actor, Ctx } from '@/domain/ctx';
 import { listEntities, resolveEntity } from '@/domain/entities';
 import { addComment, listThreads, replyComment, setResolved } from '@/domain/comments';
@@ -106,13 +106,31 @@ export function buildMcpServer(ctx: Ctx, actor: Actor): McpServer {
     return { artifact_id: artifact.id, version: version.number, entity: e.slug, project: p?.slug ?? null, tags, url: artifactUrl(e.slug, artifact.slug) };
   }));
 
+  const expectedVersion = z.number().int().positive().optional()
+    .describe('Refuse (conflict) unless this is still the latest version number — set it when others may publish too');
+
   server.registerTool('update_artifact', {
     description: 'Publish a new version of an existing artifact. Old versions are kept.',
-    inputSchema: { artifact_id: z.string(), ...body },
+    inputSchema: { artifact_id: z.string(), ...body, expected_version: expectedVersion },
   }, run(async (a) => {
     publishAllowed();
     const { artifact } = await getArtifact(ctx, actor, { artifactId: a.artifact_id });
-    const version = await updateArtifact(ctx, actor, { artifactId: a.artifact_id, files: toFiles(artifact.kind, a), message: a.message });
+    const version = await updateArtifact(ctx, actor, { artifactId: a.artifact_id, files: toFiles(artifact.kind, a), message: a.message, expectedVersion: a.expected_version });
+    return { artifact_id: a.artifact_id, version: version.number, url: await artifactUrlById(a.artifact_id) };
+  }));
+
+  server.registerTool('list_versions', {
+    description: 'Every version of an artifact, newest first: number, date, author, message, file count.',
+    inputSchema: { artifact_id: z.string() },
+  }, run(async (a) => (await listVersions(ctx, actor, { artifactId: a.artifact_id }))
+    .map((v) => ({ version: v.number, created_at: v.created_at, author: v.author, message: v.message, files: v.files }))));
+
+  server.registerTool('restore_version', {
+    description: 'Make an old version current again: publishes its files as a new version ("Restored from vN"). Nothing is deleted. Requires editor access.',
+    inputSchema: { artifact_id: z.string(), version: z.number().int().positive(), expected_version: expectedVersion },
+  }, run(async (a) => {
+    publishAllowed();
+    const version = await restoreVersion(ctx, actor, { artifactId: a.artifact_id, version: a.version, expectedVersion: a.expected_version });
     return { artifact_id: a.artifact_id, version: version.number, url: await artifactUrlById(a.artifact_id) };
   }));
 

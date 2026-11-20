@@ -76,6 +76,22 @@ describe('ag cli', () => {
     expect((await ag(['list', 'acme'])).json()).toHaveLength(1);
   });
 
+  it('lists versions, restores one, and refuses a stale --expect', async () => {
+    const md = path.join(dir, 'v.md');
+    await fs.writeFile(md, '# one');
+    const { artifact_id } = (await ag(['publish', md, '--entity', 'acme', '--title', 'V'])).json();
+    await fs.writeFile(md, '# two');
+    expect((await ag(['update', artifact_id, md, '--expect', '1'])).json().version).toBe(2);
+    const stale = await ag(['update', artifact_id, md, '--expect', '1']);
+    expect(stale.code).toBe(1);
+    expect(stale.err).toMatch(/conflict: artifact is at v2, not v1/);
+    expect((await ag(['update', artifact_id, md, '--expect', 'x'])).code).toBe(2);
+    expect((await ag(['restore', artifact_id, '1', '--expect', '2'])).json().version).toBe(3);
+    expect((await ag(['restore', artifact_id])).code).toBe(2);
+    expect((await ag(['versions', artifact_id])).json().map((v: { version: number }) => v.version)).toEqual([3, 2, 1]);
+    expect((await ag(['get', artifact_id])).json().entry_text).toBe('# one');
+  });
+
   it('searches titles and content', async () => {
     const md = path.join(dir, 's.md');
     await fs.writeFile(md, '# Notes\n\nTelemetry budget for Q4');

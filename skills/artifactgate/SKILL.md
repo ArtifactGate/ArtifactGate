@@ -25,6 +25,8 @@ Both return the same JSON.
 - First time: `publish_artifact` → keep the returned `artifact_id` and `url`, give the user the `url`.
 - Changing something you (or someone) already published: `update_artifact` with that `artifact_id`. **Don't publish a second copy** — updating keeps history, diffs and comments together. If you lost the id, find it with `search` (title or content) or `list_artifacts` (filter by project or tags).
 - Always pass a short version note (`message` / `-m`) saying what changed.
+- If others may publish to the same artifact, pass `expected_version` (`--expect n`) = the version you read. A `conflict:` error means someone published in between: re-read (`get_artifact`, `list_comments`), merge, retry.
+- To roll back, `restore_version` (`ag restore <id> <n>`) — it publishes the old content as a new version; `list_versions` shows the numbers.
 
 ## Review loop
 
@@ -42,7 +44,9 @@ When asked to address feedback:
 | `list_projects {entity, tags?, match?}` | `ag projects <entity> [--tag t]... [--any]` |
 | `list_artifacts {entity, project?, tags?, match?}` | `ag list <entity> [--project p] [--tag t]... [--any]` |
 | `publish_artifact {entity, title, kind, content \| files, project?, tags?, message?}` | `ag publish <file\|dir> --entity e --title t [--project p] [--kind k] [--tag t]... [-m msg]` |
-| `update_artifact {artifact_id, content \| files, message?}` | `ag update <artifact_id> <file\|dir> [-m msg]` |
+| `update_artifact {artifact_id, content \| files, message?, expected_version?}` | `ag update <artifact_id> <file\|dir> [-m msg] [--expect n]` |
+| `list_versions {artifact_id}` | `ag versions <artifact_id>` |
+| `restore_version {artifact_id, version, expected_version?}` | `ag restore <artifact_id> <version> [--expect n]` |
 | `get_artifact {artifact_id, version?}` | `ag get <artifact_id> [--version n]` |
 | `read_artifact_file {artifact_id, path, version?}` | `ag read <artifact_id> <path> [--version n] [--out file]` |
 | `list_comments {artifact_id, version?, unresolved_only?}` | `ag comments <artifact_id> [--unresolved]` |

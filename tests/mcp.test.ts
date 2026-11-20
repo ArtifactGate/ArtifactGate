@@ -35,7 +35,7 @@ describe('mcp tools', () => {
   it('lists the fixed tool set', async () => {
     const c = await connect({ userId: 'm' });
     const names = (await c.listTools()).tools.map((t) => t.name).sort();
-    expect(names).toEqual(['add_comment', 'get_artifact', 'list_artifacts', 'list_comments', 'list_entities', 'list_projects', 'publish_artifact', 'read_artifact_file', 'reply_comment', 'resolve_comment', 'search', 'set_tags', 'update_artifact']);
+    expect(names).toEqual(['add_comment', 'get_artifact', 'list_artifacts', 'list_comments', 'list_entities', 'list_projects', 'list_versions', 'publish_artifact', 'read_artifact_file', 'reply_comment', 'resolve_comment', 'restore_version', 'search', 'set_tags', 'update_artifact']);
   });
 
   it('publish then get roundtrip (auto-creates project)', async () => {
@@ -62,6 +62,21 @@ describe('mcp tools', () => {
     expect(upd.version).toBe(2);
     const old = json(await call(c, 'read_artifact_file', { artifact_id, version: 1, path: 'index.md' }));
     expect(old).toMatchObject({ encoding: 'utf8', content: '# one' });
+  });
+
+  it('list_versions, restore_version and expected_version', async () => {
+    const c = await connect({ userId: 'm' });
+    const { artifact_id } = json(await call(c, 'publish_artifact', { entity: 'acme', title: 'Notes', kind: 'markdown', content: '# one' }));
+    await call(c, 'update_artifact', { artifact_id, content: '# two', expected_version: 1 });
+    const stale = await call(c, 'update_artifact', { artifact_id, content: '# three', expected_version: 1 });
+    expect(stale.isError).toBe(true);
+    expect(stale.content[0].text).toBe('conflict: artifact is at v2, not v1');
+    const r = json(await call(c, 'restore_version', { artifact_id, version: 1, expected_version: 2 }));
+    expect(r).toMatchObject({ artifact_id, version: 3, url: 'http://localhost:3000/e/acme/a/notes' });
+    const list = json(await call(c, 'list_versions', { artifact_id }));
+    expect(list.map((v: { version: number; message: string | null }) => [v.version, v.message])).toEqual([[3, 'Restored from v1'], [2, null], [1, null]]);
+    expect(list[0]).toMatchObject({ files: 1, author: expect.any(String), created_at: expect.any(String) });
+    expect(json(await call(c, 'get_artifact', { artifact_id })).entry_text).toBe('# one');
   });
 
   it('content and files both given → error', async () => {

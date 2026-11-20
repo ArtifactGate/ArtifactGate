@@ -54,7 +54,9 @@ Read the [Q4 plan](q4-plan.md) first.
 ## Viewer
 
 - Artifacts render in a sandboxed frame from a separate domain. The toolbar has a version switcher, **Print**, **Present** (fullscreen) and a link to copy. Scrolling down tucks the toolbar into a floating button.
-- **Diff** compares any two versions. Side by side is the default; the diff is formatted first (HTML/CSS/JS/JSON) so changes show clearly. `?view=unified` and `?raw=1` switch.
+- **Download** saves the version you're looking at: a single-file artifact as that file, otherwise a ZIP of all its files.
+- **Make current** (editors, on an older version) publishes that version's content as a new latest version, "Restored from vN". Nothing is deleted.
+- **Diff** compares any two versions. Files moved without changes show as renamed; images and other binary files show their size and a short hash. Side by side is the default; the diff is formatted first (HTML/CSS/JS/JSON) so changes show clearly. `?view=unified` and `?raw=1` switch.
 - **Delete** moves an artifact to the entity page's deleted list for 30 days, where it can be restored. Artifacts can be moved in and out of projects.
 
 ## Comments

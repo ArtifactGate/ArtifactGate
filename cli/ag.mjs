@@ -20,8 +20,12 @@ Usage: ag <command> [args] [options]
                                              Artifacts in an entity / project
   publish <file|dir> --entity e --title t [--project p] [--kind html|markdown]
           [--tag t]... [-m message]          Publish a new artifact
-  update <artifact_id> <file|dir> [-m message]
-                                             Publish a new version
+  update <artifact_id> <file|dir> [-m message] [--expect n]
+                                             Publish a new version (--expect: refuse unless
+                                             vn is still the latest)
+  versions <artifact_id>                     Every version, newest first
+  restore <artifact_id> <version> [--expect n]
+                                             Make an old version current (as a new version)
   get <artifact_id> [--version n]            Metadata, files and entry text
   read <artifact_id> <path> [--version n] [--out file]
                                              Read one file (--out writes raw bytes)
@@ -44,7 +48,7 @@ const OPTIONS = {
   url: { type: 'string' }, token: { type: 'string' },
   entity: { type: 'string' }, project: { type: 'string' }, title: { type: 'string' }, kind: { type: 'string' },
   tag: { type: 'string', multiple: true }, any: { type: 'boolean' },
-  message: { type: 'string', short: 'm' }, version: { type: 'string' }, out: { type: 'string' },
+  message: { type: 'string', short: 'm' }, version: { type: 'string' }, out: { type: 'string' }, expect: { type: 'string' },
   unresolved: { type: 'boolean' }, quote: { type: 'string' }, file: { type: 'string' }, reopen: { type: 'boolean' },
   limit: { type: 'string' }, help: { type: 'boolean', short: 'h' },
 };
@@ -152,9 +156,13 @@ export async function main(argv, io = {}) {
       case 'update': {
         const id = need(pos[0], '<artifact_id>');
         const { body } = await readBody(need(pos[1], '<file|dir>'));
-        call = ['update_artifact', { artifact_id: id, ...body, ...(o.message ? { message: o.message } : {}) }];
+        call = ['update_artifact', { artifact_id: id, ...body, ...(o.message ? { message: o.message } : {}), expected_version: int(o.expect, 'expect') }];
         break;
       }
+      case 'versions': call = ['list_versions', { artifact_id: need(pos[0], '<artifact_id>') }]; break;
+      case 'restore':
+        call = ['restore_version', { artifact_id: need(pos[0], '<artifact_id>'), version: int(need(pos[1], '<version>'), 'version'), expected_version: int(o.expect, 'expect') }];
+        break;
       case 'get': call = ['get_artifact', { artifact_id: need(pos[0], '<artifact_id>'), version: int(o.version, 'version') }]; break;
       case 'read': call = ['read_artifact_file', { artifact_id: need(pos[0], '<artifact_id>'), path: need(pos[1], '<path>'), version: int(o.version, 'version') }]; break;
       case 'comments': call = ['list_comments', { artifact_id: need(pos[0], '<artifact_id>'), version: int(o.version, 'version'), unresolved_only: o.unresolved }]; break;

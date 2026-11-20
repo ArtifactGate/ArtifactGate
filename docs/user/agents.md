@@ -43,7 +43,9 @@ Any other MCP client: HTTP transport, URL above, header `Authorization: Bearer a
 | `list_projects` | Projects in an entity (filter: `tags`, `match` = `all`/`any`) |
 | `list_artifacts` | Artifacts in an entity or project (same filters) |
 | `publish_artifact` | New artifact (`content` or `files`, `kind` = `html`/`markdown`, optional `project`, `tags`, `message`). Unknown project names are created. |
-| `update_artifact` | New version of an existing artifact |
+| `update_artifact` | New version of an existing artifact (optional `expected_version`: refused with `conflict` if someone published in between) |
+| `list_versions` | Every version, newest first (number, date, author, message, file count) |
+| `restore_version` | Make an old version current again — published as a new version "Restored from vN" (editor) |
 | `get_artifact` | Metadata, file list and entry text of a version |
 | `read_artifact_file` | One file of a version (text as utf8, others base64) |
 | `set_tags` | Replace tags on a project or artifact |
