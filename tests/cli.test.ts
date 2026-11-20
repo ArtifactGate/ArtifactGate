@@ -260,10 +260,26 @@ describe('ag cli', () => {
     expect(Buffer.compare(Buffer.from(bytes), latin1)).toBe(0);
   });
 
-  it('refuses a single binary or non-UTF-8 file', async () => {
+  it('publishes a single PDF (or any non-page file) as a file artifact, byte-identical; refuses a non-UTF-8 page', async () => {
     const pdf = path.join(dir, 'report.pdf');
-    await fs.writeFile(pdf, Buffer.from([0x25, 0x50, 0xff, 0x00]));
-    expect((await ag(['publish', pdf, '--entity', 'acme', '--title', 'R'])).code).toBe(2);
+    const bytes = Buffer.from([0x25, 0x50, 0x44, 0x46, 0xff, 0x00, 0x0a]);
+    await fs.writeFile(pdf, bytes);
+    const pub = await ag(['publish', pdf, '--entity', 'acme', '--title', 'R']);
+    expect(pub.code).toBe(0);
+    const { artifact_id } = pub.json();
+    const meta = (await ag(['get', artifact_id])).json();
+    expect(meta).toMatchObject({ kind: 'file', files: [{ path: 'report.pdf', content_type: 'application/pdf', size: bytes.length }], entry_text: null });
+    const back = (await ag(['read', artifact_id, 'report.pdf'])).json();
+    expect(Buffer.from(back.content, back.encoding === 'base64' ? 'base64' : 'utf8')).toEqual(bytes);
+
+    const notes = path.join(dir, 'notes.txt');
+    await fs.writeFile(notes, 'plain notes');
+    const asFile = (await ag(['publish', notes, '--entity', 'acme', '--title', 'N', '--kind', 'file'])).json();
+    expect((await ag(['get', asFile.artifact_id])).json()).toMatchObject({ kind: 'file', files: [{ path: 'notes.txt' }], entry_text: 'plain notes' });
+    await fs.writeFile(notes, 'newer notes');
+    expect((await ag(['update', asFile.artifact_id, notes])).code).toBe(0); // text content keeps the file's name
+    expect((await ag(['get', asFile.artifact_id])).json()).toMatchObject({ version: 2, files: [{ path: 'notes.txt' }], entry_text: 'newer notes' });
+
     const bad = path.join(dir, 'bad.html');
     await fs.writeFile(bad, Buffer.from([0x3c, 0x70, 0xe9]));
     const r = await ag(['publish', bad, '--entity', 'acme', '--title', 'B']);

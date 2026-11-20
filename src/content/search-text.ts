@@ -1,3 +1,4 @@
+import { entryPath } from '@/domain/paths';
 import { renderMarkdownBody } from './markdown';
 import { collapseWs, visibleText } from './visible-text';
 
@@ -11,8 +12,8 @@ export const isSearchableProsePath = (path: string): boolean => /\.(html|htm|md|
  * Extracts normalized, readable plain text from an artifact version's entry and prose files.
  * Entry file comes first so snippets and size caps prioritize primary document content.
  */
-export function extractSearchText(kind: 'html' | 'markdown', files: { path: string; bytes: Uint8Array }[]): string {
-  const entry = kind === 'html' ? 'index.html' : 'index.md';
+export function extractSearchText(kind: 'html' | 'markdown' | 'file', files: { path: string; bytes: Uint8Array }[]): string {
+  const entry = entryPath(kind, files.map((f) => f.path));
   const sorted = files
     .filter((f) => isSearchableProsePath(f.path))
     .sort((a, b) => (a.path === entry ? -1 : b.path === entry ? 1 : a.path.localeCompare(b.path)));

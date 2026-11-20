@@ -57,7 +57,7 @@ Migrations run on startup. Put a reverse proxy with TLS in front (Caddy, nginx, 
 
 Artifacts are untrusted HTML written by agents, so they never run on the app's own address. Each version is served from its own subdomain of `CONTENT_DOMAIN` — `https://v-<versionId>.<CONTENT_DOMAIN>/t/<token>/…` — inside a sandboxed frame, with a short-lived link token instead of cookies.
 
-- **Production:** use a separate domain you control (e.g. `CONTENT_DOMAIN=usercontent.example.net`, not a subdomain of the app), with a **wildcard DNS record and wildcard TLS certificate** for `*.usercontent.example.net` pointing at the same server.
+- **Production:** use a separate domain you control (e.g. `CONTENT_DOMAIN=usercontent.example.net`, not a subdomain of the app), with a **wildcard DNS record and wildcard TLS certificate** for `*.usercontent.example.net` pointing at the same server. Best is a different registrable domain from the app's (`example.net` vs `example.com`), not just a different subdomain: content can then never set cookies the app would see. This matters most for PDF file artifacts, which browsers only display outside the sandbox.
 - **Local dev:** the default `CONTENT_DOMAIN=content.localhost` works in Chrome and Firefox (they resolve `*.localhost` automatically). Safari doesn't — use Chrome, or set `CONTENT_DOMAIN` to a name that resolves to 127.0.0.1 with wildcards (e.g. `127-0-0-1.nip.io`).
 
 ## Database

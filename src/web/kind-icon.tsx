@@ -3,9 +3,16 @@ import { cn } from '@/lib/utils';
 
 /**
  * Format badge for an artifact: solid pill, dark bold text. HTML = orange, MD = sky with a down arrow
- * (the Markdown mark). Colors per docs/design.md §2.2; the same in light and dark mode (solid fills).
+ * (the Markdown mark), FILE = zinc. Colors per docs/design.md §2.2; the same in light and dark mode (solid fills).
  */
-export function KindBadge({ kind, className }: { kind: 'html' | 'markdown'; className?: string }) {
+export function KindBadge({ kind, className }: { kind: 'html' | 'markdown' | 'file'; className?: string }) {
+  if (kind === 'file') {
+    return (
+      <span role="img" aria-label="File artifact" className={cn('inline-flex h-[18px] shrink-0 items-center rounded-full bg-zinc-300 px-2 text-[10px] font-extrabold leading-none tracking-wide text-zinc-950', className)}>
+        FILE
+      </span>
+    );
+  }
   const html = kind === 'html';
   return (
     <span
@@ -23,7 +30,7 @@ export function KindBadge({ kind, className }: { kind: 'html' | 'markdown'; clas
 }
 
 /** Kind marker before a title in lists: format badge for artifacts, muted folder for projects. */
-export function KindIcon({ kind, className }: { kind: 'html' | 'markdown' | 'project'; className?: string }) {
+export function KindIcon({ kind, className }: { kind: 'html' | 'markdown' | 'file' | 'project'; className?: string }) {
   if (kind === 'project') {
     return <FolderIcon role="img" aria-label="Project" size={16} strokeWidth={1.5} className={cn('shrink-0 text-muted-foreground', className)} />;
   }

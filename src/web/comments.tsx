@@ -1,7 +1,7 @@
 'use client';
 
 import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
-import { BotIcon, CheckIcon, ClockIcon, MessageSquareIcon, QuoteIcon, RotateCcwIcon, SendIcon, XIcon } from 'lucide-react';
+import { BotIcon, CheckIcon, ClockIcon, DownloadIcon, FileIcon, MessageSquareIcon, QuoteIcon, RotateCcwIcon, SendIcon, XIcon } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 import { Badge } from '@/components/ui/badge';
@@ -66,7 +66,10 @@ export function CommentsToggle({ openCount }: { openCount: number }) {
 }
 
 /** The sandboxed artifact frame plus the comments panel beside it (overlay on narrow screens). */
-export function ViewerBody({ frameSrc, title, openLink, pages, ...panel }: { frameSrc: string; title: string; openLink: OpenLink; pages: string[] } & PanelProps) {
+/** A `file` artifact's single file: how to show it and where to download it. */
+export type ViewerFile = { name: string; contentType: string; size: number; view: 'media' | 'inline' | 'pdf' | 'download'; downloadHref: string };
+
+export function ViewerBody({ frameSrc, title, openLink, pages, file, ...panel }: { frameSrc: string; title: string; openLink: OpenLink; pages: string[]; file?: ViewerFile } & PanelProps) {
   const { open, auto } = useContext(CommentsCtx);
   const router = useRouter();
   // Every server refresh (e.g. after posting a comment) mints a new content token, so frameSrc changes. Keep the
@@ -102,19 +105,45 @@ export function ViewerBody({ frameSrc, title, openLink, pages, ...panel }: { fra
     <div className="relative flex min-h-0 flex-1">
       {pages.length > 1 && <PagesSidebar key={key} pages={pages} frameSrc={frameSrc} />}
       <div className="relative min-w-0 flex-1">
-        <iframe
-          id={FRAME_ID}
-          className="size-full border-0 bg-white"
-          title={title}
-          src={frame.src}
-          sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox allow-modals"
-          referrerPolicy="no-referrer"
-        />
+        {file?.view === 'download' ? <DownloadCard file={file} /> : file?.view === 'pdf' ? (
+          // The only unsandboxed frame: browsers won't show PDFs in sandboxed frames. The content host serves
+          // this response as application/pdf + nosniff, framed by the app only (src/content/serve.ts).
+          <iframe key="pdf" id={FRAME_ID} className="size-full border-0 bg-white" title={title} src={frame.src} referrerPolicy="no-referrer" />
+        ) : (
+          <iframe
+            key="sandboxed" // never reuse the unsandboxed PDF frame element for other content
+            id={FRAME_ID}
+            className={cn('size-full border-0', file?.view === 'media' ? 'bg-zinc-900' : 'bg-white')}
+            title={title}
+            src={frame.src}
+            sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox allow-modals"
+            referrerPolicy="no-referrer"
+          />
+        )}
         <ShowToolbarButton />
       </div>
       {/* Auto mode renders the panel on the server too and lets CSS hide it below 1024 px (= WIDE): no closed-then-open
           flash on wide screens after hydration. Once the user toggles, `open` alone decides. */}
       {(open || auto) && <ActionsCtx.Provider value={panel.actions}><CommentsPanel {...panel} autoHidden={auto} shown={open} /></ActionsCtx.Provider>}
+    </div>
+  );
+}
+
+const fmtSize = (n: number) => (n < 1024 ? `${n} B` : n < 1024 ** 2 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1024 ** 2).toFixed(1)} MB`);
+
+/** Files the browser can't show (archives, binaries, office documents): name, type, size and a Download button. */
+function DownloadCard({ file }: { file: ViewerFile }) {
+  return (
+    <div className="flex size-full items-center justify-center bg-muted/40 p-6">
+      <div className="grid w-full max-w-sm justify-items-center gap-3 rounded-xl border bg-background p-6 text-center shadow-sm">
+        <FileIcon className="size-10 text-muted-foreground" aria-hidden />
+        <div className="grid min-w-0 gap-1">
+          <span className="truncate font-medium" title={file.name}>{file.name}</span>
+          <span className="text-xs text-muted-foreground">{file.contentType.split(';')[0]} · {fmtSize(file.size)}</span>
+        </div>
+        <p className="text-sm text-muted-foreground">This file can’t be shown in the browser.</p>
+        <Button asChild><a href={file.downloadHref} download><DownloadIcon />Download</a></Button>
+      </div>
     </div>
   );
 }

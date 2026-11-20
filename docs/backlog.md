@@ -32,7 +32,7 @@ Priority: **P1** = needed to run it for real / users will hit it soon · **P2** 
 - [ ] P3 Tool-result nudges (tell the agent about queued feedback in any tool reply)
 
 ### Artifacts
-- [ ] P1 **More formats**: images, PDF, audio/video (native browser view), any other file as download; static multi-page sites already work
+- [x] P1 **More formats**: images, PDF, audio/video (native browser view), any other file as download — done 2026-11-21 (`feat/file-types`: kind `file`, design `docs/specs/2026-11-21-file-types-design.md`)
 - [x] P2 Download a version (single file raw, multi-file as ZIP) — done 2026-11-20 (version-tools)
 - [x] P2 Restore an old version as current ("Make current" = new version with old content) — done 2026-11-20 (version-tools)
 - [x] P2 File-level diff for multi-file versions: added / removed / renamed / changed, binary size + hash — done 2026-11-20 (version-tools)

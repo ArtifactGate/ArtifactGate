@@ -7,7 +7,7 @@ export interface EntitiesTable { id: string; slug: string; name: string; allow_e
 export interface EntityMembersTable { entity_id: string; user_id: string; role: 'admin' | 'member'; source: string; created_at: string }
 export interface ProjectsTable { id: string; entity_id: string; slug: string; name: string; created_by: string; created_at: string; archived_at: string | null }
 export interface ArtifactsTable {
-  id: string; entity_id: string; project_id: string | null; slug: string; title: string; kind: 'html' | 'markdown';
+  id: string; entity_id: string; project_id: string | null; slug: string; title: string; kind: 'html' | 'markdown' | 'file';
   created_by: string; current_version_id: string | null; created_at: string; updated_at: string; deleted_at: string | null;
 }
 export interface ArtifactSearchTable { artifact_id: string; version_id: string; body_text: string; updated_at: string }

@@ -2,6 +2,8 @@ import { effectiveRole, type Role } from '@/domain/access';
 import { getArtifact, listVersions, type Artifact, type Version } from '@/domain/artifacts';
 import type { Actor, Ctx } from '@/domain/ctx';
 import { listPages } from '@/web/pages';
+import { entryPath } from '@/domain/paths';
+import { fileView, type FileView } from './file-view';
 import { contentUrl, mintContentToken } from './token';
 
 export type ViewerData = {
@@ -15,6 +17,8 @@ export type ViewerData = {
   canMove: boolean;
   /** Document files of this version for the Pages menu, entry first. */
   pages: string[];
+  /** `file` artifacts: the one file and how it is shown (see src/content/file-view.ts). */
+  file?: { name: string; contentType: string; size: number; view: FileView };
 };
 
 /** Everything the viewer page needs; mints a content token for this user and version. NotFound when not visible. */
@@ -34,9 +38,13 @@ export async function loadViewer(ctx: Ctx, actor: Actor, input: { artifactId: st
     version,
     versions,
     breadcrumb: { entity, ...(project && { project }) },
-    frameSrc: contentUrl(ctx.config, { versionId: version.id, token, path: '' }),
+    // A file artifact's page in a subfolder opens at its real path, so its relative links resolve.
+    frameSrc: contentUrl(ctx.config, { versionId: version.id, token, path: artifact.kind === 'file' && files[0] && fileView(files[0].contentType) === 'inline' ? files[0].path : '' }),
     role,
     canMove,
-    pages: listPages(files.map((f) => f.path), artifact.kind === 'markdown' ? 'index.md' : 'index.html'),
+    ...(artifact.kind === 'file' && files[0] && {
+      file: { name: files[0].path.slice(files[0].path.lastIndexOf('/') + 1), contentType: files[0].contentType, size: files[0].size, view: fileView(files[0].contentType) },
+    }),
+    pages: artifact.kind === 'file' ? [] : listPages(files.map((f) => f.path), entryPath(artifact.kind, [])),
   };
 }

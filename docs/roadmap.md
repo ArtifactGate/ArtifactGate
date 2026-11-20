@@ -30,7 +30,7 @@ Spec: [`2026-11-16-artifactgate-design.md`](specs/2026-11-16-artifactgate-design
 - [x] **Project rename/archive + browse by comments** ([`2026-11-20-projects-and-browse-plan.md`](plans/2026-11-20-projects-and-browse-plan.md), design [`2026-11-20-projects-and-browse-design.md`](specs/2026-11-20-projects-and-browse-design.md), 2026-11-20): owners rename (slug kept) and archive projects (hidden from the entity list, no new artifacts/versions/moves-in, migration `0011`); entity page chips for open comments, latest-comment sort, archived; MCP `rename_project`, `archive_project`, `unarchive_project`, `list_projects include_archived`.
 
 ### Next (agreed order, details in [`backlog.md`](backlog.md))
-- [ ] More file types: images, PDF, audio/video, other files as download
+- [x] More file types (2026-11-21): kind `file` — images, audio, video and PDFs in the viewer, other files as a download card; `ag publish <any file>`
 - [ ] Phase 7c (k8s/Helm, e2e, backups)
 
 - Full backlog (gaps vs upstream, Phase 7, bugs, deferred minors): [`backlog.md`](backlog.md) (2026-11-19).

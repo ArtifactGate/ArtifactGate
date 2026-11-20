@@ -18,7 +18,7 @@ Both return the same JSON.
 
 - **Entity** = an organization (slug like `acme`). Run `list_entities` / `ag entities` if you don't know it; if there's exactly one, use it.
 - **Project** = optional folder inside an entity (slug like `roadmap`). Publishing to an unknown project name creates it. Omit it for an entity-level artifact.
-- **Kind** = `html` or `markdown`. A single body becomes `index.html` / `index.md`; a multi-file artifact must include that entry file.
+- **Kind** = `html` or `markdown` (a page or site: a single body becomes `index.html` / `index.md`; several files must include that entry file), or `file`: exactly one file of any type in `files` (base64) — screenshots, charts, PDFs, recordings, data exports, archives. Images/PDF/audio/video show in the browser, other types as a download. `ag publish shot.png …` picks `file` by itself.
 
 ## Publish vs update
 

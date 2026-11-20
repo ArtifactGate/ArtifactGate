@@ -10,7 +10,7 @@ export type BrowseItem = {
   id: string;
   slug: string;
   title: string;
-  kind?: 'html' | 'markdown';
+  kind?: 'html' | 'markdown' | 'file';
   projectId?: string | null;
   projectName?: string | null;
   tags: string[];

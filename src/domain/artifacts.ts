@@ -8,7 +8,7 @@ import { effectiveRole, isEntityMember, isInstanceAdmin, requireEntityCreator, r
 import { recordAudit } from './audit';
 import type { Actor, Ctx } from './ctx';
 import { Conflict, Forbidden, InvalidInput, NotFound } from './errors';
-import { contentTypeFor, isTextPath, normalizeFilePath } from './paths';
+import { contentTypeFor, entryPath, isTextPath, normalizeFilePath } from './paths';
 import { assertProjectActive, assertProjectActiveLocked } from './projects';
 import { slugify, uniqueSlug } from './slug';
 import { retryOnUnique } from '@/db/errors';
@@ -19,7 +19,6 @@ export type Version = VersionsTable;
 export type ArtifactSummary = Pick<Artifact, 'id' | 'entity_id' | 'project_id' | 'slug' | 'title' | 'kind' | 'updated_at'>;
 type FileMeta = { path: string; contentType: string; size: number; sha256: string };
 
-const ENTRY = { html: 'index.html', markdown: 'index.md' } as const;
 const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/;
 
 /** Validate + decode every file before anything is written. */
@@ -28,7 +27,7 @@ function decodeFiles(ctx: Ctx, kind: Artifact['kind'], files: FileInput[]) {
   const seen = new Set<string>();
   let total = 0;
   const decoded = files.map((f) => {
-    const path = normalizeFilePath(f.path);
+    const path = normalizeFilePath(f.path, { anyExtension: kind === 'file' });
     if (seen.has(path)) throw new InvalidInput(`duplicate file path ${path}`, 'files');
     seen.add(path);
     if (f.encoding === 'base64' && !BASE64.test(f.content)) throw new InvalidInput(`file ${path}: invalid base64`, 'files');
@@ -37,7 +36,11 @@ function decodeFiles(ctx: Ctx, kind: Artifact['kind'], files: FileInput[]) {
     return { path, bytes };
   });
   if (total > ctx.config.maxUploadBytes) throw new InvalidInput(`upload is ${total} bytes; limit is ${ctx.config.maxUploadBytes}`, 'files');
-  if (!seen.has(ENTRY[kind])) throw new InvalidInput(`${kind} artifact needs an ${ENTRY[kind]} entry file`, 'files');
+  if (kind === 'file') {
+    if (decoded.length !== 1) throw new InvalidInput('a file artifact holds exactly one file', 'files');
+  } else if (!seen.has(entryPath(kind, []))) {
+    throw new InvalidInput(`${kind} artifact needs an ${entryPath(kind, [])} entry file`, 'files');
+  }
   return decoded;
 }
 
@@ -57,7 +60,7 @@ async function upsertSearchIndex(trx: Transaction<DB>, artifactId: string, versi
 export function validateArtifactInput(ctx: Ctx, input: { title: string; kind: Artifact['kind']; files: FileInput[] }) {
   const title = input.title.trim();
   if (!title) throw new InvalidInput('title required', 'title');
-  if (input.kind !== 'html' && input.kind !== 'markdown') throw new InvalidInput('kind must be html or markdown', 'kind');
+  if (input.kind !== 'html' && input.kind !== 'markdown' && input.kind !== 'file') throw new InvalidInput('kind must be html, markdown or file', 'kind');
   return { title, decoded: decodeFiles(ctx, input.kind, input.files) };
 }
 
