@@ -6,10 +6,23 @@ import Database from 'better-sqlite3';
 import type { Config } from '@/config';
 import type { DB } from './types';
 
-/** The DB adapter: one Kysely query path, dialect picked from config. */
-export function createDb(cfg: Config['db']): Kysely<DB> {
+/** Called when an idle pooled Postgres connection fails (server restart, network drop). */
+export type PoolErrorHandler = (err: Error) => void;
+
+/**
+ * The DB adapter: one Kysely query path, dialect picked from config.
+ * Postgres: an idle client that dies emits 'error' on the pool; without a listener Node treats it as an
+ * uncaught exception. The pool drops that client and opens a new one on the next query, so we only log.
+ */
+export function createPgPool(url: string, onError?: PoolErrorHandler): pg.Pool {
+  const pool = new pg.Pool({ connectionString: url });
+  pool.on('error', onError ?? ((err) => console.error('postgres pool: idle client error', err)));
+  return pool;
+}
+
+export function createDb(cfg: Config['db'], opts: { onPoolError?: PoolErrorHandler } = {}): Kysely<DB> {
   if (cfg.dialect === 'postgres') {
-    return new Kysely<DB>({ dialect: new PostgresDialect({ pool: new pg.Pool({ connectionString: cfg.url }) }) });
+    return new Kysely<DB>({ dialect: new PostgresDialect({ pool: createPgPool(cfg.url, opts.onPoolError) }) });
   }
   const file = cfg.url.replace(/^file:/, '');
   if (file !== ':memory:') fs.mkdirSync(path.dirname(path.resolve(file)), { recursive: true });

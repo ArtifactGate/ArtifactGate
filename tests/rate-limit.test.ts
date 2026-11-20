@@ -15,6 +15,14 @@ describe('rateLimiter', () => {
     expect(l.hit('k', t0 + 60_001).ok).toBe(true); // first hit left the window
   });
 
+  it('count() reports hits inside the window', () => {
+    const l = rateLimiter({ windowMs: 1000, max: 5 });
+    l.hit('k', 0);
+    l.hit('k', 500);
+    expect(l.count('k', 600)).toBe(2);
+    expect(l.count('k', 1200)).toBe(1);
+  });
+
   it('check() looks without counting', () => {
     const l = rateLimiter({ windowMs: 1000, max: 1 });
     expect(l.check('k', 0)).toBe(0);
@@ -48,6 +56,33 @@ describe('MCP limits', () => {
     expect(res.status).toBe(429);
     expect(Number(res.headers.get('retry-after'))).toBeGreaterThan(0);
     expect((await rpc('ag_bad', 'list_entities', {}, '198.51.100.1')).status).toBe(401); // other IPs unaffected
+  });
+
+  it('once an IP has sent a bad token, a concurrent burst cannot overshoot the cap', async () => {
+    expect((await rpc('ag_bad', 'list_entities', {})).status).toBe(401);
+    const res = await Promise.all(Array.from({ length: LIMITS.mcpAuthFailPerIp.max * 3 }, () => rpc('ag_bad', 'list_entities', {})));
+    expect(res.filter((r) => r.status === 401)).toHaveLength(LIMITS.mcpAuthFailPerIp.max - 1);
+    expect(limitsFor(ctx).mcpAuthFailPerIp.count('203.0.113.9')).toBe(LIMITS.mcpAuthFailPerIp.max);
+  });
+
+  it('many concurrent valid calls from one clean IP are never refused by the bad-token limit', async () => {
+    const { token } = await createApiToken(ctx, { userId: 'm' }, { name: 't', scope: 'write' });
+    const res = await Promise.all(Array.from({ length: LIMITS.mcpAuthFailPerIp.max + 5 }, () => rpc(token, 'list_entities', {})));
+    expect(res.every((r) => r.status === 200)).toBe(true);
+    expect(limitsFor(ctx).mcpAuthFailPerIp.count('203.0.113.9')).toBe(0);
+  });
+
+  it('a token lookup that throws does not use up the budget', async () => {
+    const real = ctx.db;
+    ctx.db = new Proxy(real, { get: (t, k) => (k === 'selectFrom' ? () => { throw new Error('db down'); } : Reflect.get(t, k)) });
+    try {
+      const wellFormed = `ag_${'x'.repeat(43)}`; // passes the format check, so the lookup reaches the (failing) database
+      for (let i = 0; i < LIMITS.mcpAuthFailPerIp.max + 2; i++) await rpc(wellFormed, 'list_entities', {}).catch(() => null);
+    } finally {
+      ctx.db = real;
+    }
+    expect(limitsFor(ctx).mcpAuthFailPerIp.count('203.0.113.9')).toBe(0);
+    expect((await rpc('ag_bad', 'list_entities', {})).status).toBe(401);
   });
 
   it('limits calls per token', async () => {

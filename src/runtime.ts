@@ -12,9 +12,10 @@ let ctxPromise: Promise<Ctx> | undefined;
 export function getCtx(): Promise<Ctx> {
   ctxPromise ??= (async () => {
     const config = loadConfig(process.env);
-    const db = createDb(config.db);
+    const log = pino({ level: process.env.LOG_LEVEL ?? 'info' });
+    const db = createDb(config.db, { onPoolError: (err) => log.warn({ err }, 'postgres pool: idle client error (reconnects on next query)') });
     await migrateToLatest(db);
-    const ctx: Ctx = { config, db, blobs: createBlobStore(config.storage), log: pino({ level: process.env.LOG_LEVEL ?? 'info' }) };
+    const ctx: Ctx = { config, db, blobs: createBlobStore(config.storage), log };
     await bootstrapIdpFromEnv(ctx);
     return ctx;
   })();

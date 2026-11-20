@@ -14,6 +14,10 @@ export function rateLimiter({ windowMs, max }: { windowMs: number; max: number }
       hits.set(key, [...r, now]);
       return { ok: true };
     },
+    /** Hits of `key` still inside the window. */
+    count(key: string, now = Date.now()): number {
+      return recent(key, now).length;
+    },
     /** Seconds until `key` may hit again (0 = now), without counting. */
     check(key: string, now = Date.now()): number {
       const r = recent(key, now);

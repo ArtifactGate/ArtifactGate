@@ -16,7 +16,7 @@ Priority: **P1** = needed to run it for real / users will hit it soon · **P2** 
 - [ ] P2 Backup/restore scripts (DB + STORAGE_PATH) (upstream: compose backup/restore)
 - [ ] P3 Signed image + SBOM + provenance (upstream)
 
-- Ship-basics review minors (deferred 2026-11-19): shared NAT behind one bad-token agent blocks all tokens from that IP (documented); MCP auth check/count straddle an await (burst overshoot); pnpm version in Dockerfile + postgres CI digest not under Dependabot; runner label ubuntu-24.04 vs standard 26.04; rate-limited SSO start shows raw JSON; /readyz has no DB timeout and doesn't log failures; pg pool has no 'error' handler (uncaughtException when Postgres restarts, recovers)
+- Ship-basics review minors (deferred 2026-11-19; fixed 2026-11-20 on `fix/ops-bugs` except the first): ~~MCP auth check/count straddle an await~~ (in-flight lookups count once an IP has a failure; thrown lookups release); ~~pnpm version in Dockerfile + postgres CI digest not under Dependabot~~ (Dockerfile reads `packageManager`, Dependabot npm, `tests/ci.test.ts` ties CI's postgres to compose); ~~runner label ubuntu-24.04~~ (ubuntu-26.04, GA 2026-09-17); ~~rate-limited SSO start shows raw JSON~~ (redirect to `/login?error=rate_limited`); ~~/readyz has no DB timeout and doesn't log failures~~ (2 s per check, warn log); ~~pg pool has no 'error' handler~~ (logged, reconnects). Still open by design: shared NAT behind one bad-token agent blocks that IP (documented).
 
 ## 2. Gaps vs the original (they have, we don't)
 
