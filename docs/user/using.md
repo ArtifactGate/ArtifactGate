@@ -8,6 +8,8 @@
 
 Artifact links don't include the project, so moving an artifact never breaks its link.
 
+Project owners use **Manage** on the project page to **rename** it (its link stays the same) or **archive** it. An archived project leaves the entity list (tick **archived** there to see it), and takes no new artifacts or versions until it's unarchived; everything in it stays readable, downloadable and commentable.
+
 ## Who sees what
 
 | Who | Sees |
@@ -69,7 +71,7 @@ Use **Send to agent** on an open thread (or **Send open to agent** above the lis
 
 Projects and artifacts can carry tags. Tags belong to an entity, and matching ignores case. Editors set tags on the project page or in the viewer; entity members can create new tags by typing them, outside collaborators can only reuse existing ones. Entity admins rename, merge and delete tags in **Entity settings**.
 
-The entity page filters by tags (all or any), searches titles and artifact content (title matches first), sorts, and can include artifacts inside matching projects. Filters live in the URL, so a view can be shared.
+The entity page filters by tags (all or any), searches titles and artifact content (title matches first), sorts, and can include artifacts inside matching projects. **Show open comments** keeps only items with unresolved comment threads (a project counts its artifacts), and **Sort → latest comment** puts the most recently discussed first; rows show the open-thread count. Filters live in the URL, so a view can be shared.
 
 ## Search
 

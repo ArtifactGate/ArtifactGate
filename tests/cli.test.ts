@@ -92,6 +92,19 @@ describe('ag cli', () => {
     expect((await ag(['get', artifact_id])).json().entry_text).toBe('# one');
   });
 
+  it('renames, archives and unarchives a project', async () => {
+    const md = path.join(dir, 'r.md');
+    await fs.writeFile(md, '# r');
+    await ag(['publish', md, '--entity', 'acme', '--title', 'R', '--project', 'ops']);
+    expect((await ag(['project', 'rename', 'acme', 'ops', 'Operations'])).json()).toEqual({ project: 'ops', name: 'Operations' });
+    expect((await ag(['project', 'archive', 'acme', 'ops'])).json()).toEqual({ project: 'ops', archived: true });
+    expect((await ag(['projects', 'acme'])).json()).toEqual([]);
+    expect((await ag(['projects', 'acme', '--archived'])).json()).toMatchObject([{ slug: 'ops', archived: true }]);
+    expect((await ag(['project', 'unarchive', 'acme', 'ops'])).json()).toEqual({ project: 'ops', archived: false });
+    expect((await ag(['project', 'delete', 'acme', 'ops'])).code).toBe(2);
+    expect((await ag(['project', 'rename', 'acme', 'ops'])).code).toBe(2);
+  });
+
   it('searches titles and content', async () => {
     const md = path.join(dir, 's.md');
     await fs.writeFile(md, '# Notes\n\nTelemetry budget for Q4');

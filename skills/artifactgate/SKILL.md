@@ -26,6 +26,7 @@ Both return the same JSON.
 - Changing something you (or someone) already published: `update_artifact` with that `artifact_id`. **Don't publish a second copy** — updating keeps history, diffs and comments together. If you lost the id, find it with `search` (title or content) or `list_artifacts` (filter by project or tags).
 - Always pass a short version note (`message` / `-m`) saying what changed.
 - If others may publish to the same artifact, pass `expected_version` (`--expect n`) = the version you read. A `conflict:` error means someone published in between: re-read (`get_artifact`, `list_comments`), merge, retry.
+- `conflict: project is archived` means the project takes no new work: ask the user before unarchiving it or publishing elsewhere.
 - To roll back, `restore_version` (`ag restore <id> <n>`) — it publishes the old content as a new version; `list_versions` shows the numbers.
 
 ## Review loop
@@ -42,7 +43,9 @@ When checking queued feedback or asked to address feedback:
 |---|---|
 | `list_entities` | `ag entities` |
 | `search {query, entity?, limit?}` | `ag search <query> [--entity e] [--limit n]` |
-| `list_projects {entity, tags?, match?}` | `ag projects <entity> [--tag t]... [--any]` |
+| `list_projects {entity, tags?, match?, include_archived?}` | `ag projects <entity> [--tag t]... [--any] [--archived]` |
+| `rename_project {entity, project, name}` | `ag project rename <entity> <project> <name>` |
+| `archive_project` / `unarchive_project {entity, project}` | `ag project archive\|unarchive <entity> <project>` |
 | `list_artifacts {entity, project?, tags?, match?}` | `ag list <entity> [--project p] [--tag t]... [--any]` |
 | `publish_artifact {entity, title, kind, content \| files, project?, tags?, message?}` | `ag publish <file\|dir> --entity e --title t [--project p] [--kind k] [--tag t]... [-m msg]` |
 | `update_artifact {artifact_id, content \| files, message?, expected_version?}` | `ag update <artifact_id> <file\|dir> [-m msg] [--expect n]` |

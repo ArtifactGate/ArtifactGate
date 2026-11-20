@@ -9,7 +9,7 @@ import { assertCanUseTags, matchesTags, setTags, tagsFor } from '@/domain/tags';
 import { DomainError, InvalidInput } from '@/domain/errors';
 import { artifactPath, artifactPathById } from '@/domain/locate';
 import { isTextPath } from '@/domain/paths';
-import { listProjects, resolveProject } from '@/domain/projects';
+import { listProjects, renameProject, resolveProject, setProjectArchived } from '@/domain/projects';
 import { limitsFor } from '@/ops/rate-limit';
 import { omniSearch } from '@/domain/search';
 
@@ -65,16 +65,42 @@ export function buildMcpServer(ctx: Ctx, actor: Actor): McpServer {
   };
 
   server.registerTool('list_projects', {
-    description: 'Projects you can see in an entity, with their tags. Optionally filter by tags.',
-    inputSchema: { entity: z.string(), ...tagFilter },
+    description: 'Projects you can see in an entity, with their tags. Optionally filter by tags. Archived projects are left out unless include_archived.',
+    inputSchema: { entity: z.string(), ...tagFilter, include_archived: z.boolean().optional().describe('Also list archived projects (read-only: no new artifacts or versions)') },
   }, run(async (a) => {
     const e = await resolveEntity(ctx, actor, a.entity);
-    const projects = await listProjects(ctx, actor, e.id);
+    const projects = (await listProjects(ctx, actor, e.id)).filter((p) => a.include_archived || !p.archived_at);
     const tags = await tagsFor(ctx, projects.map((p) => ({ type: 'project' as const, id: p.id })));
     return projects
-      .map(({ id, slug, name }) => ({ slug, name, tags: tags.get(`project:${id}`) ?? [] }))
+      .map(({ id, slug, name, archived_at }) => ({ slug, name, tags: tags.get(`project:${id}`) ?? [], archived: !!archived_at }))
       .filter((p) => matchesTags(p.tags, a.tags, a.match));
   }));
+
+  const projectRef = { entity: z.string(), project: z.string().describe('Project slug or name') };
+  const findProject = async (a: { entity: string; project: string }) =>
+    resolveProject(ctx, actor, { entityId: (await resolveEntity(ctx, actor, a.entity)).id, projectSlug: a.project, createIfMissing: false });
+
+  server.registerTool('rename_project', {
+    description: 'Change a project\'s display name (its slug and links stay). Requires owner.',
+    inputSchema: { ...projectRef, name: z.string() },
+  }, run(async (a) => {
+    const p = await findProject(a);
+    await renameProject(ctx, actor, { projectId: p.id, name: a.name });
+    return { project: p.slug, name: a.name.trim() };
+  }));
+
+  for (const [tool, archived] of [['archive_project', true], ['unarchive_project', false]] as const) {
+    server.registerTool(tool, {
+      description: archived
+        ? 'Archive a project: hidden from lists, and no new artifacts or versions until unarchived (reading and comments still work). Requires owner.'
+        : 'Unarchive a project so it takes new artifacts and versions again. Requires owner.',
+      inputSchema: projectRef,
+    }, run(async (a) => {
+      const p = await findProject(a);
+      await setProjectArchived(ctx, actor, { projectId: p.id, archived });
+      return { project: p.slug, archived };
+    }));
+  }
 
   server.registerTool('list_artifacts', {
     description: 'Artifacts you can see in an entity, optionally within one project, with their tags. Optionally filter by tags.',

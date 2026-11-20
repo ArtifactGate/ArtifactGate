@@ -35,7 +35,7 @@ describe('mcp tools', () => {
   it('lists the fixed tool set', async () => {
     const c = await connect({ userId: 'm' });
     const names = (await c.listTools()).tools.map((t) => t.name).sort();
-    expect(names).toEqual(['add_comment', 'claim_dispatch', 'complete_dispatch', 'get_artifact', 'list_artifacts', 'list_comments', 'list_dispatches', 'list_entities', 'list_projects', 'list_versions', 'publish_artifact', 'read_artifact_file', 'reply_comment', 'resolve_comment', 'restore_version', 'search', 'set_tags', 'update_artifact']);
+    expect(names).toEqual(['add_comment', 'archive_project', 'claim_dispatch', 'complete_dispatch', 'get_artifact', 'list_artifacts', 'list_comments', 'list_dispatches', 'list_entities', 'list_projects', 'list_versions', 'publish_artifact', 'read_artifact_file', 'rename_project', 'reply_comment', 'resolve_comment', 'restore_version', 'search', 'set_tags', 'unarchive_project', 'update_artifact']);
   });
 
   it('publish then get roundtrip (auto-creates project)', async () => {
@@ -77,6 +77,20 @@ describe('mcp tools', () => {
     expect(list.map((v: { version: number; message: string | null }) => [v.version, v.message])).toEqual([[3, 'Restored from v1'], [2, null], [1, null]]);
     expect(list[0]).toMatchObject({ files: 1, author: expect.any(String), created_at: expect.any(String) });
     expect(json(await call(c, 'get_artifact', { artifact_id })).entry_text).toBe('# one');
+  });
+
+  it('rename_project, archive_project hides it from list_projects and refuses new work, unarchive_project', async () => {
+    const c = await connect({ userId: 'm' });
+    await call(c, 'publish_artifact', { entity: 'acme', project: 'roadmap', title: 'Plan', kind: 'markdown', content: '# p' });
+    expect(json(await call(c, 'rename_project', { entity: 'acme', project: 'roadmap', name: 'Roadmap 2027' }))).toEqual({ project: 'roadmap', name: 'Roadmap 2027' });
+    expect(json(await call(c, 'archive_project', { entity: 'acme', project: 'roadmap' }))).toEqual({ project: 'roadmap', archived: true });
+    expect(json(await call(c, 'list_projects', { entity: 'acme' }))).toEqual([]);
+    expect(json(await call(c, 'list_projects', { entity: 'acme', include_archived: true }))).toEqual([{ slug: 'roadmap', name: 'Roadmap 2027', tags: [], archived: true }]);
+    const refused = await call(c, 'publish_artifact', { entity: 'acme', project: 'roadmap', title: 'More', kind: 'markdown', content: '# m' });
+    expect(refused.content[0].text).toBe('conflict: project is archived');
+    expect(json(await call(c, 'unarchive_project', { entity: 'acme', project: 'roadmap' }))).toEqual({ project: 'roadmap', archived: false });
+    expect(json(await call(c, 'list_projects', { entity: 'acme' })).map((p: { slug: string }) => p.slug)).toEqual(['roadmap']);
+    expect((await call(c, 'rename_project', { entity: 'acme', project: 'nope', name: 'x' })).isError).toBe(true);
   });
 
   it('content and files both given → error', async () => {
@@ -127,7 +141,7 @@ describe('tag tools', () => {
     json(await call(c, 'publish_artifact', { entity: 'acme', project: 'web', title: 'Copy', kind: 'html', content: 'y', tags: ['copy'] }));
     const projects = json(await call(c, 'set_tags', { target_type: 'project', entity: 'acme', target: 'web', tags: ['site'] }));
     expect(projects).toEqual({ tags: ['site'] });
-    expect(json(await call(c, 'list_projects', { entity: 'acme', tags: ['site'] }))).toEqual([{ slug: 'web', name: 'web', tags: ['site'] }]);
+    expect(json(await call(c, 'list_projects', { entity: 'acme', tags: ['site'] }))).toEqual([{ slug: 'web', name: 'web', tags: ['site'], archived: false }]);
     expect(json(await call(c, 'list_projects', { entity: 'acme', tags: ['nope'] }))).toEqual([]);
     const ux = json(await call(c, 'list_artifacts', { entity: 'acme', project: 'web', tags: ['ux'] }));
     expect(ux.map((r: { title: string; tags: string[] }) => [r.title, r.tags])).toEqual([['Hero', ['q4', 'UX']]]);

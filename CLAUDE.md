@@ -123,6 +123,10 @@ Next.js (App Router) + TypeScript, Tailwind v4 + shadcn/ui (Radix base, zinc neu
 - The client panel (`src/web/comments.tsx`) gets server actions as props from the page: client modules can't import the inline `'use server'` functions in `src/web/actions.ts`.
 - Agent dispatch queue: `feedback_dispatches` (`0010_feedback_dispatches`) + `src/domain/dispatch.ts` (`enqueueDispatch`, `cancelDispatch`, `listDispatches`, `claimDispatch`, `completeDispatch`) lets commenter+ users queue open threads/batches from the comments panel for editor+ agents via MCP (`list_dispatches`, `claim_dispatch`, `complete_dispatch`) or `ag inbox`/`claim`/`done` with timed claim leases (`60–3600s`).
 
+## Projects
+- Rename changes `projects.name` only (slug kept). Archive = `projects.archived_at`: `assertProjectActive` (`src/domain/projects.ts`) refuses new work with `Conflict('project is archived')` in `publishArtifact`, `insertVersion` (inside the row lock, so update + restore) and `moveArtifact` into it. Reading, comments, sharing, tags, move-out and delete stay allowed. Lists hide archived projects (`browseEntity` unless `archived`, MCP `list_projects` unless `include_archived`); `listProjects` itself returns them.
+- Browse comment stats: `commentStats` (`src/domain/comments.ts`) = open root threads + newest live comment per artifact, one grouped query; projects sum over the viewer's visible artifacts only.
+
 ## Tags
 - Domain: `src/domain/tags.ts` (entity-scoped, `name_key` = lowercase for uniqueness; editors set; members create; external collaborators reuse only; admins rename/merge/delete). `matchesTags` is the single all/any filter used by browse and MCP.
 - `src/domain/browse.ts` builds the entity list on top of `listProjects`/`listArtifacts` so visibility rules are never duplicated; filters are in-memory, and queries combine title-first ranking with artifact content search from `src/domain/search.ts`.

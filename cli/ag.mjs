@@ -15,7 +15,11 @@ Usage: ag <command> [args] [options]
 
   entities                                   Entities you can see
   search <query> [--entity e] [--limit n]    Search titles and artifact content
-  projects <entity> [--tag t]... [--any]     Projects in an entity
+  projects <entity> [--tag t]... [--any] [--archived]
+                                             Projects in an entity (--archived: include archived)
+  project rename <entity> <project> <name>   Rename a project (slug and links stay)
+  project archive|unarchive <entity> <project>
+                                             Archived = hidden, no new artifacts or versions
   list <entity> [--project p] [--tag t]... [--any]
                                              Artifacts in an entity / project
   publish <file|dir> --entity e --title t [--project p] [--kind html|markdown]
@@ -57,7 +61,7 @@ const OPTIONS = {
   message: { type: 'string', short: 'm' }, version: { type: 'string' }, out: { type: 'string' }, expect: { type: 'string' },
   unresolved: { type: 'boolean' }, quote: { type: 'string' }, file: { type: 'string' }, reopen: { type: 'boolean' },
   artifact: { type: 'string' }, status: { type: 'string' }, lease: { type: 'string' },
-  limit: { type: 'string' }, help: { type: 'boolean', short: 'h' },
+  limit: { type: 'string' }, archived: { type: 'boolean' }, help: { type: 'boolean', short: 'h' },
 };
 const SINGLE = /\.(html|htm|md|markdown|txt)$/i; // files that can be a whole artifact on their own
 
@@ -146,7 +150,15 @@ export async function main(argv, io = {}) {
     switch (cmd) {
       case 'entities': call = ['list_entities', {}]; break;
       case 'search': call = ['search', { query: need(pos[0], '<query>'), ...(o.entity ? { entity: o.entity } : {}), limit: int(o.limit, 'limit') }]; break;
-      case 'projects': call = ['list_projects', { entity: need(pos[0], '<entity>'), ...tagFilter(o) }]; break;
+      case 'projects': call = ['list_projects', { entity: need(pos[0], '<entity>'), ...tagFilter(o), ...(o.archived ? { include_archived: true } : {}) }]; break;
+      case 'project': {
+        const [sub, entity, project, name] = pos;
+        const ref = { entity: need(entity, '<entity>'), project: need(project, '<project>') };
+        if (sub === 'rename') call = ['rename_project', { ...ref, name: need(name, '<name>') }];
+        else if (sub === 'archive' || sub === 'unarchive') call = [`${sub}_project`, ref];
+        else throw new Usage('project rename|archive|unarchive <entity> <project> [name]');
+        break;
+      }
       case 'list': call = ['list_artifacts', { entity: need(pos[0], '<entity>'), ...(o.project ? { project: o.project } : {}), ...tagFilter(o) }]; break;
       case 'publish': {
         const src = need(pos[0], '<file|dir>');

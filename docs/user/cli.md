@@ -17,7 +17,9 @@ The token is never printed. Prefer the env var or config file over `--token` (fl
 |---|---|
 | `ag entities` | `list_entities` |
 | `ag search <query> [--entity e] [--limit n]` | `search` |
-| `ag projects <entity> [--tag t]... [--any]` | `list_projects` |
+| `ag projects <entity> [--tag t]... [--any] [--archived]` | `list_projects` |
+| `ag project rename <entity> <project> <name>` | `rename_project` |
+| `ag project archive\|unarchive <entity> <project>` | `archive_project` / `unarchive_project` |
 | `ag list <entity> [--project p] [--tag t]... [--any]` | `list_artifacts` |
 | `ag publish <file\|dir> --entity e --title t [--project p] [--kind html\|markdown] [--tag t]... [-m msg]` | `publish_artifact` |
 | `ag update <artifact_id> <file\|dir> [-m msg] [--expect n]` | `update_artifact` |
