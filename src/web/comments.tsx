@@ -13,7 +13,7 @@ import type { ActionState } from './actions';
 import { tokenExpiry } from './pages';
 import { parseOpenMessage, parseSelectionMessage } from './selection';
 import { ActionForm } from './ui';
-import { FRAME_ID, frameWindow, ShowToolbarButton } from './viewer-chrome';
+import { FRAME_ID, frameWindow, PagesSidebar, ShowToolbarButton } from './viewer-chrome';
 
 
 const FRAME_REFRESH_AFTER_S = 11 * 3600;
@@ -56,7 +56,7 @@ export function CommentsToggle({ openCount }: { openCount: number }) {
 }
 
 /** The sandboxed artifact frame plus the comments panel beside it (overlay on narrow screens). */
-export function ViewerBody({ frameSrc, title, openLink, ...panel }: { frameSrc: string; title: string; openLink: OpenLink } & PanelProps) {
+export function ViewerBody({ frameSrc, title, openLink, pages, ...panel }: { frameSrc: string; title: string; openLink: OpenLink; pages: string[] } & PanelProps) {
   const { open } = useContext(CommentsCtx);
   const router = useRouter();
   // Every server refresh (e.g. after posting a comment) mints a new content token, so frameSrc changes. Keep the
@@ -90,6 +90,7 @@ export function ViewerBody({ frameSrc, title, openLink, ...panel }: { frameSrc: 
   }, [openLink, panel.artifactId, router]);
   return (
     <div className="relative flex min-h-0 flex-1">
+      {pages.length > 1 && <PagesSidebar key={key} pages={pages} frameSrc={frame.src} />}
       <div className="relative min-w-0 flex-1">
         <iframe
           id={FRAME_ID}

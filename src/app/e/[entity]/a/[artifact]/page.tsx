@@ -17,7 +17,7 @@ import {
   addCommentForm, deleteArtifactForm, deleteCommentForm, editCommentForm, moveArtifactForm, NONE, openArtifactLink, replyCommentForm, resolveCommentForm, restoreVersionForm, setTagsForm,
 } from '@/web/actions';
 import { CommentsProvider, CommentsToggle, ViewerBody } from '@/web/comments';
-import { ChromeProvider, CollapseToolbarButton, PagesMenu, PresentButton, PrintButton, ViewerToolbar } from '@/web/viewer-chrome';
+import { ChromeProvider, CollapseToolbarButton, PresentButton, PrintButton, ViewerToolbar } from '@/web/viewer-chrome';
 import { Breadcrumbs, Field } from '@/web/page';
 import { currentActor, fmtDate, orNotFound, requireUser } from '@/web/session';
 import { ActionForm, CopyButton, FormSelect, VersionSelect } from '@/web/ui';
@@ -95,7 +95,6 @@ export default async function ArtifactPage({ params, searchParams }: PageProps<'
             <Button variant="outline" size="sm" asChild>
               <a href={`${self}/download?v=${version.number}`} download><DownloadIcon />Download</a>
             </Button>
-            {v.pages.length > 1 && <PagesMenu key={v.version.id} pages={v.pages} frameSrc={v.frameSrc} />}
             <CommentsToggle openCount={openThreads} />
             {tagEditor && <TagEditor type="artifact" id={artifact.id} current={tags} {...tagEditor} action={setTagsForm} triggerSize="sm" />}
             <CopyButton text={link} label="Copy link" />
@@ -140,6 +139,7 @@ export default async function ArtifactPage({ params, searchParams }: PageProps<'
       </ViewerToolbar>
       <ViewerBody
         frameSrc={v.frameSrc}
+        pages={v.pages}
         title={artifact.title}
         artifactId={artifact.id}
         version={version.number}

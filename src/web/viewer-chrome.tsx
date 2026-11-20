@@ -1,11 +1,11 @@
 'use client';
 
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
-import { ChevronDownIcon, ChevronUpIcon, FileTextIcon, MaximizeIcon, PanelTopOpenIcon, PrinterIcon } from 'lucide-react';
+import { createContext, useContext, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { ChevronUpIcon, FileTextIcon, FolderIcon, MaximizeIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, PanelTopOpenIcon, PrinterIcon } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
-import { pageLabel, pageUrl, parsePageMessage } from './pages';
+import { cn } from '@/lib/utils';
+import { groupPages, pageLabel, pageUrl, parsePageMessage } from './pages';
 import { parseScrollMessage } from './selection';
 
 export const FRAME_ID = 'artifact-frame';
@@ -95,14 +95,50 @@ export function PresentButton() {
   );
 }
 
+const NARROW = '(max-width: 767px)';
+const subscribeNarrow = (cb: () => void) => {
+  const m = window.matchMedia(NARROW);
+  m.addEventListener('change', cb);
+  return () => m.removeEventListener('change', cb);
+};
+const OPEN_KEY = 'ag:pages-open';
+// The wide-screen open/closed choice, remembered per browser (best effort: private mode or blocked storage → not remembered).
+const openListeners = new Set<() => void>();
+const subscribeOpen = (cb: () => void) => {
+  openListeners.add(cb);
+  window.addEventListener('storage', cb); // other tabs
+  return () => { openListeners.delete(cb); window.removeEventListener('storage', cb); };
+};
+const readOpen = (): boolean | null => {
+  try {
+    const v = localStorage.getItem(OPEN_KEY);
+    return v === null ? null : v === '1';
+  } catch {
+    return null;
+  }
+};
+const writeOpen = (v: boolean) => {
+  try { localStorage.setItem(OPEN_KEY, v ? '1' : '0'); } catch { /* not remembered */ }
+  openListeners.forEach((cb) => cb());
+};
+
 /**
- * Pages of a multi-file artifact (entry first). Follows in-frame navigation through the bridge's ag:page report
- * (own frame only, listed files only) and opens a picked page in the frame with the same content token.
- * Render with key={version id} so a version switch starts again at the entry page; frameSrc may carry a newer token
- * than the frame's own after a refresh, which is fine (both are valid for this version).
+ * Pages of a multi-file artifact as a left sidebar (entry first, folders grouped). Hidden, it leaves a floating
+ * "Pages" button at the artifact's top-left. Open by default on wide screens; the reader's choice is remembered
+ * per browser. On narrow screens it lies over the artifact and closes after a pick.
+ * Follows in-frame navigation through the bridge's ag:page report (own frame only, listed files only) and opens a
+ * picked page in the frame with the same content token. Render with key={version id} so a version switch starts
+ * again at the entry page; frameSrc may carry a newer token than the frame's own after a refresh, which is fine.
  */
-export function PagesMenu({ pages, frameSrc }: { pages: string[]; frameSrc: string }) {
+export function PagesSidebar({ pages, frameSrc }: { pages: string[]; frameSrc: string }) {
   const [current, setCurrent] = useState(pages[0]);
+  // Server render counts as narrow (closed), so hydration never mismatches; the client then follows the real width.
+  const narrow = useSyncExternalStore(subscribeNarrow, () => window.matchMedia(NARROW).matches, () => true);
+  const stored = useSyncExternalStore(subscribeOpen, readOpen, () => null); // wide screens: the remembered choice
+  const [overlay, setOverlay] = useState(false); // narrow screens: open over the artifact, never remembered
+  const open = narrow ? overlay : (stored ?? true);
+  const setOpen = (v: boolean) => (narrow ? setOverlay(v) : writeOpen(v));
+
   useEffect(() => {
     const onMessage = (e: MessageEvent) => {
       if (e.source !== frameWindow()) return;
@@ -112,23 +148,57 @@ export function PagesMenu({ pages, frameSrc }: { pages: string[]; frameSrc: stri
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
   }, [pages]);
-  const open = (p: string) => {
+
+  const pick = (p: string) => {
     const f = frameElement();
     if (f) f.src = pageUrl(frameSrc, p);
     setCurrent(p);
+    if (narrow) setOverlay(false);
   };
+
+  if (!open) {
+    return (
+      <Button
+        variant="outline"
+        size="sm"
+        onClick={() => setOpen(true)}
+        aria-label={`Show pages (current: ${pageLabel(current, pages[0])})`}
+        className="absolute top-3 left-3 z-10 max-w-56 rounded-full bg-background/95 shadow-md backdrop-blur"
+      >
+        <PanelLeftOpenIcon /><span className="truncate">Pages · {pageLabel(current, pages[0])}</span>
+      </Button>
+    );
+  }
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button variant="outline" size="sm" className="max-w-56">
-          <FileTextIcon /><span className="truncate">{pageLabel(current, pages[0])}</span><ChevronDownIcon />
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="max-h-80 min-w-48 overflow-y-auto">
-        <DropdownMenuRadioGroup value={current} onValueChange={open}>
-          {pages.map((p) => <DropdownMenuRadioItem key={p} value={p} className="whitespace-nowrap">{pageLabel(p, pages[0])}</DropdownMenuRadioItem>)}
-        </DropdownMenuRadioGroup>
-      </DropdownMenuContent>
-    </DropdownMenu>
+    <>
+      {narrow && <button type="button" aria-label="Hide pages" className="absolute inset-0 z-20 bg-black/35" onClick={() => setOpen(false)} />}
+      <nav
+        aria-label="Pages"
+        className={cn('flex w-56 shrink-0 flex-col gap-0.5 overflow-y-auto border-r bg-background p-2', narrow && 'absolute inset-y-0 left-0 z-30 w-72 shadow-xl')}
+      >
+        <div className="flex items-center justify-between pl-2">
+          <span className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">Pages · {pages.length}</span>
+          <Button variant="ghost" size="icon-sm" aria-label="Hide pages" title="Hide pages" onClick={() => setOpen(false)}><PanelLeftCloseIcon /></Button>
+        </div>
+        {groupPages(pages, pages[0]).map((e) => e.kind === 'folder'
+          ? <div key={`d:${e.folder}`} className="flex items-center gap-1.5 px-2 pt-3 pb-1 text-xs font-medium text-muted-foreground"><FolderIcon className="size-3.5" />{e.folder}</div>
+          : (
+            <button
+              key={e.path}
+              type="button"
+              onClick={() => pick(e.path)}
+              aria-current={e.path === current ? 'page' : undefined}
+              title={e.path}
+              className={cn(
+                'flex min-h-8 items-center gap-2 rounded-md px-2 text-left text-sm hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
+                e.nested && 'pl-7',
+                e.path === current ? 'bg-primary/10 font-medium text-primary hover:bg-primary/10' : 'text-foreground/80',
+              )}
+            >
+              <FileTextIcon className="size-3.5 shrink-0" /><span className="truncate">{e.label}</span>
+            </button>
+          ))}
+      </nav>
+    </>
   );
 }
