@@ -40,3 +40,28 @@ describe.each(['user', 'admin'])('docs/%s', (guide) => {
     expect(problems).toEqual([]);
   });
 });
+
+describe('configuration docs', () => {
+  const read = (p: string) => fs.readFileSync(path.resolve(__dirname, '..', p), 'utf8');
+  const src = (dir: string): string[] => fs.readdirSync(dir, { withFileTypes: true }).flatMap((d) =>
+    d.isDirectory() ? src(path.join(dir, d.name)) : /\.tsx?$/.test(d.name) ? [path.join(dir, d.name)] : []);
+  // Names the app reads: config.ts (env.X, or 'X' passed to its readers, which also accept X_FILE) + process.env.X anywhere in src.
+  const config = read('src/config.ts');
+  const code = new Set([
+    ...[...config.matchAll(/env\.([A-Z][A-Z0-9_]+)|'([A-Z][A-Z0-9]*_[A-Z0-9_]+)'/g)].map((m) => m[1] ?? m[2]),
+    ...src(path.resolve(__dirname, '..', 'src')).flatMap((f) => [...fs.readFileSync(f, 'utf8').matchAll(/process\.env\.([A-Z][A-Z0-9_]+)/g)].map((m) => m[1])),
+  ].filter((n) => n !== 'NODE_ENV' && !n.startsWith('NEXT_')));
+  const documented = new Set([...read('docs/admin/configuration.md').matchAll(/`([A-Z][A-Z0-9_]+)`/g)].map((m) => m[1]));
+  // `.env.example` names, set or commented out (`# NAME=`); `NAME_FILE` forms count as NAME.
+  const example = [...read('.env.example').matchAll(/^#?\s*([A-Z][A-Z0-9_]+)=/gm)].map((m) => m[1].replace(/_FILE$/, ''));
+
+  it('documents every variable the app reads', () => {
+    expect(code.size).toBeGreaterThan(20);
+    expect([...code].filter((n) => !documented.has(n))).toEqual([]);
+  });
+
+  it('.env.example only lists variables the app reads', () => {
+    expect(example.length).toBeGreaterThan(20);
+    expect(example.filter((n) => !code.has(n))).toEqual([]);
+  });
+});

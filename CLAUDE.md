@@ -24,7 +24,7 @@ Next.js (App Router) + TypeScript, Tailwind v4 + shadcn/ui (Radix base, zinc neu
 - Docs are Markdown: `docs/user/` (User guide) and `docs/admin/` (Admin guide), each with `index.md`; both are also published into the app (see Built-in docs). Links stay inside their guide folder (`tests/docs.test.ts`), except the User guide download links `../../cli/ag.mjs` / `../../skills/artifactgate/SKILL.md`. Repo-only: `docs/development.md`, `docs/design.md`, `docs/specs/`. README keeps only the quick start + links. No docs site (repo is private).
 - `cli/ag.mjs`: dependency-free Node ≥18 file, an MCP JSON-RPC client of `/mcp` (same tokens, no second API). Keep it plain JS, no imports from `src/`.
 - Adding/changing an MCP tool in `src/mcp/server.ts` → update the `ag` command, `tests/cli.test.ts`, `docs/user/cli.md`, `docs/user/agents.md` tool table, and `skills/artifactgate/SKILL.md`.
-- New env var in `src/config.ts` → row in `docs/admin/configuration.md`.
+- New env var in `src/config.ts` → row in `docs/admin/configuration.md` (and in `.env.example` if useful). `tests/docs.test.ts` fails if a variable the app reads is undocumented or `.env.example` names one it doesn't read.
 
 ## Built-in docs
 - `src/jobs/builtin-docs.ts` (startup via `src/instrumentation.ts`, `pnpm admin seed-docs`): built-in entity "ArtifactGate", project "How to use" (User guide, viewer share `source='builtin'` for every user) and project "Admin guide" (no shares → instance admins only). Guides must be separate projects: access inside a project comes from the project's shares (plus any per-artifact shares).

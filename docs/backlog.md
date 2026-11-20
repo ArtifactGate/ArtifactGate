@@ -40,14 +40,14 @@ Priority: **P1** = needed to run it for real / users will hit it soon · **P2** 
 - [ ] P3 Linked local files (watch a local file, capture as version) — local installs only
 
 ### Viewer / collaboration
-- [x] P2 Pages menu for multi-file artifacts (navigate between `.md`/`.html` pages, back to Start) — done 2026-11-19
-- [ ] P3 Pages menu: `?page=` deep links, labels from each page's first heading
 - [ ] P2 Comment drafts survive reload
 - [ ] P2 Live comment updates (polling) while the page is open
-- [ ] P2 Point/region comments on images (upstream: x/y anchor); we only anchor text quotes
 - [ ] P2 Per-artifact activity tab (who published/commented/resolved)
+- [ ] P2 Point/region comments on images (upstream: x/y anchor); we only anchor text quotes
 - [ ] P3 Bulk clear/resolve comments
 - [ ] P3 Light/dark toggle (we follow the OS only)
+- [ ] P3 Pages menu: `?page=` deep links, labels from each page's first heading
+- [x] P2 Pages menu for multi-file artifacts (navigate between `.md`/`.html` pages, back to Start) — done 2026-11-19
 
 ### Sharing / auth / organisation
 - [x] P2 Share a single artifact inside a project (role = max of project/artifact; project hidden from artifact-only users) — done 2026-11-19 (merged)
@@ -73,7 +73,7 @@ Priority: **P1** = needed to run it for real / users will hit it soon · **P2** 
 ## 4. Known bugs
 - [x] P1 **group-sync timestamp tie** (fixed 2026-11-19 on branch fix-group-sync-tie: start time bumped past stored rows; deterministic test): two syncs in the same millisecond → `checked_at < startedAt` misses stale rows; stale group role can survive (`src/jobs/group-sync.ts:144,148`); also the flaky test
 - [x] P1 **Postgres READ COMMITTED login admission race** (fixed 2026-11-20: row lock in rule 4 + mid-transaction commit retry guard in `src/auth/admission.ts`; deterministic interleaving tests in `tests/admission.test.ts`): concurrent first logins of one invited identity could see `!known` in rule 1 then see the winner's committed user/accepted invite in rules 4–5 and return `link_required`/`denied`.
-- [ ] P2 `.gitignore` `.env*` also ignores `.env.example` (add `!.env.example`); `.env.example` not checked against docs/admin/configuration.md
+- [x] P2 `.gitignore` `.env*` also ignores `.env.example` (add `!.env.example`); `.env.example` not checked against docs/admin/configuration.md — done 2026-11-20: `!.env.example` was already in `.gitignore`; `tests/docs.test.ts` now checks every env var the app reads is documented and `.env.example` lists only real ones
 - [ ] P2 Phase 5 Google groups never tested against a real Workspace
 
 ## 5. Deferred review minors (grouped; details in [roadmap.md](roadmap.md) reviews)
