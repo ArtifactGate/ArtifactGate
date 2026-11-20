@@ -38,6 +38,13 @@ describe('admin cli', () => {
     expect(m).toEqual([{ email: 'lead@acme.com', role: 'admin' }]);
   });
 
+  it('create-entity with a taken slug creates neither the entity nor the admin user', async () => {
+    await run(['create-entity', '--slug', 'acme', '--name', 'Acme', '--admin-email', 'lead@acme.com'], ctx, io);
+    expect(await run(['create-entity', '--slug', 'acme', '--name', 'Again', '--admin-email', 'new@acme.com'], ctx, io)).not.toBe(0);
+    expect(await ctx.db.selectFrom('users').select('id').where('email', '=', 'new@acme.com').executeTakeFirst()).toBeUndefined();
+    expect(await ctx.db.selectFrom('entities').select('name').execute()).toEqual([{ name: 'Acme' }]);
+  });
+
   it('create-token prints ag_ token that authenticates', async () => {
     await run(['create-admin', '--email', 'boss@acme.com'], ctx, io);
     expect(await run(['create-token', '--email', 'boss@acme.com', '--name', 'laptop'], ctx, io)).toBe(0);

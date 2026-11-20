@@ -416,12 +416,10 @@ export async function updateIdpForm(_: ActionState, fd: FormData) {
 export const createEntityAction: Core<{ inviteUrl?: string; emailed?: boolean }> = async (ctx, user, fd) => {
   const actor = currentActor(user);
   const email = normalizeEmail(req(fd, 'adminEmail')); // before createEntity: a bad email must not leave an admin-less entity
-  const { id } = await createEntity(ctx, actor, { slug: str(fd, 'slug'), name: str(fd, 'name') });
   const userId = await findUserIdByEmail(ctx, email);
-  if (userId) {
-    await addEntityMember(ctx, actor, id, userId, 'admin');
-    return {};
-  }
+  // An existing admin is added in the entity's own transaction; otherwise they get an admin invite.
+  const { id } = await createEntity(ctx, actor, { slug: str(fd, 'slug'), name: str(fd, 'name'), ...(userId && { adminUserId: userId }) });
+  if (userId) return {};
   return invited(await createInvite(ctx, actor, { email, scope: 'entity', targetId: id, role: 'admin' }));
 };
 export async function createEntityForm(_: ActionState, fd: FormData) {

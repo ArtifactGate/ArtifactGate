@@ -3,7 +3,7 @@ import { sql, type Transaction } from 'kysely';
 import { extractSearchText } from '@/content/search-text';
 import { zip } from '@/content/zip';
 import type { ArtifactsTable, DB, VersionsTable } from '@/db/types';
-import { effectiveRole, isEntityMember, isInstanceAdmin, requireEntityCreator, requireRole, visibleProjectId } from './access';
+import { effectiveRole, isEntityMember, isInstanceAdmin, requireEntityCreator, requireRole, visibleProjectId, ownedArtifacts } from './access';
 import { recordAudit } from './audit';
 import type { Actor, Ctx } from './ctx';
 import { Conflict, Forbidden, InvalidInput, NotFound } from './errors';
@@ -268,11 +268,8 @@ export async function listDeletedArtifacts(ctx: Ctx, actor: Actor, input: { enti
   const rows = await ctx.db.selectFrom('artifacts')
     .select(['id', 'entity_id', 'project_id', 'slug', 'title', 'kind', 'updated_at', 'deleted_at'])
     .where('entity_id', '=', input.entityId).where('deleted_at', '>', cutoff).orderBy('deleted_at', 'desc').execute();
-  const out: (ArtifactSummary & { deleted_at: string })[] = [];
-  for (const r of rows) {
-    if ((await effectiveRole(ctx, actor, { type: 'artifact', id: r.id }, { includeDeleted: true })) === 'owner') out.push({ ...r, deleted_at: r.deleted_at! });
-  }
-  return out;
+  const owned = await ownedArtifacts(ctx, actor, input.entityId, rows);
+  return rows.filter((r) => owned.has(r.id)).map((r) => ({ ...r, deleted_at: r.deleted_at! }));
 }
 
 /**

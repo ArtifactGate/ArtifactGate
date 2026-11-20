@@ -23,11 +23,12 @@ export async function runGc(ctx: Ctx, now = Date.now()): Promise<{ purgedArtifac
   }
 
   const referenced = new Set((await ctx.db.selectFrom('version_files').select('blob_sha256').distinct().execute()).map((r) => r.blob_sha256));
+  await ctx.blobs.sweepLeftovers(now - BLOB_GRACE_MS);
   let deletedBlobs = 0;
   for await (const b of ctx.blobs.list()) {
     if (referenced.has(b.sha) || now - b.mtimeMs < BLOB_GRACE_MS) continue;
-    await ctx.blobs.delete(b.sha);
-    deletedBlobs++;
+    // Not delete(): an upload of the same content may have refreshed it since list() looked.
+    if (await ctx.blobs.deleteIfStale(b.sha, now - BLOB_GRACE_MS)) deletedBlobs++;
   }
   // ponytail: loads every referenced sha into memory; switch to batched existence checks past ~millions of files.
   const prunedAuditEvents = await pruneAudit(ctx, now);

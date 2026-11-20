@@ -6,7 +6,7 @@ import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { createApiToken } from '@/auth/tokens';
 import { SYSTEM, type Ctx } from '@/domain/ctx';
-import { addEntityMember, createEntity } from '@/domain/entities';
+import { createEntity } from '@/domain/entities';
 import { DomainError } from '@/domain/errors';
 import { runGc } from '@/jobs/gc';
 import { runGroupSync } from '@/jobs/group-sync';
@@ -63,10 +63,12 @@ export async function run(argv: string[], ctx: Ctx, io: IO = { log: console.log 
         return 0;
       }
       case 'create-entity': {
-        normalizeEmail(need('admin-email')); // validate before creating the entity
-        const { id } = await createEntity(ctx, SYSTEM, { slug: need('slug'), name: need('name') });
-        const admin = await ensureUser(ctx, SYSTEM, { email: need('admin-email') });
-        await addEntityMember(ctx, SYSTEM, id, admin.id, 'admin');
+        normalizeEmail(need('admin-email'));
+        // One transaction: the admin user and the entity exist together or not at all.
+        const id = await ctx.db.transaction().execute(async (trx) => {
+          const admin = await ensureUser(ctx, SYSTEM, { email: need('admin-email') }, trx);
+          return (await createEntity(ctx, SYSTEM, { slug: need('slug'), name: need('name'), adminUserId: admin.id }, trx)).id;
+        });
         io.log(`created entity ${need('slug')} (${id}) with admin ${need('admin-email').toLowerCase()}`);
         return 0;
       }
