@@ -22,8 +22,8 @@ Priority: **P1** = needed to run it for real / users will hit it soon · **P2** 
 
 ### Agent integration
 - [ ] P1 **Send feedback to the agent**: "Send to agent" on threads → dispatch queue the agent picks up (upstream: dispatch inbox MCP tool, agent bridge protocol, claim leases, undo/cancel). Same as our §11 "live agent feedback push".
-- [ ] P2 More MCP tools: version list, diff between versions, restore a version as current, delete artifact, get/update/delete a single comment, project create/rename, capabilities (limits + enabled features)
-- [ ] P2 Optimistic concurrency on update (`expected_version`: refuse if someone published in between)
+- [ ] P2 More MCP tools: ~~version list~~, diff between versions, ~~restore a version as current~~ (done 2026-11-20: `list_versions`, `restore_version`), delete artifact, get/update/delete a single comment, project create/rename, capabilities (limits + enabled features)
+- [x] P2 Optimistic concurrency on update (`expected_version`: refuse if someone published in between) — done 2026-11-20 (version-tools)
 - [ ] P2 Large uploads: staged upload (create → put files → commit, sha256 per file, idempotency key) instead of one JSON body (current cap is the JSON envelope)
 - [ ] P2 MCP OAuth 2.1 (protected-resource metadata, dynamic client registration) so agents log in without pasting tokens (our §11)
 - [ ] P2 CLI: `ag auth login` (browser sign-in, OS credential store, named profiles), `ag connect/doctor <claude|codex|cursor>` to register MCP for you
@@ -33,9 +33,9 @@ Priority: **P1** = needed to run it for real / users will hit it soon · **P2** 
 
 ### Artifacts
 - [ ] P1 **More formats**: images, PDF, audio/video (native browser view), any other file as download; static multi-page sites already work
-- [ ] P2 Download a version (single file raw, multi-file as ZIP)
-- [ ] P2 Restore an old version as current ("Make current" = new version with old content)
-- [ ] P2 File-level diff for multi-file versions: added / removed / renamed / changed, binary size + hash
+- [x] P2 Download a version (single file raw, multi-file as ZIP) — done 2026-11-20 (version-tools)
+- [x] P2 Restore an old version as current ("Make current" = new version with old content) — done 2026-11-20 (version-tools)
+- [x] P2 File-level diff for multi-file versions: added / removed / renamed / changed, binary size + hash — done 2026-11-20 (version-tools)
 - [ ] P3 Manifest hardening: reject case- and Unicode-normalisation path collisions
 - [ ] P3 Linked local files (watch a local file, capture as version) — local installs only
 

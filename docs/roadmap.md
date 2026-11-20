@@ -24,10 +24,11 @@ Spec: [`2026-11-16-artifactgate-design.md`](specs/2026-11-16-artifactgate-design
 - [x] **Artifact shares inside projects** ([`2026-11-19-artifact-shares-in-projects-plan.md`](plans/2026-11-19-artifact-shares-in-projects-plan.md), design [`2026-11-19-artifact-shares-in-projects-design.md`](specs/2026-11-19-artifact-shares-in-projects-design.md), merged 2026-11-19): Share on every artifact; role = max(project, artifact); project hidden from artifact-only users; moves keep shares. Comments panel stays closed when there are no comments.
 - [x] **Viewer pages menu** ([`2026-11-19-viewer-pages-menu-plan.md`](plans/2026-11-19-viewer-pages-menu-plan.md), design [`2026-11-19-viewer-pages-menu-design.md`](specs/2026-11-19-viewer-pages-menu-design.md), 2026-11-19): Pages dropdown for multi-file artifacts (Start first), follows in-frame links; frame no longer reloads on refresh.
 
+- [x] **Version tools** ([`2026-11-20-version-tools-plan.md`](plans/2026-11-20-version-tools-plan.md), design [`2026-11-20-version-tools-design.md`](specs/2026-11-20-version-tools-design.md), 2026-11-20): Make current (restore = new version "Restored from vN"), Download (single file raw / ZIP, no new dependency), diff shows renamed files + binary size/hash, `expected_version` on update/restore, MCP `list_versions` + `restore_version`, `ag versions` / `ag restore` / `--expect`.
+
 ### Next (agreed order, details in [`backlog.md`](backlog.md))
 - [ ] Send comment feedback to the agent (dispatch queue the agent picks up)
 - [ ] More file types: images, PDF, audio/video, other files as download
-- [ ] Version tools: restore as current, download (raw/ZIP), file-level diff, expected-version on update
 - [ ] Phase 7c (k8s/Helm, e2e, backups)
 
 - Full backlog (gaps vs upstream, Phase 7, bugs, deferred minors): [`backlog.md`](backlog.md) (2026-11-19).
@@ -210,3 +211,8 @@ Spec: [`2026-11-16-artifactgate-design.md`](specs/2026-11-16-artifactgate-design
 - Final review (fresh Opus): fixed placeholder APP_SECRET accepted in production, broken "without Docker" doc, IP not passed to token auth, forgot-password limiter unbounded, CI cancelling main runs, `.next` not writable. Image optimized after owner asked: 269 → 236 MB, node_modules 75 → 27 MB, no emulated `next build`.
 - Sizing measured: idle ~80 MB RAM, peak ~350 MB under 100 parallel clients; recommend 2 vCPU / 2 GB / 20–40 GB for a team.
 - Deferred minors: in [`backlog.md`](backlog.md) (ship-basics review minors).
+
+### Version tools (2026-11-20, branch `version-tools`)
+- 627 tests green on SQLite + Postgres; typecheck/lint/build clean. Live (Chrome, stub IdP): Make current v1 → v3 "Restored from v1"; Download single file / ZIP / 404; diff renamed + size/hash.
+- Final review (fresh Opus): 0 critical/important. Promoted + fixed: web Make current now sends `expectedVersion` (publish in between → Conflict, not a silent restore on top).
+- Deferred minors: web Make current not rate-limited (MCP is); ZIP deflates already-compressed files and runs sync on the request thread, no download limiter; non-numeric `?v=` downloads latest; no route-level download test (ZIP test skips without unzip/python3); Content-Disposition safe only while slugs stay `[a-z0-9-]`; rename pairing sorts with localeCompare vs code-unit sort elsewhere; Make-current confirm button styled destructive.

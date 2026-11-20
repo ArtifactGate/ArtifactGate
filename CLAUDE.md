@@ -89,10 +89,15 @@ Next.js (App Router) + TypeScript, Tailwind v4 + shadcn/ui (Radix base, zinc neu
 - Mermaid: ```mermaid fences in Markdown become `<pre class="mermaid">` (escaped source); the page loads the pinned `mermaid` bundle from the **app host** `/vendor/mermaid.js?v=<hash>` (`src/content/vendor.ts`, read from node_modules — a standalone/Docker build must ship that file), only when a block exists. `securityLevel: 'strict'`. Never a CDN.
 - Links between artifacts: the bridge gets the version's file list (`serve.ts`); a plain click on a relative link that isn't one of those files posts `ag:open` (validated by `parseOpenMessage`, own frame only) → `openArtifactLink` server action → `resolveArtifactLink` (`src/domain/links.ts`): last path segment minus extension = slug of a sibling **in the same project**, via `listArtifacts` (hidden = missing).
 - Pages menu (`PagesMenu` in `src/web/viewer-chrome.tsx`, helpers `src/web/pages.ts`): `ViewerData.pages` = the version's `.md`/`.html` files, entry first; the bridge posts `ag:page` on load (own frame, listed files only); a pick sets the frame `src` to `frameSrc` + path. `ViewerBody` keeps the frame `src` stable per artifact version (refreshes mint new tokens and would reload the frame) until a refresh brings a token 11 h newer (`tokenExpiry`; tokens live 12 h).
-- Diffs render as React text only — never `dangerouslySetInnerHTML`.
+- Diffs render as React text only — never `dangerouslySetInnerHTML`. Renames = a removed path whose exact sha reappears at an added path (one-to-one, path order); non-text files carry size + 12-char sha.
 - Diffs are formatted first by default (`src/content/format.ts`, js-beautify for HTML/CSS/JS, stdlib for JSON; Markdown untouched; ≤256 KB): both sides or neither. js-beautify over Prettier on purpose — Prettier rejects HTML that browsers accept. Side by side is the default view; `?view=unified`, `?raw=1` switch.
 - Soft delete → 30-day restore → `runGc` (`src/jobs/gc.ts`, daily via `src/instrumentation.ts` or `pnpm admin gc`). Blob GC skips files younger than 1 h; `put` of existing content refreshes mtime.
 - Pg tests: `migrateToLatest(db, { schema })` scopes Kysely's lock table to the test schema.
+
+## Versions
+- Every new version goes through `insertVersion` in `src/domain/artifacts.ts` (row lock → max+1 → `expectedVersion` check → rows → current → search index → audit). Restore (`restoreVersion`) is a new version reusing the old `version_files` blobs, message `Restored from vN`; never move `current_version_id` back.
+- `expectedVersion` mismatch → `Conflict` (`conflict: artifact is at vN, not vM`).
+- Download: `GET /e/<entity>/a/<artifact>/download?v=N` (session only, viewer+): one file raw, several as ZIP from `src/content/zip.ts` (Node `zlib` only, no zip64).
 
 ## UI
 - shadcn/ui components live in `src/components/ui/` (owned code; add more with `pnpm dlx shadcn@latest add <name>`). Theme tokens in `src/app/globals.css`; dark mode follows the OS (`@custom-variant dark` = `prefers-color-scheme`), no toggle.
