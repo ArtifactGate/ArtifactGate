@@ -83,6 +83,17 @@ describe('listTags', () => {
 describe('admin tag management', () => {
   const id = async (name: string) => (await ctx.db.selectFrom('tags').select('id').where('name', '=', name).executeTakeFirstOrThrow()).id;
 
+  it('two concurrent renames to one name: one wins, the other is a Conflict (never a 500)', async () => {
+    await setTags(ctx, A('ea'), { target: P('p1'), names: ['alpha', 'beta'] });
+    const r = await Promise.allSettled([
+      renameTag(ctx, A('ea'), { tagId: await id('alpha'), name: 'Zeta' }),
+      renameTag(ctx, A('ea'), { tagId: await id('beta'), name: 'zeta' }),
+    ]);
+    expect(r.filter((x) => x.status === 'fulfilled')).toHaveLength(1);
+    const lost = r.find((x) => x.status === 'rejected') as PromiseRejectedResult;
+    expect(lost.reason).toBeInstanceOf(Conflict);
+  });
+
   it('rename (conflict on existing name), merge (no duplicate links), delete; admin only', async () => {
     await setTags(ctx, A('ea'), { target: P('p1'), names: ['ux', 'UI'] });
     await setTags(ctx, A('ea'), { target: P('p2'), names: ['ux'] });

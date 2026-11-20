@@ -62,16 +62,15 @@ async function step(ctx: Ctx, key: string, create: () => Promise<string>, find?:
 
 const docsSlug = (n: number) => (n === 0 ? 'artifactgate' : n === 1 ? 'artifactgate-docs' : `artifactgate-docs-${n}`);
 
-/** An entity a crashed first run created but didn't record: our name and slug pattern, no members but the docs user, no projects. */
-async function orphanDocsEntity(ctx: Ctx, systemUser: string): Promise<string | undefined> {
-  const candidates = await ctx.db.selectFrom('entities').select(['id', 'slug']).where('name', '=', 'ArtifactGate').orderBy('created_at').execute();
-  for (const e of candidates) {
-    if (!/^artifactgate(-docs(-\d+)?)?$/.test(e.slug)) continue;
-    const others = await ctx.db.selectFrom('entity_members').select('user_id').where('entity_id', '=', e.id).where('user_id', '!=', systemUser).executeTakeFirst();
-    const projects = await ctx.db.selectFrom('projects').select('id').where('entity_id', '=', e.id).where('created_by', '!=', systemUser).executeTakeFirst();
-    if (!others && !projects) return e.id;
-  }
-  return undefined;
+/**
+ * The entity a crashed first run created but didn't record. The run writes the slug it is about to use first
+ * (DOCS_KEYS.entityPending), so only that exact entity, created by SYSTEM (created_by null), is adopted: never a
+ * customer's entity that happens to be called ArtifactGate.
+ */
+async function pendingDocsEntity(ctx: Ctx): Promise<string | undefined> {
+  const slug = await getSetting(ctx.db, DOCS_KEYS.entityPending);
+  if (!slug) return undefined;
+  return (await ctx.db.selectFrom('entities').select('id').where('slug', '=', slug).where('created_by', 'is', null).executeTakeFirst())?.id;
 }
 
 async function firstRun(ctx: Ctx, files: Record<Guide, FileInput[]>): Promise<void> {
@@ -79,9 +78,11 @@ async function firstRun(ctx: Ctx, files: Record<Guide, FileInput[]>): Promise<vo
   const entityId = await step(ctx, DOCS_KEYS.entity, async () => {
     for (let n = 0; ; n++) {
       const taken = await ctx.db.selectFrom('entities').select('id').where('slug', '=', docsSlug(n)).executeTakeFirst();
-      if (!taken) return (await createEntity(ctx, SYSTEM, { slug: docsSlug(n), name: 'ArtifactGate' })).id;
+      if (taken) continue;
+      await setSetting(ctx.db, DOCS_KEYS.entityPending, docsSlug(n)); // before creating: a crash can be resumed exactly
+      return (await createEntity(ctx, SYSTEM, { slug: docsSlug(n), name: 'ArtifactGate' })).id;
     }
-  }, () => orphanDocsEntity(ctx, systemUser));
+  }, () => pendingDocsEntity(ctx));
   const member = await ctx.db.selectFrom('entity_members').select('role').where('entity_id', '=', entityId).where('user_id', '=', systemUser).executeTakeFirst();
   if (!member) await addEntityMember(ctx, SYSTEM, entityId, systemUser, 'admin');
 
@@ -95,7 +96,8 @@ async function firstRun(ctx: Ctx, files: Record<Guide, FileInput[]>): Promise<vo
       entityId, projectId, title: g.title, kind: 'markdown', files: files[guide], message: 'Built-in docs',
     })).artifact.id,
     async () => (await ctx.db.selectFrom('artifacts').select('id').where('project_id', '=', projectId).where('title', '=', g.title)
-      .where('created_by', '=', systemUser).where('deleted_at', 'is', null).orderBy('created_at').executeTakeFirst())?.id);
+      // Deleted ones too: a guide an admin deleted after the crash is recorded (and then left alone), never recreated.
+      .where('created_by', '=', systemUser).orderBy('created_at').executeTakeFirst())?.id);
   }
 
   // Everyone who already exists can read the User guide; later users get it from ensureUser.
