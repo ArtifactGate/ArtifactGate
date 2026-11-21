@@ -26,7 +26,7 @@ Priority: **P1** = needed to run it for real / users will hit it soon · **P2** 
 - [x] P2 Optimistic concurrency on update (`expected_version`: refuse if someone published in between) — done 2026-11-20 (version-tools)
 - [ ] P2 Large uploads: staged upload (create → put files → commit, sha256 per file, idempotency key) instead of one JSON body (current cap is the JSON envelope)
 - [ ] P2 MCP OAuth 2.1 (protected-resource metadata, dynamic client registration) so agents log in without pasting tokens (our §11)
-- [ ] P2 CLI: `ag auth login` (browser sign-in, OS credential store, named profiles), `ag connect/doctor <claude|codex|cursor>` to register MCP for you
+- [x] P2 CLI: `ag login` (browser sign-in via loopback + PKCE → 90-day token, OS keychain with `--keychain`, named profiles), `ag logout`/`profiles`, `ag connect/doctor <claude|codex|cursor>` register and check the MCP entry
 - [ ] P3 Agent presence (avatar with activity state)
 - [ ] P3 WebMCP tools in the viewer (browser agents)
 - [ ] P3 Tool-result nudges (tell the agent about queued feedback in any tool reply)

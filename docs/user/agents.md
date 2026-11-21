@@ -10,6 +10,8 @@ There are two ways in — use MCP when the agent supports it, the CLI otherwise.
 
 The MCP endpoint is `${APP_URL}/mcp` (Streamable HTTP, bearer token).
 
+**Quickest:** with the [`ag` CLI](#option-2-the-ag-cli) installed, `ag login --url https://ag.example.com` (approve in the browser), then `ag connect claude` (or `codex`, `cursor`) writes the entry below for you, and `ag doctor claude` checks it. Or by hand:
+
 **Claude Code**
 ```sh
 claude mcp add --transport http artifactgate https://ag.example.com/mcp \
@@ -71,15 +73,11 @@ For agents (or scripts, CI) that can't use MCP. One file, no dependencies, Node 
 
 ```sh
 mv ~/Downloads/ag.mjs ~/.local/bin/ag && chmod +x ~/.local/bin/ag   # any folder on your PATH
-export AG_URL=https://ag.example.com AG_TOKEN=ag_…
+ag login --url https://ag.example.com   # opens the browser: approve, and the CLI saves a token (90 days)
 ag entities
 ```
 
-Or save the connection once in `~/.config/artifactgate/config.json` (`chmod 600` it):
-
-```json
-{ "url": "https://ag.example.com", "token": "ag_…" }
-```
+`ag login` keeps the token in `~/.config/artifactgate/config.json` (mode 600), or in the OS keychain with `--keychain`. Several servers or accounts: `ag login --profile work --url …`, then `--profile work` (or `AG_PROFILE=work`). For CI and scripts, set `AG_URL` and `AG_TOKEN` instead (a service-account token).
 
 Full reference: [`ag` CLI](cli.md).
 

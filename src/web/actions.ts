@@ -3,6 +3,7 @@ import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { createIdp, updateIdp } from '@/auth/idps';
 import { revokeUserSessions, SESSION_COOKIE, type SessionUser } from '@/auth/sessions';
+import { approveCliLogin, cliCallbackUrl, parseCliLoginParams } from '@/auth/cli-login';
 import { createApiToken, rotateApiToken, revokeApiToken, setTokenPermission } from '@/auth/tokens';
 import { createServiceAccount, createServiceToken, setServiceAccountActive } from '@/domain/service-accounts';
 import { changePassword, setPassword } from '@/auth/password-login';
@@ -420,6 +421,25 @@ export async function createTokenForm(_: ActionState, fd: FormData) {
   return run(createTokenAction, fd, (r) => ({
     ok: 'Token created.', secret: { label: 'Token', value: r.token }, snippets: r.snippets,
   }));
+}
+
+/** /cli/login: approve (mint a one-time code) or deny, then send the browser back to the CLI's loopback listener. */
+export async function cliLoginDecision(fd: FormData) {
+  'use server';
+  const p = parseCliLoginParams(Object.fromEntries(fd));
+  if (!p) redirect('/cli/login');
+  const ctx = await getCtx();
+  const user = await requireUser();
+  if (fd.get('decision') !== 'approve') redirect(cliCallbackUrl(p, { error: 'access_denied' }));
+  let code: string;
+  try {
+    code = await approveCliLogin(ctx, currentActor(user), { challenge: p.challenge, name: p.name, scope: str(fd, 'scope') || 'write' });
+  } catch (e) {
+    if (!(e instanceof DomainError)) throw e;
+    const back = new URLSearchParams({ port: String(p.port), state: p.state, challenge: p.challenge, name: p.name, error: e.message });
+    redirect(`/cli/login?${back}`);
+  }
+  redirect(cliCallbackUrl(p, { code }));
 }
 
 export const revokeTokenAction: Core<void> = (ctx, user, fd) => revokeApiToken(ctx, currentActor(user), req(fd, 'tokenId'));

@@ -43,6 +43,7 @@ export interface ArtifactTagsTable { artifact_id: string; tag_id: string }
 
 export interface PasswordPeppersTable { version: number; fingerprint: string; created_at: string }
 export interface PasswordCredentialsTable { user_id: string; hash: string; pepper_version: number; updated_at: string }
+export interface CliLoginsTable { code_hash: string; user_id: string; challenge: string; name: string; scope: 'read' | 'write'; created_at: string; expires_at: string; used_at: string | null }
 export interface AuthTokensTable { id: string; user_id: string; purpose: 'reset' | 'admin_reset' | 'verify'; token_hash: string; expires_at: string; used_at: string | null; created_at: string }
 
 export type GrantScope = 'entity' | 'project' | 'artifact';
@@ -90,6 +91,7 @@ export interface DB {
   group_grant_members: GroupGrantMembersTable;
   entity_domains: EntityDomainsTable;
   auth_tokens: AuthTokensTable;
+  cli_logins: CliLoginsTable;
   instance_settings: InstanceSettingsTable;
   feedback_dispatches: FeedbackDispatchesTable;
 }

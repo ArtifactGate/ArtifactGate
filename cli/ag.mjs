@@ -4,6 +4,9 @@
 // (JSON-RPC over HTTP to <url>/mcp) with the same ag_… API token.
 import fs from 'node:fs/promises';
 import { realpathSync } from 'node:fs';
+import { execFile, spawn } from 'node:child_process';
+import crypto from 'node:crypto';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -56,8 +59,17 @@ Usage: ag <command> [args] [options]
   capabilities                               Upload limit, kinds, rate limits, features
   tools                                      Raw MCP tool list
 
-Connection: --url/--token, else AG_URL/AG_TOKEN, else ~/.config/artifactgate/config.json
-({"url": "https://ag.example.com", "token": "ag_…"}).
+  login [--url u] [--profile p] [--scope read|write] [--keychain] [--no-browser]
+                                             Sign in through the browser; saves a token (90 days)
+  logout [--profile p]                       Forget a profile's token (revoke it in Settings › API tokens)
+  profiles                                   Saved profiles (never prints tokens)
+  connect <claude|codex|cursor> [--profile p] [--print]
+                                             Register ArtifactGate as an MCP server in that agent
+  doctor [claude|codex|cursor] [--profile p] Check config, server, token (and the agent's MCP entry)
+
+Connection: --url/--token, else AG_URL/AG_TOKEN, else a profile (--profile, AG_PROFILE, or the default one)
+in ~/.config/artifactgate/config.json, written by "ag login". Tokens go in that file (mode 600), or in the
+OS keychain with --keychain (macOS Keychain, or secret-tool on Linux). The old {"url", "token"} file still works.
 Output is JSON on stdout. Exit codes: 0 ok, 1 server/tool error, 2 usage error.
 A single file must be UTF-8 .html/.md/.txt; a directory is sent whole (dotfiles and node_modules skipped).`;
 
@@ -69,14 +81,66 @@ const OPTIONS = {
   unresolved: { type: 'boolean' }, quote: { type: 'string' }, region: { type: 'string' }, file: { type: 'string' }, reopen: { type: 'boolean' },
   artifact: { type: 'string' }, status: { type: 'string' }, lease: { type: 'string' },
   limit: { type: 'string' }, archived: { type: 'boolean' }, help: { type: 'boolean', short: 'h' },
+  profile: { type: 'string' }, scope: { type: 'string' }, keychain: { type: 'boolean' }, 'no-browser': { type: 'boolean' }, print: { type: 'boolean' },
 };
+const AGENTS = ['claude', 'codex', 'cursor'];
+const PROFILE = /^[A-Za-z0-9._-]{1,40}$/;
+const SERVER = 'artifactgate'; // MCP server name registered in agents
 const SINGLE = /\.(html|htm|md|markdown|txt)$/i; // files that can be a whole artifact on their own
 
 class Usage extends Error {}
 class Failure extends Error {}
 
+const configFile = (env) => path.join(env.XDG_CONFIG_HOME || path.join(env.HOME || os.homedir(), '.config'), 'artifactgate', 'config.json');
+
+/** {default, profiles: {name: {url, token?, keychain?}}}; the old single {url, token} file is profile "default". */
+function normalizeConfig(c) {
+  if (!c || typeof c !== 'object') return { profiles: {} };
+  if (c.profiles && typeof c.profiles === 'object') return { default: typeof c.default === 'string' ? c.default : undefined, profiles: { ...c.profiles } };
+  return c.url || c.token ? { default: 'default', profiles: { default: { url: c.url, token: c.token } } } : { profiles: {} };
+}
+
+async function defaultWriteConfig(env, cfg) {
+  const file = configFile(env);
+  await fs.mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
+  const tmp = `${file}.${process.pid}.tmp`;
+  await fs.writeFile(tmp, `${JSON.stringify(cfg, null, 2)}\n`, { mode: 0o600 });
+  await fs.chmod(tmp, 0o600); // an existing umask/ACL shouldn't widen it
+  await fs.rename(tmp, file);
+  return file;
+}
+
+/** OS credential store via its own CLI: macOS `security`, Linux `secret-tool` (libsecret). Windows: not yet. */
+const runner = (io) => io.exec ?? ((cmd, args, input) => new Promise((resolve, reject) => {
+  const child = execFile(cmd, args, { timeout: 30_000 }, (err, stdout) => (err ? reject(err) : resolve(String(stdout))));
+  if (input !== undefined) child.stdin.end(input);
+}));
+
+function keychain(io) {
+  const run = runner(io);
+  const platform = io.platform ?? process.platform;
+  const fail = (what) => (e) => { throw new Failure(`keychain ${what} failed: ${e.code === 'ENOENT' ? `${platform === 'darwin' ? 'security' : 'secret-tool'} not found` : e.message}`); };
+  if (platform === 'darwin') {
+    return {
+      // ponytail: `security -w <token>` puts the token on this process's argv for a moment (same-user visible).
+      set: (p, token) => run('security', ['add-generic-password', '-U', '-s', SERVER, '-a', p, '-w', token]).catch(fail('write')),
+      get: async (p) => (await run('security', ['find-generic-password', '-s', SERVER, '-a', p, '-w']).catch(fail('read'))).trim(),
+      del: (p) => run('security', ['delete-generic-password', '-s', SERVER, '-a', p]).catch(() => {}),
+    };
+  }
+  if (platform === 'linux') {
+    return {
+      set: (p, token) => run('secret-tool', ['store', `--label=ArtifactGate (${p})`, 'service', SERVER, 'profile', p], token).catch(fail('write')),
+      get: async (p) => (await run('secret-tool', ['lookup', 'service', SERVER, 'profile', p]).catch(fail('read'))).trim(),
+      del: (p) => run('secret-tool', ['clear', 'service', SERVER, 'profile', p]).catch(() => {}),
+    };
+  }
+  const no = async () => { throw new Usage(`--keychain isn't supported on ${platform} yet: leave it out to keep the token in the config file`); };
+  return { set: no, get: no, del: async () => {} };
+}
+
 async function defaultReadConfig(env) {
-  const file = path.join(env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config'), 'artifactgate', 'config.json');
+  const file = configFile(env);
   let text;
   try {
     text = await fs.readFile(file, 'utf8');
@@ -141,12 +205,292 @@ const need = (v, what) => {
 };
 const tagFilter = (o) => ({ ...(o.tag ? { tags: o.tag } : {}), ...(o.any ? { match: 'any' } : {}) });
 
+/** Server URL for login: https, or http only to this machine. */
+function serverUrl(raw) {
+  let u;
+  try { u = new URL(String(raw)); } catch { throw new Usage(`not a URL: ${raw}`); }
+  const local = ['localhost', '127.0.0.1', '[::1]'].includes(u.hostname);
+  if (u.protocol !== 'https:' && !(u.protocol === 'http:' && local)) throw new Usage('the server URL must start with https:// (http only for localhost)');
+  return `${u.origin}${u.pathname}`.replace(/\/+$/, '');
+}
+
+/** Waits for the browser to come back to http://127.0.0.1:<port>/callback with our state. */
+function listenOnce(state, timeoutMs) {
+  return new Promise((resolveListen, rejectListen) => {
+    let done;
+    const result = new Promise((r) => { done = r; });
+    const server = http.createServer((req, res) => {
+      const u = new URL(req.url ?? '/', 'http://127.0.0.1');
+      if (u.pathname !== '/callback') { res.writeHead(404).end(); return; }
+      if (u.searchParams.get('state') !== state) { res.writeHead(400, { 'content-type': 'text/plain' }).end('This sign-in is not for the ag login that is waiting. Run ag login again.'); return; }
+      const code = u.searchParams.get('code');
+      const msg = code ? 'Signed in. You can close this tab and go back to the terminal.' : 'Sign-in cancelled. You can close this tab.';
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' })
+        .end(`<!doctype html><meta charset="utf-8"><title>ag login</title><p style="font:16px system-ui,sans-serif;margin:3rem">${msg}</p>`);
+      done(code ? { code } : { error: u.searchParams.get('error') || 'no code' });
+    });
+    const timer = setTimeout(() => done({ error: `timed out after ${Math.round(timeoutMs / 1000)} s waiting for the browser` }), timeoutMs);
+    server.on('error', rejectListen);
+    server.listen(0, '127.0.0.1', () => resolveListen({
+      port: server.address().port, result,
+      close: () => { clearTimeout(timer); server.close(); server.closeAllConnections?.(); },
+    }));
+  });
+}
+
+function openBrowser(link) {
+  const [cmd, args] = process.platform === 'darwin' ? ['open', [link]]
+    : process.platform === 'win32' ? ['rundll32', ['url.dll,FileProtocolHandler', link]] // no cmd.exe: & in the URL stays literal
+      : ['xdg-open', [link]];
+  try {
+    const c = spawn(cmd, args, { stdio: 'ignore', detached: true });
+    c.on('error', () => {});
+    c.unref();
+  } catch { /* the link is printed anyway */ }
+}
+
+const readJsonFile = async (file) => {
+  let text;
+  try { text = await fs.readFile(file, 'utf8'); } catch (e) { if (e.code === 'ENOENT') return {}; throw e; }
+  try { return JSON.parse(text); } catch { throw new Failure(`${file} is not valid JSON: fix it, or use --print and add the entry by hand`); }
+};
+const writePrivate = async (file, text) => {
+  await fs.mkdir(path.dirname(file), { recursive: true });
+  await fs.writeFile(file, text, { mode: 0o600 });
+  await fs.chmod(file, 0o600);
+};
+/** Codex config.toml without our [mcp_servers.artifactgate] table (and its sub-tables); everything else kept as is. */
+function withoutCodexEntry(toml) {
+  const out = [];
+  let skipping = false;
+  for (const line of toml.split('\n')) {
+    const header = /^\s*\[\[?([^\]]+)\]\]?\s*(#.*)?$/.exec(line);
+    if (header) skipping = header[1].trim() === `mcp_servers.${SERVER}` || header[1].trim().startsWith(`mcp_servers.${SERVER}.`);
+    if (!skipping) out.push(line);
+  }
+  return out.join('\n').replace(/\n*$/, '\n');
+}
+const agentPaths = (env) => {
+  const home = env.HOME || os.homedir();
+  return { cursor: path.join(home, '.cursor', 'mcp.json'), codex: path.join(env.CODEX_HOME || path.join(home, '.codex'), 'config.toml') };
+};
+
 export async function main(argv, io = {}) {
   const env = io.env ?? process.env;
   const stdout = io.stdout ?? ((s) => process.stdout.write(s));
   const stderr = io.stderr ?? ((s) => process.stderr.write(s));
   const doFetch = io.fetch ?? globalThis.fetch;
   const readConfig = io.readConfig ?? (() => defaultReadConfig(env));
+  const writeConfig = io.writeConfig ?? ((cfg) => defaultWriteConfig(env, cfg));
+  const print = (v) => stdout(`${JSON.stringify(v, null, 2)}\n`);
+
+  /** flags > --profile > AG_URL/AG_TOKEN > AG_PROFILE / the default profile. */
+  async function connection(o) {
+    let url = o.url;
+    let token = o.token;
+    let source = url || token ? 'flags' : undefined;
+    if (!o.profile && (env.AG_URL || env.AG_TOKEN)) {
+      url ??= env.AG_URL;
+      token ??= env.AG_TOKEN;
+      source ??= 'env';
+    }
+    if (!url || !token) { // config file only when needed: a broken one shouldn't block env users
+      const cfg = normalizeConfig(await readConfig());
+      const name = o.profile ?? env.AG_PROFILE ?? cfg.default ?? 'default';
+      const prof = cfg.profiles[name];
+      if ((o.profile || env.AG_PROFILE) && !prof) throw new Usage(`no profile "${name}": see "ag profiles", or run "ag login --profile ${name}"`);
+      if (prof) {
+        url ??= prof.url;
+        if (!token) token = prof.keychain ? await keychain(io).get(name) : prof.token;
+        source ??= `profile ${name}`;
+      }
+    }
+    if (!url || !token) throw new Usage('no server configured: run "ag login --url https://…" (or set AG_URL and AG_TOKEN)');
+    url = String(url).replace(/\/+$/, '');
+    // A bad header value makes fetch throw with the whole header in the message: check first, never echo it.
+    if (typeof token !== 'string' || !/^[\x21-\x7e]+$/.test(token)) throw new Usage('token contains invalid characters (check for line breaks or quotes)');
+    return { url, token, source };
+  }
+
+  async function mcp({ url, token }, rpc) {
+    let res;
+    try {
+      res = await doFetch(`${url}/mcp`, {
+        method: 'POST',
+        redirect: 'error', // never resend the token elsewhere; a POST can't survive a redirect anyway
+        headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, ...rpc }),
+      });
+    } catch (e) {
+      throw new Failure(`cannot reach ${url}/mcp: ${e.cause?.code ?? e.cause?.message ?? e.message} (redirects are not followed: set AG_URL to the final https URL)`);
+    }
+    if (res.status === 401) throw new Failure('unauthorized: the server rejected the token (check AG_TOKEN; it may be revoked or expired)');
+    if (res.status === 429) throw new Failure(`rate limited by the server: try again in ${res.headers.get('retry-after') ?? 'a few'} s`);
+    if (res.status === 413) throw new Failure('request body too large: the server limits upload size (MAX_UPLOAD_BYTES)');
+    const text = await res.text();
+    let msg;
+    try {
+      msg = JSON.parse(text);
+    } catch {
+      throw new Failure(`HTTP ${res.status} from ${url}/mcp: ${text.slice(0, 200)}`);
+    }
+    if (msg.error) throw new Failure(`mcp error ${msg.error.code}: ${msg.error.message}`);
+    return msg;
+  }
+
+  const LOCAL = {
+    async login(o) {
+      const name = o.profile ?? env.AG_PROFILE ?? 'default';
+      if (!PROFILE.test(name)) throw new Usage('--profile is 1-40 letters, digits, dot, dash or underscore');
+      const scope = o.scope ?? 'write';
+      if (scope !== 'read' && scope !== 'write') throw new Usage('--scope must be read or write');
+      const cfg = normalizeConfig(await readConfig());
+      const raw = o.url ?? env.AG_URL ?? cfg.profiles[name]?.url;
+      if (!raw) throw new Usage('first sign-in needs the server: ag login --url https://your-artifactgate');
+      const url = serverUrl(raw);
+      const verifier = crypto.randomBytes(32).toString('base64url');
+      const challenge = crypto.createHash('sha256').update(verifier).digest('base64url');
+      const state = crypto.randomBytes(16).toString('base64url');
+      const wait = await listenOnce(state, io.loginTimeoutMs ?? 5 * 60_000);
+      let got;
+      try {
+        const link = `${url}/cli/login?${new URLSearchParams({ port: String(wait.port), state, challenge, name: io.hostname ?? os.hostname() })}`;
+        stderr(`Sign in and approve in the browser${o['no-browser'] ? '' : ' (opening it now)'}:\n  ${link}\n`);
+        if (!o['no-browser']) (io.openBrowser ?? openBrowser)(link);
+        got = await wait.result;
+      } finally {
+        wait.close();
+      }
+      if (got.error) throw new Failure(got.error === 'access_denied' ? 'sign-in was cancelled in the browser' : `sign-in failed: ${got.error}`);
+      let res;
+      try {
+        res = await doFetch(`${url}/api/cli/token`, { method: 'POST', redirect: 'error', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code: got.code, verifier }) });
+      } catch (e) {
+        throw new Failure(`cannot reach ${url}: ${e.cause?.code ?? e.message}`);
+      }
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok || typeof body.token !== 'string') throw new Failure(`sign-in failed: ${body.error ?? `HTTP ${res.status}`}`);
+      const prev = cfg.profiles[name];
+      if (o.keychain) {
+        await keychain(io).set(name, body.token);
+        cfg.profiles[name] = { url, keychain: true };
+      } else {
+        if (prev?.keychain) await keychain(io).del(name);
+        cfg.profiles[name] = { url, token: body.token };
+      }
+      cfg.default ??= name;
+      const file = await writeConfig(cfg);
+      print({ profile: name, url, default: cfg.default === name, token_name: body.name, scope: body.scope, expires_at: body.expiresAt, stored: o.keychain ? 'keychain' : file });
+      return 0;
+    },
+
+    async logout(o) {
+      const cfg = normalizeConfig(await readConfig());
+      const name = o.profile ?? env.AG_PROFILE ?? cfg.default ?? 'default';
+      const prof = cfg.profiles[name];
+      if (!prof) throw new Usage(`no profile "${name}" (see "ag profiles")`);
+      if (prof.keychain) await keychain(io).del(name);
+      delete cfg.profiles[name];
+      if (cfg.default === name) cfg.default = Object.keys(cfg.profiles)[0];
+      await writeConfig(cfg);
+      print({ removed: name, default: cfg.default ?? null, note: 'the token keeps working until it expires or you revoke it in Settings › API tokens' });
+      return 0;
+    },
+
+    async profiles() {
+      const cfg = normalizeConfig(await readConfig());
+      print(Object.entries(cfg.profiles).map(([name, p]) => ({ name, url: p.url, default: cfg.default === name, storage: p.keychain ? 'keychain' : 'file' })));
+      return 0;
+    },
+
+    async connect(o, pos) {
+      const agent = pos[0];
+      if (!AGENTS.includes(agent)) throw new Usage(`connect takes one of: ${AGENTS.join(', ')}`);
+      const { url, token } = await connection(o);
+      const mcpUrl = `${url}/mcp`;
+      const auth = `Bearer ${token}`;
+      const files = agentPaths(env);
+      if (agent === 'cursor') {
+        const entry = { url: mcpUrl, headers: { Authorization: auth } };
+        if (o.print) { print({ agent, file: files.cursor, add: { mcpServers: { [SERVER]: entry } } }); return 0; }
+        const cfg = await readJsonFile(files.cursor);
+        cfg.mcpServers = { ...(cfg.mcpServers ?? {}), [SERVER]: entry };
+        await writePrivate(files.cursor, `${JSON.stringify(cfg, null, 2)}\n`);
+        print({ connected: agent, server: SERVER, url: mcpUrl, where: files.cursor, next: 'restart Cursor (or reload MCP servers)' });
+        return 0;
+      }
+      if (agent === 'codex') {
+        const block = `[mcp_servers.${SERVER}]\nurl = ${JSON.stringify(mcpUrl)}\nhttp_headers = { Authorization = ${JSON.stringify(auth)} }\n`;
+        if (o.print) { print({ agent, file: files.codex, add: block }); return 0; }
+        let toml = '';
+        try { toml = await fs.readFile(files.codex, 'utf8'); } catch (e) { if (e.code !== 'ENOENT') throw e; }
+        const kept = withoutCodexEntry(toml);
+        await writePrivate(files.codex, `${kept.trim() ? `${kept}\n` : ''}${block}`);
+        print({ connected: agent, server: SERVER, url: mcpUrl, where: files.codex, next: 'start a new Codex session' });
+        return 0;
+      }
+      const json = JSON.stringify({ type: 'http', url: mcpUrl, headers: { Authorization: auth } });
+      const args = ['mcp', 'add-json', '--scope', 'user', SERVER, json];
+      if (o.print) { print({ agent, command: ['claude', ...args] }); return 0; }
+      const run = runner(io);
+      await run('claude', ['mcp', 'remove', '--scope', 'user', SERVER]).catch(() => {}); // replace an older entry
+      await run('claude', args).catch((e) => { throw new Failure(e.code === 'ENOENT' ? 'claude not found on PATH: install Claude Code, or use --print' : `claude mcp add-json failed: ${String(e.message).split('\n')[0].replace(/ag_[A-Za-z0-9_-]+/g, 'ag_…')}`); });
+      print({ connected: agent, server: SERVER, url: mcpUrl, where: 'Claude Code user config (claude mcp list)', next: 'start a new Claude Code session' });
+      return 0;
+    },
+
+    async doctor(o, pos) {
+      const agent = pos[0];
+      if (agent !== undefined && !AGENTS.includes(agent)) throw new Usage(`doctor takes one of: ${AGENTS.join(', ')} (or nothing)`);
+      const checks = [];
+      const add = (check, ok, detail) => checks.push({ check, ok, detail });
+      let conn;
+      try {
+        conn = await connection(o);
+        add('config', true, `using ${conn.source}`);
+      } catch (e) {
+        add('config', false, e.message);
+      }
+      if (conn) {
+        try {
+          const r = await doFetch(`${conn.url}/healthz`, { redirect: 'error' });
+          add('server', r.ok, `${conn.url}/healthz → HTTP ${r.status}`);
+        } catch (e) {
+          add('server', false, `cannot reach ${conn.url}: ${e.cause?.code ?? e.cause?.message ?? e.message}`);
+        }
+        try {
+          const msg = await mcp(conn, { method: 'tools/call', params: { name: 'capabilities', arguments: {} } });
+          add('token', !msg.result?.isError, msg.result?.isError ? msg.result?.content?.[0]?.text : 'accepted');
+        } catch (e) {
+          add('token', false, e.message);
+        }
+      }
+      if (agent) {
+        const want = conn ? `${conn.url}/mcp` : null;
+        const files = agentPaths(env);
+        try {
+          if (agent === 'cursor') {
+            const entry = (await readJsonFile(files.cursor)).mcpServers?.[SERVER];
+            add('cursor', !!entry && (!want || entry.url === want), entry ? `${files.cursor}: ${entry.url}` : `no "${SERVER}" in ${files.cursor}: run ag connect cursor`);
+          } else if (agent === 'codex') {
+            let toml = '';
+            try { toml = await fs.readFile(files.codex, 'utf8'); } catch (e) { if (e.code !== 'ENOENT') throw e; }
+            const has = toml !== withoutCodexEntry(toml) && toml.includes(`[mcp_servers.${SERVER}]`);
+            const ok = has && (!want || toml.includes(`url = ${JSON.stringify(want)}`));
+            add('codex', ok, has ? (ok ? `${files.codex}: ${want ?? 'entry found'}` : `${files.codex} points elsewhere: run ag connect codex`) : `no [mcp_servers.${SERVER}] in ${files.codex}: run ag connect codex`);
+          } else {
+            const out = await runner(io)('claude', ['mcp', 'get', SERVER]);
+            add('claude', !want || out.includes(want), out.includes(want ?? '') ? `registered: ${want}` : 'registered, but with another URL: run ag connect claude');
+          }
+        } catch (e) {
+          add(agent, false, e instanceof Failure ? e.message : e.code === 'ENOENT' && agent === 'claude' ? 'claude not found on PATH' : `not registered: run ag connect ${agent}`);
+        }
+      }
+      const ok = checks.every((c) => c.ok);
+      print({ ok, checks });
+      return ok ? 0 : 1;
+    },
+  };
 
   try {
     let parsed;
@@ -160,6 +504,7 @@ export async function main(argv, io = {}) {
       stdout(`${HELP}\n`);
       return cmd || o.help ? 0 : 2;
     }
+    if (Object.hasOwn(LOCAL, cmd)) return await LOCAL[cmd](o, pos);
 
     // Build the tool call first so usage errors never touch the network.
     let call;
@@ -283,41 +628,8 @@ export async function main(argv, io = {}) {
       default: throw new Usage(`unknown command: ${cmd}`);
     }
 
-    let url = o.url ?? env.AG_URL;
-    let token = o.token ?? env.AG_TOKEN;
-    if (!url || !token) { // config file only when needed: a broken one shouldn't block env users
-      const cfg = await readConfig();
-      url ??= cfg.url;
-      token ??= cfg.token;
-    }
-    if (!url || !token) throw new Usage('no server configured: set AG_URL and AG_TOKEN (or ~/.config/artifactgate/config.json)');
-    url = String(url).replace(/\/+$/, '');
-    // A bad header value makes fetch throw with the whole header in the message: check first, never echo it.
-    if (typeof token !== 'string' || !/^[\x21-\x7e]+$/.test(token)) throw new Usage('token contains invalid characters (check for line breaks or quotes)');
-
     const rpc = call ? { method: 'tools/call', params: { name: call[0], arguments: call[1] } } : { method: 'tools/list', params: {} };
-    let res;
-    try {
-      res = await doFetch(`${url}/mcp`, {
-        method: 'POST',
-        redirect: 'error', // never resend the token elsewhere; a POST can't survive a redirect anyway
-        headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
-        body: JSON.stringify({ jsonrpc: '2.0', id: 1, ...rpc }),
-      });
-    } catch (e) {
-      throw new Failure(`cannot reach ${url}/mcp: ${e.cause?.code ?? e.cause?.message ?? e.message} (redirects are not followed: set AG_URL to the final https URL)`);
-    }
-    if (res.status === 401) throw new Failure('unauthorized: the server rejected the token (check AG_TOKEN; it may be revoked or expired)');
-    if (res.status === 429) throw new Failure(`rate limited by the server: try again in ${res.headers.get('retry-after') ?? 'a few'} s`);
-    if (res.status === 413) throw new Failure('request body too large: the server limits upload size (MAX_UPLOAD_BYTES)');
-    const text = await res.text();
-    let msg;
-    try {
-      msg = JSON.parse(text);
-    } catch {
-      throw new Failure(`HTTP ${res.status} from ${url}/mcp: ${text.slice(0, 200)}`);
-    }
-    if (msg.error) throw new Failure(`mcp error ${msg.error.code}: ${msg.error.message}`);
+    const msg = await mcp(await connection(o), rpc);
     if (!call) {
       stdout(`${JSON.stringify(msg.result.tools.map(({ name, description, inputSchema }) => ({ name, description, inputSchema })), null, 2)}\n`);
       return 0;
