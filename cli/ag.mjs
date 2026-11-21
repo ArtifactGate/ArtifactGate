@@ -38,7 +38,7 @@ Usage: ag <command> [args] [options]
                                              Read one file (--out writes raw bytes)
   comments <artifact_id> [--unresolved] [--version n]
                                              Review threads
-  comment <artifact_id> <body> [--quote text --file path] [--version n]
+  comment <artifact_id> <body> [--quote text | --region x,y,w,h] [--file path] [--version n]
                                              Start a thread (optionally pinned to a quote)
   reply <comment_id> <body>                  Reply to a thread
   resolve <comment_id> [--reopen]            Resolve (or reopen) a thread
@@ -66,7 +66,7 @@ const OPTIONS = {
   entity: { type: 'string' }, project: { type: 'string' }, title: { type: 'string' }, kind: { type: 'string' },
   tag: { type: 'string', multiple: true }, any: { type: 'boolean' },
   message: { type: 'string', short: 'm' }, version: { type: 'string' }, out: { type: 'string' }, expect: { type: 'string' },
-  unresolved: { type: 'boolean' }, quote: { type: 'string' }, file: { type: 'string' }, reopen: { type: 'boolean' },
+  unresolved: { type: 'boolean' }, quote: { type: 'string' }, region: { type: 'string' }, file: { type: 'string' }, reopen: { type: 'boolean' },
   artifact: { type: 'string' }, status: { type: 'string' }, lease: { type: 'string' },
   limit: { type: 'string' }, archived: { type: 'boolean' }, help: { type: 'boolean', short: 'h' },
 };
@@ -222,11 +222,19 @@ export async function main(argv, io = {}) {
       case 'read': call = ['read_artifact_file', { artifact_id: need(pos[0], '<artifact_id>'), path: need(pos[1], '<path>'), version: int(o.version, 'version') }]; break;
       case 'comments': call = ['list_comments', { artifact_id: need(pos[0], '<artifact_id>'), version: int(o.version, 'version'), unresolved_only: o.unresolved }]; break;
       case 'comment': {
-        if ((o.quote === undefined) !== (o.file === undefined)) throw new Usage('--quote and --file go together');
+        if (o.quote !== undefined && o.region !== undefined) throw new Usage('use --quote or --region, not both');
+        const pin = o.quote ?? o.region;
+        if ((pin === undefined) !== (o.file === undefined)) throw new Usage('--quote/--region and --file go together');
         if (o.quote !== undefined && !o.quote.trim()) throw new Usage('--quote must not be empty (leave out --quote and --file for a comment on the whole page)');
+        let region;
+        if (o.region !== undefined) {
+          const n = o.region.split(',').map((v) => Number(v.trim()));
+          if (n.length !== 4 || n.some((v) => !Number.isFinite(v) || v < 0 || v > 1)) throw new Usage('--region is x,y,w,h as fractions 0-1 of the image (w,h = 0,0 for a point), e.g. 0.2,0.3,0.1,0.1');
+          region = { x: n[0], y: n[1], w: n[2], h: n[3] };
+        }
         call = ['add_comment', {
           artifact_id: need(pos[0], '<artifact_id>'), body: need(pos[1], '<body>'), version: int(o.version, 'version'),
-          ...(o.quote ? { anchor: { file: o.file, quote: o.quote } } : {}),
+          ...(o.quote ? { anchor: { file: o.file, quote: o.quote } } : region ? { anchor: { file: o.file, region } } : {}),
         }];
         break;
       }

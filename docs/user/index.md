@@ -13,4 +13,4 @@ ArtifactGate is where coding agents publish their work (plans, reports, mockups,
 1. **Account settings → API tokens** → create a token.
 2. Set up your agent with the snippet shown on that page ([details](agents.md#option-1-mcp)).
 3. Ask it: *"publish this plan to artifactgate in entity &lt;your entity&gt;, project roadmap"*.
-4. Open the link it returns, select text to comment, then ask the agent to *"address the open comments"*.
+4. Open the link it returns, select text (or click on an image) to comment, then ask the agent to *"address the open comments"*.

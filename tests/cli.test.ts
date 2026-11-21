@@ -179,6 +179,16 @@ describe('ag cli', () => {
     expect((await ag(['comments', artifact_id, '--unresolved'])).json()).toEqual([]);
   });
 
+  it('pins a comment to a region of an image with --region', async () => {
+    const png = path.join(dir, 'shot.png');
+    await fs.writeFile(png, Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+    const { artifact_id } = (await ag(['publish', png, '--entity', 'acme', '--title', 'Shot'])).json();
+    expect((await ag(['comment', artifact_id, 'here', '--region', '0.1,0.2,0,0', '--file', 'shot.png'])).code).toBe(0);
+    expect((await ag(['comments', artifact_id])).json()[0].anchor).toEqual({ file: 'shot.png', region: { x: 0.1, y: 0.2, w: 0, h: 0 } });
+    expect((await ag(['comment', artifact_id, 'x', '--region', '0.1,2,0,0', '--file', 'shot.png'])).err).toMatch(/--region is x,y,w,h/);
+    expect((await ag(['comment', artifact_id, 'x', '--region', '0,0,0,0', '--quote', 'q', '--file', 'shot.png'])).err).toMatch(/not both/);
+  });
+
   it('runs the dispatch inbox/claim/done loop and validates args', async () => {
     const { enqueueDispatch } = await import('@/domain/dispatch');
     const md = path.join(dir, 'd.md');

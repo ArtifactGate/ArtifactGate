@@ -1,24 +1,43 @@
 'use client';
 
 import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
-import { BotIcon, CheckIcon, ClockIcon, DownloadIcon, FileIcon, MessageSquareIcon, QuoteIcon, RotateCcwIcon, SendIcon, XIcon } from 'lucide-react';
+import { BotIcon, CheckIcon, ClockIcon, DownloadIcon, FileIcon, MapPinIcon, MessageSquareIcon, QuoteIcon, SquareDashedIcon, RotateCcwIcon, SendIcon, XIcon } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
-import type { Anchor, CommentView, Thread } from '@/domain/comments';
+import type { Anchor, CommentView, Region, RegionAnchor, Thread } from '@/domain/comments';
 import type { ArtifactPendingDispatch } from '@/domain/dispatch';
 import { cn } from '@/lib/utils';
 import { clearDraft, draftKey, readDraft, writeDraft } from './drafts';
 import type { ActionState } from './actions';
 import { tokenExpiry } from './pages';
-import { parseOpenMessage, parseSelectionMessage } from './selection';
+import { parseOpenMessage, parseRegionMessage, parseSelectionMessage } from './selection';
 import { ActionForm } from './ui';
 import { FRAME_ID, frameWindow, PagesSidebar, ShowToolbarButton } from './viewer-chrome';
 
 
 const FRAME_REFRESH_AFTER_S = 11 * 3600;
+
+// Client copy of the domain guard (the domain module is server-only).
+const isRegion = (a: Anchor | null): a is RegionAnchor => !!a && 'region' in a && !!a.region;
+
+type Pin = Region & { n: number; file: string; active: boolean };
+/** Sends the image page its pins (one message per file it could be showing; the page ignores other files). */
+function postPins(msg: string) {
+  if (!msg) return;
+  const { pins, pending, pendingFile } = JSON.parse(msg) as { pins: Pin[]; pending: Region | null; pendingFile: string | null };
+  const files = new Set([...pins.map((p) => p.file), ...(pendingFile ? [pendingFile] : [])]);
+  if (!files.size) frameWindow()?.postMessage({ type: 'ag:pins', pins: [], pending: null }, '*');
+  for (const file of files) frameWindow()?.postMessage({ type: 'ag:pins', file, pins: pins.filter((p) => p.file === file), pending: pendingFile === file ? pending : null }, '*');
+}
+
+function AnchorLabel({ a }: { a: Anchor }) {
+  if (!isRegion(a)) return <span className="line-clamp-2">{a.quote}</span>;
+  const { w, h } = a.region;
+  return <span>{w || h ? `Region on ${a.file} (${Math.round(w * 100)}% × ${Math.round(h * 100)}%)` : `Point on ${a.file}`}</span>;
+}
 
 type ServerAction = (prev: ActionState, fd: FormData) => Promise<ActionState>;
 /** Server actions are passed in from the (server) page; client modules can't import inline server functions. */
@@ -230,7 +249,11 @@ function CommentsPanel({ userId, artifactId, version, threads, dispatches, canCo
   const [filter, setFilter] = useState<'open' | 'resolved'>('open');
   const shownRef = useRef(visible);
   useEffect(() => { shownRef.current = visible; }, [visible]);
+  const canCommentRef = useRef(canComment);
+  useEffect(() => { canCommentRef.current = canComment; }, [canComment]);
   const [anchor, setAnchor] = useState<Anchor | null>(null);
+  const [activeId, setActiveId] = useState<string | null>(null);
+  const pinsMsg = useRef('');
   const [formKey, setFormKey] = useState(0);
   const [batchComposing, setBatchComposing] = useState(false);
   const batchFormId = useId();
@@ -240,17 +263,41 @@ function CommentsPanel({ userId, artifactId, version, threads, dispatches, canCo
   useEffect(() => {
     const onMessage = (e: MessageEvent) => {
       if (e.source !== frameWindow()) return;
-      if ((e.data as { type?: unknown })?.type !== 'ag:selection') return;
+      const type = (e.data as { type?: unknown })?.type;
+      if (type === 'ag:media-ready') { postPins(pinsMsg.current); return; }
+      if (type !== 'ag:selection' && type !== 'ag:region') return;
+      // Answer every pick with the current pins (the image page drops its own mark otherwise); a changed anchor re-sends below.
+      if (type === 'ag:region') postPins(pinsMsg.current);
       if (!shownRef.current) return; // hidden by CSS (narrow, auto mode): don't keep a selection the reader never saw
-      setAnchor(parseSelectionMessage(e.data));
+      if (!canCommentRef.current) return; // nothing to post it with
+      setAnchor(type === 'ag:region' ? parseRegionMessage(e.data) : parseSelectionMessage(e.data));
     };
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
   }, []);
 
-  const highlight = useCallback((a: Anchor | null) => {
-    if (a) frameWindow()?.postMessage({ type: 'ag:highlight', quote: a.quote, file: a.file }, '*'); // opaque-origin frame: '*' is the only target
+  const [flash, setFlash] = useState(0);
+  const highlight = useCallback((a: Anchor | null, threadId?: string) => {
+    setActiveId(isRegion(a) ? threadId ?? null : null);
+    if (isRegion(a)) setFlash((n) => n + 1); // the pins effect below re-sends (and scrolls to it) even on a second click
+    else if (a) frameWindow()?.postMessage({ type: 'ag:highlight', quote: a.quote, file: a.file }, '*'); // opaque-origin frame: '*' is the only target
   }, []);
+
+  // Numbered pins for open threads anchored to a point/region of an image in this version, in list order.
+  const pinOf = new Map<string, number>();
+  for (const t of threads) if (!t.root.resolvedAt && t.anchorFound && isRegion(t.root.anchor)) pinOf.set(t.root.id, pinOf.size + 1);
+  const msg = JSON.stringify({
+    pins: [...pinOf].map(([id, n]): Pin => {
+      const a = threads.find((t) => t.root.id === id)!.root.anchor as RegionAnchor;
+      return { n, file: a.file, ...a.region, active: id === activeId };
+    }),
+    pending: isRegion(anchor) ? anchor.region : null,
+    pendingFile: isRegion(anchor) ? anchor.file : null,
+    flash,
+  });
+  useEffect(() => { pinsMsg.current = msg; postPins(msg); }, [msg]);
+  // Closing the panel takes the pins off the image.
+  useEffect(() => () => { frameWindow()?.postMessage({ type: 'ag:pins', pins: [], pending: null }, '*'); }, []);
 
   const shown = threads.filter((t) => (filter === 'open' ? !t.root.resolvedAt : !!t.root.resolvedAt));
   const counts = { open: threads.filter((t) => !t.root.resolvedAt).length, resolved: threads.filter((t) => t.root.resolvedAt).length };
@@ -323,12 +370,14 @@ function CommentsPanel({ userId, artifactId, version, threads, dispatches, canCo
               <input type="hidden" name="anchor" value={anchor ? JSON.stringify(anchor) : ''} />
               {anchor ? (
                 <div className="flex items-start gap-2 rounded-md border bg-muted/50 p-2 text-sm">
-                  <QuoteIcon aria-hidden="true" className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
-                  <span className="line-clamp-3 flex-1 italic">{anchor.quote}</span>
-                  <Button type="button" variant="ghost" size="icon-xs" aria-label="Don't pin to this text" onClick={() => setAnchor(null)}><XIcon aria-hidden="true" /></Button>
+                  {isRegion(anchor)
+                    ? (anchor.region.w || anchor.region.h ? <SquareDashedIcon aria-hidden="true" className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" /> : <MapPinIcon aria-hidden="true" className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />)
+                    : <QuoteIcon aria-hidden="true" className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />}
+                  <span className={cn('flex-1', !isRegion(anchor) && 'line-clamp-3 italic')}><AnchorLabel a={anchor} /></span>
+                  <Button type="button" variant="ghost" size="icon-xs" aria-label={isRegion(anchor) ? 'Don’t pin to this spot' : 'Don’t pin to this text'} onClick={() => setAnchor(null)}><XIcon aria-hidden="true" /></Button>
                 </div>
               ) : (
-                <p className="text-xs text-muted-foreground">Tip: select text in the artifact to pin your comment to it.</p>
+                <p className="text-xs text-muted-foreground">Tip: select text in the artifact, or click or drag on an image, to pin your comment to it.</p>
               )}
               <DraftTextarea draftKey={draftKey(userId, artifactId)} name="body" required maxLength={10000} placeholder="Add a comment (markdown)" aria-label="New comment" className="min-h-20" />
               <div className="flex justify-end"><Button size="sm" type="submit">Comment</Button></div>
@@ -349,6 +398,7 @@ function CommentsPanel({ userId, artifactId, version, threads, dispatches, canCo
                 version={version}
                 canComment={canComment}
                 dispatch={byComment.get(t.root.id) ?? null}
+                pin={pinOf.get(t.root.id) ?? null}
                 onHighlight={highlight}
               />
             ))}
@@ -405,8 +455,9 @@ function DispatchComposeForm({
   );
 }
 
-function ThreadItem({ userId, artifactId, thread: t, version, canComment, dispatch, onHighlight }: {
-  userId: string; artifactId: string; thread: Thread; version: number; canComment: boolean; dispatch: ArtifactPendingDispatch | null; onHighlight: (a: Anchor | null) => void;
+function ThreadItem({ userId, artifactId, thread: t, version, canComment, dispatch, pin, onHighlight }: {
+  userId: string; artifactId: string; thread: Thread; version: number; canComment: boolean; dispatch: ArtifactPendingDispatch | null; pin: number | null;
+  onHighlight: (a: Anchor | null, threadId?: string) => void;
 }) {
   const [replying, setReplying] = useState(false);
   const [sending, setSending] = useState(false);
@@ -417,16 +468,17 @@ function ThreadItem({ userId, artifactId, thread: t, version, canComment, dispat
       {t.root.anchor && (
         <button
           type="button"
-          onClick={() => onHighlight(t.root.anchor)}
-          className="flex items-start gap-2 rounded-md border-l-2 border-amber-400 bg-muted/50 px-2 py-1 text-left text-sm italic hover:bg-muted"
+          onClick={() => onHighlight(t.root.anchor, t.root.id)}
+          className={cn('flex items-start gap-2 rounded-md border-l-2 border-amber-400 bg-muted/50 px-2 py-1 text-left text-sm hover:bg-muted', !isRegion(t.root.anchor) && 'italic')}
           title="Show in the artifact"
         >
-          <span className="line-clamp-2">{t.root.anchor.quote}</span>
+          {pin !== null && <span className="rounded-full bg-amber-400 px-1.5 text-xs font-semibold not-italic text-zinc-900">{pin}</span>}
+          <AnchorLabel a={t.root.anchor} />
         </button>
       )}
       <div className="flex flex-wrap gap-1.5">
         {t.onVersion !== version && <Badge variant="outline">on v{t.onVersion}</Badge>}
-        {t.anchorFound === false && <Badge variant="outline" className="text-muted-foreground">quote not in this version</Badge>}
+        {t.anchorFound === false && <Badge variant="outline" className="text-muted-foreground">{isRegion(t.root.anchor) ? 'image not in this version' : 'quote not in this version'}</Badge>}
         {t.root.resolvedAt && <Badge variant="secondary">resolved</Badge>}
         {dispatch && <DispatchBadge d={dispatch} />}
       </div>

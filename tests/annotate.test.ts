@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { annotatorScript, injectAnnotator } from '@/content/annotate';
-import { parseSelectionMessage } from '@/web/selection';
+import { parseRegionMessage, parseSelectionMessage } from '@/web/selection';
 
 const opts = { appOrigin: 'http://localhost:3000', file: 'docs/index.html', files: ['docs/index.html'] };
 
@@ -126,5 +126,15 @@ describe('bridge click hand-off (behaviour)', () => {
   it('an encoded slash is part of a name, not a folder: no hand-off of a rewritten path', () => {
     expect(click(files, page, 'about%2Findex.html')).toEqual({ prevented: false, posted: [] });
     expect(click(files, page, 'q4%2Fplan')).toEqual({ prevented: false, posted: [] });
+  });
+});
+
+describe('parseRegionMessage', () => {
+  it('accepts finite numbers, clamps into the image, and turns tiny drags into points', () => {
+    expect(parseRegionMessage({ type: 'ag:region', file: 'a.png', x: 0.2, y: 0.3, w: 0.9, h: 0.1 })).toEqual({ file: 'a.png', region: { x: 0.2, y: 0.3, w: 0.8, h: 0.1 } });
+    expect(parseRegionMessage({ type: 'ag:region', file: 'a.png', x: -1, y: 2, w: 0.005, h: 0.002 })).toEqual({ file: 'a.png', region: { x: 0, y: 1, w: 0, h: 0 } });
+    for (const m of [null, 'x', { type: 'ag:region', file: '', x: 0, y: 0, w: 0, h: 0 }, { type: 'ag:region', file: 'a.png', x: '1', y: 0, w: 0, h: 0 }, { type: 'ag:region', file: 'a.png', x: Infinity, y: 0, w: 0, h: 0 }, { type: 'ag:selection', file: 'a.png', x: 0, y: 0, w: 0, h: 0 }]) {
+      expect(parseRegionMessage(m)).toBeNull();
+    }
   });
 });

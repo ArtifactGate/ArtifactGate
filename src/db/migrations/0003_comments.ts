@@ -8,7 +8,7 @@ export async function up(db: Kysely<unknown>): Promise<void> {
     .addColumn('parent_id', 'text', (c) => c.references('comments.id').onDelete('cascade'))
     .addColumn('author_id', 'text', (c) => c.notNull().references('users.id'))
     .addColumn('body', 'text', (c) => c.notNull())
-    .addColumn('anchor', 'text') // JSON { file, quote, prefix?, suffix? }
+    .addColumn('anchor', 'text') // JSON { file, quote, prefix?, suffix? } or (since image comments) { file, region: { x, y, w, h } }
     .addColumn('resolved_at', 'text')
     .addColumn('resolved_by', 'text')
     .addColumn('edited_at', 'text')
