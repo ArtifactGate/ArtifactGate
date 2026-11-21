@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { publishArtifact, updateArtifact, type FileInput } from '@/domain/artifacts';
+import { publishArtifact, updateArtifact, type ContentFileInput } from '@/domain/artifacts';
 import { auditGuideShare, DOCS_KEYS } from '@/domain/builtin-docs';
 import { SYSTEM, type Actor, type Ctx } from '@/domain/ctx';
 import { addEntityMember, createEntity } from '@/domain/entities';
@@ -31,7 +31,7 @@ async function mdFiles(dir: string, rel = ''): Promise<string[]> {
 }
 
 /** The guide's Markdown files (sorted, download links rewritten), or null when the folder is missing. */
-export async function readGuide(docsRoot: string, guide: Guide, appUrl: string): Promise<FileInput[] | null> {
+export async function readGuide(docsRoot: string, guide: Guide, appUrl: string): Promise<ContentFileInput[] | null> {
   const dir = path.join(docsRoot, guide);
   try {
     if (!(await fs.stat(dir)).isDirectory()) return null;
@@ -73,7 +73,7 @@ async function pendingDocsEntity(ctx: Ctx): Promise<string | undefined> {
   return (await ctx.db.selectFrom('entities').select('id').where('slug', '=', slug).where('created_by', 'is', null).executeTakeFirst())?.id;
 }
 
-async function firstRun(ctx: Ctx, files: Record<Guide, FileInput[]>): Promise<void> {
+async function firstRun(ctx: Ctx, files: Record<Guide, ContentFileInput[]>): Promise<void> {
   const systemUser = await step(ctx, DOCS_KEYS.systemUser, async () => (await ensureUser(ctx, SYSTEM, { email: SYSTEM_EMAIL, name: 'ArtifactGate' })).id);
   const entityId = await step(ctx, DOCS_KEYS.entity, async () => {
     for (let n = 0; ; n++) {
@@ -118,7 +118,7 @@ async function firstRun(ctx: Ctx, files: Record<Guide, FileInput[]>): Promise<vo
 }
 
 /** Publishes a new version of each live guide whose files differ from the current version. */
-async function refresh(ctx: Ctx, files: Record<Guide, FileInput[]>): Promise<Guide[]> {
+async function refresh(ctx: Ctx, files: Record<Guide, ContentFileInput[]>): Promise<Guide[]> {
   const systemUser = await getSetting(ctx.db, DOCS_KEYS.systemUser);
   if (!systemUser) return [];
   // An admin may deactivate the docs user to freeze the guides: then there's nothing to update, quietly.

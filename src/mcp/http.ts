@@ -9,7 +9,7 @@ const json = (status: number, body: object, headers: Record<string, string> = {}
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', ...headers } });
 
 /** Reads the body but stops at `limit` bytes. Returns null when it's over. */
-async function readCapped(req: Request, limit: number): Promise<Buffer | null> {
+export async function readCapped(req: Request, limit: number): Promise<Buffer | null> {
   if (Number(req.headers.get('content-length') ?? 0) > limit) return null;
   if (!req.body) return Buffer.alloc(0);
   const chunks: Uint8Array[] = [];

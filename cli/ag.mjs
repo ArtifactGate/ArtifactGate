@@ -27,8 +27,9 @@ Usage: ag <command> [args] [options]
   list <entity> [--project p] [--tag t]... [--any]
                                              Artifacts in an entity / project
   publish <file|dir> --entity e --title t [--project p] [--kind html|markdown|file]
-          [--tag t]... [-m message]          Publish a new artifact
-  update <artifact_id> <file|dir> [-m message] [--expect n]
+          [--tag t]... [-m message] [--staged]
+                                             Publish a new artifact
+  update <artifact_id> <file|dir> [-m message] [--expect n] [--staged]
                                              Publish a new version (--expect: refuse unless
                                              vn is still the latest)
   versions <artifact_id>                     Every version, newest first
@@ -71,7 +72,8 @@ Connection: --url/--token, else AG_URL/AG_TOKEN, else a profile (--profile, AG_P
 in ~/.config/artifactgate/config.json, written by "ag login". Tokens go in that file (mode 600), or in the
 OS keychain with --keychain (macOS Keychain, or secret-tool on Linux). The old {"url", "token"} file still works.
 Output is JSON on stdout. Exit codes: 0 ok, 1 server/tool error, 2 usage error.
-A single file must be UTF-8 .html/.md/.txt; a directory is sent whole (dotfiles and node_modules skipped).`;
+A single file must be UTF-8 .html/.md/.txt; a directory is sent whole (dotfiles and node_modules skipped).
+Over 4 MB (or with --staged), publish/update send files one by one and skip those the server already has.`;
 
 const OPTIONS = {
   url: { type: 'string' }, token: { type: 'string' },
@@ -81,9 +83,10 @@ const OPTIONS = {
   unresolved: { type: 'boolean' }, quote: { type: 'string' }, region: { type: 'string' }, file: { type: 'string' }, reopen: { type: 'boolean' },
   artifact: { type: 'string' }, status: { type: 'string' }, lease: { type: 'string' },
   limit: { type: 'string' }, archived: { type: 'boolean' }, help: { type: 'boolean', short: 'h' },
-  profile: { type: 'string' }, scope: { type: 'string' }, keychain: { type: 'boolean' }, 'no-browser': { type: 'boolean' }, print: { type: 'boolean' },
+  staged: { type: 'boolean' }, profile: { type: 'string' }, scope: { type: 'string' }, keychain: { type: 'boolean' }, 'no-browser': { type: 'boolean' }, print: { type: 'boolean' },
 };
 const AGENTS = ['claude', 'codex', 'cursor'];
+const STAGED_OVER = 4 * 1024 * 1024; // bytes: above this, publish/update go through a staged upload
 const PROFILE = /^[A-Za-z0-9._-]{1,40}$/;
 const SERVER = 'artifactgate'; // MCP server name registered in agents
 const SINGLE = /\.(html|htm|md|markdown|txt)$/i; // files that can be a whole artifact on their own
@@ -414,6 +417,58 @@ export async function main(argv, io = {}) {
     return msg;
   }
 
+  const tool = async (conn, name, args) => {
+    const msg = await mcp(conn, { method: 'tools/call', params: { name, arguments: args } });
+    const text = msg.result?.content?.[0]?.text ?? '';
+    if (msg.result?.isError) throw new Failure(text);
+    return JSON.parse(text);
+  };
+
+  /** begin_upload → PUT only the contents the server lacks → commit_upload (one idempotency key per run). */
+  async function staged(conn, args, update) {
+    const rest = { ...args };
+    delete rest.content;
+    delete rest.files;
+    delete rest.path;
+    let files = args.files;
+    if (!files) {
+      // One text file: its path depends on the artifact's kind (index.html / index.md, or its own name for a file artifact).
+      const kind = update ? (await tool(conn, 'get_artifact', { artifact_id: args.artifact_id })).kind : args.kind;
+      files = [{ path: kind === 'file' ? args.path : kind === 'markdown' ? 'index.md' : 'index.html', content: args.content, encoding: 'utf8' }];
+    }
+    const bytes = files.map((f) => ({ path: f.path, data: Buffer.from(f.content, f.encoding === 'base64' ? 'base64' : 'utf8') }));
+    const declared = bytes.map((f) => ({ path: f.path, sha256: crypto.createHash('sha256').update(f.data).digest('hex'), size: f.data.length }));
+    const begin = await tool(conn, 'begin_upload', { ...(update ? { artifact_id: rest.artifact_id, message: rest.message, expected_version: rest.expected_version } : rest), files: declared, idempotency_key: `ag-${crypto.randomBytes(12).toString('base64url')}` });
+    const bySha = new Map(declared.map((d, i) => [d.sha256, bytes[i].data]));
+    let sent = 0;
+    for (const m of begin.missing) {
+      if (!bySha.has(m.sha256)) continue;
+      const data = bySha.get(m.sha256);
+      bySha.delete(m.sha256); // same content under two paths: send once
+      let res;
+      for (let attempt = 1; ; attempt++) {
+        try {
+          res = await doFetch(`${conn.url}/api/uploads/${encodeURIComponent(begin.upload_id)}/files/${m.sha256}`, {
+            method: 'PUT', redirect: 'error', body: data,
+            headers: { authorization: `Bearer ${conn.token}`, 'content-type': 'application/octet-stream', 'content-length': String(data.length) },
+          });
+        } catch (e) {
+          if (attempt < 3) continue;
+          throw new Failure(`upload of ${m.path} failed: ${e.cause?.code ?? e.message}`);
+        }
+        if ((res.status >= 500 || res.status === 429) && attempt < 3) { await new Promise((r) => setTimeout(r, 500 * attempt)); continue; }
+        break;
+      }
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Failure(`upload of ${m.path} failed: ${err.error ?? `HTTP ${res.status}`}`);
+      }
+      sent++;
+    }
+    stderr(`ag: sent ${sent} of ${declared.length} file(s); the server already had the rest\n`);
+    return tool(conn, 'commit_upload', { upload_id: begin.upload_id });
+  }
+
   const LOCAL = {
     async login(o) {
       const name = o.profile ?? env.AG_PROFILE ?? 'default';
@@ -714,6 +769,15 @@ export async function main(argv, io = {}) {
       default: throw new Usage(`unknown command: ${cmd}`);
     }
 
+    if (call && (call[0] === 'publish_artifact' || call[0] === 'update_artifact')) {
+      const args = call[1];
+      const size = args.files ? args.files.reduce((n, f) => n + Buffer.byteLength(f.content, f.encoding === 'base64' ? 'base64' : 'utf8'), 0) : Buffer.byteLength(args.content);
+      if (o.staged || size > STAGED_OVER) {
+        const out = await staged(await connection(o), args, call[0] === 'update_artifact');
+        stdout(`${JSON.stringify(out, null, 2)}\n`);
+        return 0;
+      }
+    }
     const rpc = call ? { method: 'tools/call', params: { name: call[0], arguments: call[1] } } : { method: 'tools/list', params: {} };
     const msg = await mcp(await connection(o), rpc);
     if (!call) {

@@ -1,3 +1,4 @@
+import { pruneUploads, stagedShas } from '@/domain/uploads';
 import { recordAudit } from '@/domain/audit';
 import { pruneAudit } from '@/domain/audit-log';
 import { SYSTEM, type Ctx } from '@/domain/ctx';
@@ -23,6 +24,8 @@ export async function runGc(ctx: Ctx, now = Date.now()): Promise<{ purgedArtifac
   }
 
   const referenced = new Set((await ctx.db.selectFrom('version_files').select('blob_sha256').distinct().execute()).map((r) => r.blob_sha256));
+  for (const sha of await stagedShas(ctx, now)) referenced.add(sha); // uploads still being assembled
+  await pruneUploads(ctx, now);
   await ctx.blobs.sweepLeftovers(now - BLOB_GRACE_MS);
   let deletedBlobs = 0;
   for await (const b of ctx.blobs.list()) {

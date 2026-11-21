@@ -14,9 +14,10 @@ import * as m0010 from './migrations/0010_feedback_dispatches';
 import * as m0011 from './migrations/0011_project_archive';
 import * as m0012 from './migrations/0012_service_accounts';
 import * as m0013 from './migrations/0013_cli_logins';
+import * as m0014 from './migrations/0014_uploads';
 
 // Static list so migrations survive bundling (no filesystem scan).
-const migrations: Record<string, Migration> = { '0001_core': m0001, '0002_auth': m0002, '0003_comments': m0003, '0004_tags': m0004, '0005_token_permission': m0005, '0006_passwords': m0006, '0007_groups': m0007, '0008_search_index': m0008, '0009_instance_settings': m0009, '0010_feedback_dispatches': m0010, '0011_project_archive': m0011, '0012_service_accounts': m0012, '0013_cli_logins': m0013 };
+const migrations: Record<string, Migration> = { '0001_core': m0001, '0002_auth': m0002, '0003_comments': m0003, '0004_tags': m0004, '0005_token_permission': m0005, '0006_passwords': m0006, '0007_groups': m0007, '0008_search_index': m0008, '0009_instance_settings': m0009, '0010_feedback_dispatches': m0010, '0011_project_archive': m0011, '0012_service_accounts': m0012, '0013_cli_logins': m0013, '0014_uploads': m0014 };
 
 /**
  * `schema` (Postgres only): where Kysely's bookkeeping tables live. Needed when the connection uses a non-default

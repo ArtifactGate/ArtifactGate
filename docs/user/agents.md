@@ -49,6 +49,9 @@ Any other MCP client: HTTP transport, URL above, header `Authorization: Bearer a
 | `list_artifacts` | Artifacts in an entity or project (same filters) |
 | `publish_artifact` | New artifact (`content` or `files`, `kind` = `html`/`markdown`, or `file` with exactly one file of any type in `files`, usually base64; optional `project`, `tags`, `message`). Unknown project names are created. |
 | `update_artifact` | New version of an existing artifact (optional `expected_version`: refused with `conflict` if someone published in between) |
+| `begin_upload` | Staged upload for big or many files: declare `files: [{path, sha256, size}]` plus the `publish_artifact` fields (or `artifact_id` for a new version) and an optional `idempotency_key`. Returns `upload_id`, `upload_url` and `missing` (only contents the server doesn't have yet) |
+| `upload_file` | One missing file of a staged upload as base64, for clients that can't `PUT` the raw bytes to `upload_url` (`Authorization: Bearer <token>`) |
+| `commit_upload` | Publishes the staged upload (same result as `publish_artifact` / `update_artifact`); repeating it returns the first result |
 | `list_versions` | Every version, newest first (number, date, author, message, file count) |
 | `restore_version` | Make an old version current again — published as a new version "Restored from vN" (editor) |
 | `diff_versions` | What changed between two versions (`from`, `to` = latest by default): per file added/removed/changed/renamed, unified diff for text (capped at 200 KB in total), sizes and short hashes for binaries |

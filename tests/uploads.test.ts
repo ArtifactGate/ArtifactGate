@@ -1,0 +1,167 @@
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import crypto from 'node:crypto';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import type { Ctx, Actor } from '@/domain/ctx';
+import { buildMcpServer } from '@/mcp/server';
+import { handleMcp } from '@/mcp/http';
+import { handleUploadPut } from '@/mcp/upload-http';
+import { createApiToken } from '@/auth/tokens';
+import { readArtifactFile } from '@/domain/artifacts';
+import { runGc } from '@/jobs/gc';
+import { main } from '../cli/ag.mjs';
+import { seed, testCtx } from './helpers/seed';
+
+let ctx: Ctx;
+let cleanup: () => Promise<void>;
+let blobDir: string;
+let token: string;
+beforeEach(async () => {
+  ({ ctx, cleanup, blobDir } = await testCtx());
+  const s = seed(ctx.db);
+  await s.user('m');
+  await s.user('other');
+  await s.entity('acme', 'm');
+  await s.member('acme', 'm');
+  await s.member('acme', 'other');
+  ({ token } = await createApiToken(ctx, { userId: 'm' }, { name: 't', scope: 'write' }));
+});
+afterEach(async () => cleanup());
+
+async function connect(actor: Actor) {
+  const [a, b] = InMemoryTransport.createLinkedPair();
+  await buildMcpServer(ctx, actor).connect(a);
+  const client = new Client({ name: 'test', version: '0' });
+  await client.connect(b);
+  return client;
+}
+type Res = { isError?: boolean; content: { type: string; text: string }[] };
+const call = async (c: Client, name: string, args: object) => (await c.callTool({ name, arguments: args as Record<string, unknown> })) as Res;
+const json = (r: Res) => { if (r.isError) throw new Error(r.content[0].text); return JSON.parse(r.content[0].text); };
+const err = (r: Res) => (r.isError ? r.content[0].text : '(no error)');
+const sha = (b: Uint8Array | string) => crypto.createHash('sha256').update(b).digest('hex');
+const put = (id: string, s: string, body: Uint8Array | string, tok = token) =>
+  handleUploadPut(ctx, new Request(`http://localhost:3000/api/uploads/${id}/files/${s}`, { method: 'PUT', body: body as BodyInit, headers: { authorization: `Bearer ${tok}` } }), id, s);
+
+const site = { 'index.html': '<h1>Big</h1><img src="a.png">', 'a.png': crypto.randomBytes(3000) } as Record<string, string | Buffer>;
+const declare = (files: Record<string, string | Buffer>) => Object.entries(files).map(([p, b]) => ({ path: p, sha256: sha(b), size: Buffer.byteLength(b) }));
+
+describe('staged uploads', () => {
+  it('begin → PUT only what is missing → commit publishes; unchanged files are never sent again', async () => {
+    const c = await connect({ userId: 'm', tokenId: 'x', tokenScope: 'write' });
+    const b = json(await call(c, 'begin_upload', { entity: 'acme', project: 'demo', title: 'Big', kind: 'html', tags: ['x'], files: declare(site) }));
+    expect(b.missing.map((m: { path: string }) => m.path).sort()).toEqual(['a.png', 'index.html']);
+    expect(b.upload_url).toBe(`http://localhost:3000/api/uploads/${b.upload_id}/files/{sha256}`);
+    // Not everything sent yet: commit says what is missing and the upload stays usable.
+    expect((await put(b.upload_id, sha(site['index.html']), site['index.html'])).status).toBe(200);
+    expect(err(await call(c, 'commit_upload', { upload_id: b.upload_id }))).toMatch(/not uploaded yet: a.png/);
+    expect((await put(b.upload_id, sha(site['a.png']), site['a.png'])).status).toBe(200);
+    const r = json(await call(c, 'commit_upload', { upload_id: b.upload_id }));
+    expect(r).toMatchObject({ version: 1, entity: 'acme', project: 'demo', tags: ['x'] });
+    expect(Buffer.from((await readArtifactFile(ctx, { userId: 'm' }, { artifactId: r.artifact_id, path: 'a.png' })).bytes)).toEqual(site['a.png']);
+    expect(json(await call(c, 'commit_upload', { upload_id: b.upload_id }))).toEqual(r); // repeat: same answer, no second artifact
+    expect(await ctx.db.selectFrom('artifacts').select('id').where('title', '=', 'Big').execute()).toHaveLength(1);
+
+    // A new version changing one file: only that one is missing.
+    const v2 = { ...site, 'index.html': '<h1>Bigger</h1>' };
+    const u = json(await call(c, 'begin_upload', { artifact_id: r.artifact_id, expected_version: 1, message: 'more', files: declare(v2) }));
+    expect(u.missing).toEqual([{ path: 'index.html', sha256: sha(v2['index.html']), size: 15 }]);
+    // Base64 path for MCP-only clients.
+    json(await call(c, 'upload_file', { upload_id: u.upload_id, sha256: sha(v2['index.html']), content: Buffer.from(v2['index.html']).toString('base64') }));
+    expect(json(await call(c, 'commit_upload', { upload_id: u.upload_id }))).toMatchObject({ version: 2 });
+  });
+
+  it('idempotency key: same request → same upload; different request → conflict', async () => {
+    const c = await connect({ userId: 'm' });
+    const args = { entity: 'acme', title: 'K', kind: 'markdown', files: declare({ 'index.md': '# k' }), idempotency_key: 'run-12345678' };
+    const a = json(await call(c, 'begin_upload', args));
+    const again = json(await call(c, 'begin_upload', args));
+    expect(again).toMatchObject({ upload_id: a.upload_id, reused: true });
+    expect(err(await call(c, 'begin_upload', { ...args, title: 'Other' }))).toMatch(/already used for a different upload/);
+    expect(err(await call(c, 'begin_upload', { ...args, idempotency_key: 'short' }))).toMatch(/8-128/);
+  });
+
+  it('PUT checks: token, owner, declared sha, size and content; read tokens and strangers get nothing', async () => {
+    const c = await connect({ userId: 'm' });
+    const body = 'hello world';
+    const b = json(await call(c, 'begin_upload', { entity: 'acme', title: 'P', kind: 'file', files: [{ path: 'h.txt', sha256: sha(body), size: body.length }] }));
+    expect((await put(b.upload_id, sha(body), body, 'ag_' + 'x'.repeat(43))).status).toBe(401);
+    const otherTok = (await createApiToken(ctx, { userId: 'other' }, { name: 'o', scope: 'write' })).token;
+    expect((await put(b.upload_id, sha(body), body, otherTok)).status).toBe(404);
+    const readTok = (await createApiToken(ctx, { userId: 'm' }, { name: 'r', scope: 'read' })).token;
+    expect((await put(b.upload_id, sha(body), body, readTok)).status).toBe(403);
+    expect((await put(b.upload_id, sha('nope'), 'nope')).status).toBe(400); // not declared
+    expect((await put(b.upload_id, sha(body), body + '!')).status).toBe(413); // over the declared size
+    const wrong = 'hello WORLD';
+    const r = await put(b.upload_id, sha(body), wrong);
+    expect(r.status).toBe(400);
+    expect((await r.json()).error).toMatch(/hashes to/);
+    expect((await put(b.upload_id, sha(body), body)).status).toBe(200);
+    expect(err(await call(await connect({ userId: 'other' }), 'commit_upload', { upload_id: b.upload_id }))).toMatch(/upload not found/);
+  });
+
+  it('declared files follow the same rules as publish; the size cap counts declared bytes', async () => {
+    const c = await connect({ userId: 'm' });
+    expect(err(await call(c, 'begin_upload', { entity: 'acme', title: 'X', kind: 'html', files: declare({ 'a.html': 'x' }) }))).toMatch(/needs an index.html/);
+    expect(err(await call(c, 'begin_upload', { entity: 'acme', title: 'X', kind: 'html', files: [{ path: '../x.html', sha256: sha('x'), size: 1 }] }))).toMatch(/path/);
+    expect(err(await call(c, 'begin_upload', { entity: 'acme', title: 'X', kind: 'file', files: [{ path: 'a.png', sha256: sha('x'), size: ctx.config.maxUploadBytes + 1 }] }))).toMatch(/limit is/);
+    expect(err(await call(c, 'begin_upload', { entity: 'acme', title: 'X', kind: 'file', files: [{ path: 'a.png', sha256: 'zz', size: 1 }] }))).toMatch(/64 hex/);
+    expect(err(await call(c, 'begin_upload', { entity: 'acme', title: 'X', kind: 'html', files: declare({ 'index.html': 'x' }), artifact_id: 'a1' }))).toMatch(/leave out/);
+    expect(err(await call(await connect({ userId: 'm', tokenId: 't', tokenScope: 'read' }), 'begin_upload', { entity: 'acme', title: 'X', kind: 'markdown', files: declare({ 'index.md': 'x' }) }))).toMatch(/read-only/);
+  });
+
+  it('GC keeps the blobs of open uploads past the 1 h grace, and drops uploads a day after they expire', async () => {
+    const c = await connect({ userId: 'm' });
+    const body = crypto.randomBytes(100);
+    const b = json(await call(c, 'begin_upload', { entity: 'acme', title: 'G', kind: 'file', files: [{ path: 'g.bin', sha256: sha(body), size: 100 }] }));
+    await put(b.upload_id, sha(body), body);
+    const file = path.join(blobDir, sha(body).slice(0, 2), sha(body));
+    const old = new Date(Date.now() - 3 * 3600_000);
+    await fs.utimes(file, old, old);
+    await runGc(ctx);
+    expect(await ctx.blobs.has(sha(body))).toBe(true);
+    await runGc(ctx, Date.now() + 3 * 86_400_000); // upload expired long ago: blob unprotected, row pruned
+    expect(await ctx.blobs.has(sha(body))).toBe(false);
+    expect(await ctx.db.selectFrom('uploads').select('id').execute()).toEqual([]);
+  });
+});
+
+describe('ag publish / update --staged', () => {
+  it('sends files one by one and skips what the server already has', async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'ag-staged-'));
+    await fs.writeFile(path.join(dir, 'index.html'), '<h1>v1</h1>');
+    await fs.writeFile(path.join(dir, 'big.png'), crypto.randomBytes(5000));
+    let err = '';
+    let out = '';
+    const ag = (args: string[]) => {
+      out = '';
+      return main(args, {
+        fetch: (url: string, init: RequestInit) => {
+          const m = /\/api\/uploads\/([^/]+)\/files\/([0-9a-f]{64})$/.exec(new URL(url).pathname);
+          return m ? handleUploadPut(ctx, new Request(url, init), decodeURIComponent(m[1]), m[2]) : handleMcp(ctx, new Request(url, init));
+        },
+        env: { AG_URL: 'http://localhost:3000', AG_TOKEN: token }, stdout: (s: string) => { out += s; }, stderr: (s: string) => { err += s; }, readConfig: async () => ({}),
+      } as never);
+    };
+    expect(await ag(['publish', dir, '--entity', 'acme', '--title', 'S', '--staged'])).toBe(0);
+    expect(err).toContain('sent 2 of 2');
+    const { artifact_id } = JSON.parse(out);
+    await fs.writeFile(path.join(dir, 'index.html'), '<h1>v2</h1>');
+    err = '';
+    expect(await ag(['update', artifact_id, dir, '--staged', '-m', 'v2'])).toBe(0);
+    expect(err).toContain('sent 1 of 2');
+    expect(JSON.parse(out)).toMatchObject({ version: 2 });
+    // A single Markdown file to a markdown artifact lands at index.md.
+    const md = path.join(dir, 'notes.md');
+    await fs.writeFile(md, '# notes');
+    expect(await ag(['publish', md, '--entity', 'acme', '--title', 'N', '--staged'])).toBe(0);
+    const nid = JSON.parse(out).artifact_id;
+    await fs.writeFile(md, '# notes 2');
+    expect(await ag(['update', nid, md, '--staged'])).toBe(0);
+    expect(new TextDecoder().decode((await readArtifactFile(ctx, { userId: 'm' }, { artifactId: nid, path: 'index.md' })).bytes)).toBe('# notes 2');
+    await fs.rm(dir, { recursive: true, force: true });
+  });
+});

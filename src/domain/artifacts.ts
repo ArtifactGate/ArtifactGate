@@ -13,7 +13,9 @@ import { assertProjectActive, assertProjectActiveLocked } from './projects';
 import { slugify, uniqueSlug } from './slug';
 import { retryOnUnique } from '@/db/errors';
 
-export type FileInput = { path: string; content: string; encoding: 'utf8' | 'base64' };
+export type ContentFileInput = { path: string; content: string; encoding: 'utf8' | 'base64' };
+/** Content as sent by clients, or bytes already in hand (staged uploads; never reachable from MCP/HTTP input schemas). */
+export type FileInput = ContentFileInput | { path: string; bytes: Uint8Array };
 export type Artifact = ArtifactsTable;
 export type Version = VersionsTable;
 export type ArtifactSummary = Pick<Artifact, 'id' | 'entity_id' | 'project_id' | 'slug' | 'title' | 'kind' | 'updated_at'>;
@@ -30,8 +32,12 @@ function decodeFiles(ctx: Ctx, kind: Artifact['kind'], files: FileInput[]) {
     const path = normalizeFilePath(f.path, { anyExtension: kind === 'file' });
     if (seen.has(path)) throw new InvalidInput(`duplicate file path ${path}`, 'files');
     seen.add(path);
-    if (f.encoding === 'base64' && !BASE64.test(f.content)) throw new InvalidInput(`file ${path}: invalid base64`, 'files');
-    const bytes = f.encoding === 'base64' ? new Uint8Array(Buffer.from(f.content, 'base64')) : new TextEncoder().encode(f.content);
+    let bytes: Uint8Array;
+    if ('bytes' in f) bytes = f.bytes;
+    else {
+      if (f.encoding === 'base64' && !BASE64.test(f.content)) throw new InvalidInput(`file ${path}: invalid base64`, 'files');
+      bytes = f.encoding === 'base64' ? new Uint8Array(Buffer.from(f.content, 'base64')) : new TextEncoder().encode(f.content);
+    }
     total += bytes.byteLength;
     return { path, bytes };
   });

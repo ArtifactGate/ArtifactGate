@@ -48,6 +48,7 @@ When checking queued feedback or asked to address feedback:
 | `rename_project {entity, project, name}` | `ag project rename <entity> <project> <name>` |
 | `archive_project` / `unarchive_project {entity, project}` | `ag project archive\|unarchive <entity> <project>` |
 | `list_artifacts {entity, project?, tags?, match?}` | `ag list <entity> [--project p] [--tag t]... [--any]` |
+| Big or many files: `begin_upload {…publish fields or artifact_id, files: [{path, sha256, size}], idempotency_key?}` → send each `missing` file (HTTP `PUT` raw bytes to `upload_url` with the Bearer token, or `upload_file` base64) → `commit_upload {upload_id}`. Only changed contents are sent | `ag publish` / `ag update` do this by themselves over 4 MB (or `--staged`) |
 | `publish_artifact {entity, title, kind, content \| files, project?, tags?, message?}` | `ag publish <file\|dir> --entity e --title t [--project p] [--kind k] [--tag t]... [-m msg]` |
 | `update_artifact {artifact_id, content \| files, message?, expected_version?}` | `ag update <artifact_id> <file\|dir> [-m msg] [--expect n]` |
 | `list_versions {artifact_id}` | `ag versions <artifact_id>` |

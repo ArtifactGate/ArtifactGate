@@ -99,6 +99,7 @@ Next.js (App Router) + TypeScript, Tailwind v4 + shadcn/ui (Radix base, zinc neu
 - Pg tests: `migrateToLatest(db, { schema })` scopes Kysely's lock table to the test schema.
 
 ## Versions
+- Staged uploads (`src/domain/uploads.ts`, `uploads` table `0014`): `beginUpload` (declared {path, sha256, size}, same checks as publish, authorizes up front, idempotency key unique per user + request hash) → `putUploadFile` (raw `PUT /api/uploads/<id>/files/<sha>` via `src/mcp/upload-http.ts`, bearer only, body capped at the declared size; or MCP `upload_file`) → `claimUpload` (open→committing, exactly one caller) → `doPublish`/`doUpdate` with `FileInput` bytes → `finishUpload` (result kept: a repeated commit returns it) or `releaseUpload` on failure. GC treats blobs of unexpired, uncommitted uploads as referenced and prunes uploads a day after expiry (24 h TTL).
 - Every new version goes through `insertVersion` in `src/domain/artifacts.ts` (row lock → max+1 → `expectedVersion` check → rows → current → search index → audit). Restore (`restoreVersion`) is a new version reusing the old `version_files` blobs, message `Restored from vN`; never move `current_version_id` back.
 - `expectedVersion` mismatch → `Conflict` (`conflict: artifact is at vN, not vM`).
 - Download: `GET /e/<entity>/a/<artifact>/download?v=N` (session only, viewer+): one file raw, several as ZIP from `src/content/zip.ts` (Node `zlib` only, no zip64).
