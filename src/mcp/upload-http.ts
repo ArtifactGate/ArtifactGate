@@ -17,7 +17,8 @@ const json = (status: number, body: unknown, headers: Record<string, string> = {
 export async function handleUploadPut(ctx: Ctx, req: Request, uploadId: string, sha256: string): Promise<Response> {
   const limits = limitsFor(ctx);
   const ip = clientIp(req.headers, ctx.config.clientIpHeader);
-  if (ip && limits.mcpAuthFailPerIp.check(ip)) return tooMany(limits.mcpAuthFailPerIp.check(ip));
+  const blocked = ip ? limits.mcpAuthFailPerIp.check(ip) : 0;
+  if (blocked) return tooMany(blocked);
   const actor = await authenticateBearer(ctx, req.headers.get('authorization'), ip ?? undefined);
   if (!actor) {
     if (ip) limits.mcpAuthFailPerIp.hit(ip);

@@ -11,6 +11,7 @@ export async function up(db: Kysely<unknown>): Promise<void> {
     .addColumn('files', 'text', (c) => c.notNull()) // JSON [{path, sha256, size}]
     .addColumn('status', 'text', (c) => c.notNull()) // open | committing | committed
     .addColumn('result', 'text') // JSON tool result once committed
+    .addColumn('claimed_at', 'text') // when a commit started: a commit that died is taken over after a while
     .addColumn('created_at', 'text', (c) => c.notNull())
     .addColumn('expires_at', 'text', (c) => c.notNull())
     .execute();

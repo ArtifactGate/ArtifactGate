@@ -438,7 +438,10 @@ export async function main(argv, io = {}) {
     }
     const bytes = files.map((f) => ({ path: f.path, data: Buffer.from(f.content, f.encoding === 'base64' ? 'base64' : 'utf8') }));
     const declared = bytes.map((f) => ({ path: f.path, sha256: crypto.createHash('sha256').update(f.data).digest('hex'), size: f.data.length }));
-    const begin = await tool(conn, 'begin_upload', { ...(update ? { artifact_id: rest.artifact_id, message: rest.message, expected_version: rest.expected_version } : rest), files: declared, idempotency_key: `ag-${crypto.randomBytes(12).toString('base64url')}` });
+    const beginArgs = { ...(update ? { artifact_id: rest.artifact_id, message: rest.message, expected_version: rest.expected_version } : rest), files: declared };
+    // Same request → same key: rerunning the command after a lost answer resumes (or returns) the same upload.
+    const key = `ag-${crypto.createHash('sha256').update(JSON.stringify(beginArgs)).digest('base64url').slice(0, 32)}`;
+    const begin = await tool(conn, 'begin_upload', { ...beginArgs, idempotency_key: key });
     const bySha = new Map(declared.map((d, i) => [d.sha256, bytes[i].data]));
     let sent = 0;
     for (const m of begin.missing) {
@@ -453,7 +456,7 @@ export async function main(argv, io = {}) {
             headers: { authorization: `Bearer ${conn.token}`, 'content-type': 'application/octet-stream', 'content-length': String(data.length) },
           });
         } catch (e) {
-          if (attempt < 3) continue;
+          if (attempt < 3) { await new Promise((r) => setTimeout(r, 500 * attempt)); continue; }
           throw new Failure(`upload of ${m.path} failed: ${e.cause?.code ?? e.message}`);
         }
         if ((res.status >= 500 || res.status === 429) && attempt < 3) { await new Promise((r) => setTimeout(r, 500 * attempt)); continue; }
@@ -466,7 +469,15 @@ export async function main(argv, io = {}) {
       sent++;
     }
     stderr(`ag: sent ${sent} of ${declared.length} file(s); the server already had the rest\n`);
-    return tool(conn, 'commit_upload', { upload_id: begin.upload_id });
+    // Repeat-safe on the server: retry when the answer was lost on the way.
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return await tool(conn, 'commit_upload', { upload_id: begin.upload_id });
+      } catch (e) {
+        if (attempt >= 3 || !(e instanceof Failure) || !/^cannot reach|HTTP 5\d\d|rate limited/.test(e.message)) throw e;
+        await new Promise((r) => setTimeout(r, 1000 * attempt));
+      }
+    }
   }
 
   const LOCAL = {
@@ -773,9 +784,15 @@ export async function main(argv, io = {}) {
       const args = call[1];
       const size = args.files ? args.files.reduce((n, f) => n + Buffer.byteLength(f.content, f.encoding === 'base64' ? 'base64' : 'utf8'), 0) : Buffer.byteLength(args.content);
       if (o.staged || size > STAGED_OVER) {
-        const out = await staged(await connection(o), args, call[0] === 'update_artifact');
-        stdout(`${JSON.stringify(out, null, 2)}\n`);
-        return 0;
+        try {
+          const out = await staged(await connection(o), args, call[0] === 'update_artifact');
+          stdout(`${JSON.stringify(out, null, 2)}\n`);
+          return 0;
+        } catch (e) {
+          // An older server without staged uploads: send it the usual way unless --staged was asked for.
+          if (o.staged || !(e instanceof Failure) || !/Tool begin_upload not found|Unknown tool|-32602/.test(e.message)) throw e;
+          stderr('ag: this server has no staged uploads; sending in one request\n');
+        }
       }
     }
     const rpc = call ? { method: 'tools/call', params: { name: call[0], arguments: call[1] } } : { method: 'tools/list', params: {} };

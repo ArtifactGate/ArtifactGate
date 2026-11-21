@@ -10,7 +10,8 @@ import { buildMcpServer } from '@/mcp/server';
 import { handleMcp } from '@/mcp/http';
 import { handleUploadPut } from '@/mcp/upload-http';
 import { createApiToken } from '@/auth/tokens';
-import { readArtifactFile } from '@/domain/artifacts';
+import { publishArtifact, readArtifactFile, updateArtifact } from '@/domain/artifacts';
+import { beginUpload, claimUpload, commitHook, isCommitted } from '@/domain/uploads';
 import { runGc } from '@/jobs/gc';
 import { main } from '../cli/ag.mjs';
 import { seed, testCtx } from './helpers/seed';
@@ -111,6 +112,65 @@ describe('staged uploads', () => {
     expect(err(await call(c, 'begin_upload', { entity: 'acme', title: 'X', kind: 'file', files: [{ path: 'a.png', sha256: 'zz', size: 1 }] }))).toMatch(/64 hex/);
     expect(err(await call(c, 'begin_upload', { entity: 'acme', title: 'X', kind: 'html', files: declare({ 'index.html': 'x' }), artifact_id: 'a1' }))).toMatch(/leave out/);
     expect(err(await call(await connect({ userId: 'm', tokenId: 't', tokenScope: 'read' }), 'begin_upload', { entity: 'acme', title: 'X', kind: 'markdown', files: declare({ 'index.md': 'x' }) }))).toMatch(/read-only/);
+  });
+
+  it('only the target artifact\'s own contents count as present: no probing other content, no lying about sizes', async () => {
+    const c = await connect({ userId: 'm' });
+    const secret = 'salary: 123456';
+    const other = await publishArtifact(ctx, { userId: 'other' }, { entityId: 'acme', title: 'Secret', kind: 'file', files: [{ path: 's.txt', content: secret, encoding: 'utf8' }] });
+    void other;
+    // A new artifact: everything is "missing", even content the server holds elsewhere.
+    const b = json(await call(c, 'begin_upload', { entity: 'acme', title: 'Probe', kind: 'file', files: [{ path: 's.txt', sha256: sha(secret), size: secret.length }] }));
+    expect(b.missing).toHaveLength(1);
+    // Own artifact: its content is skipped, and a wrong size for it is refused.
+    const mine = await publishArtifact(ctx, { userId: 'm' }, { entityId: 'acme', title: 'Mine', kind: 'html', files: [{ path: 'index.html', content: '<p>x</p>', encoding: 'utf8' }] });
+    expect(err(await call(c, 'begin_upload', { artifact_id: mine.artifact.id, files: [{ path: 'index.html', sha256: sha('<p>x</p>'), size: 0 }] }))).toMatch(/this content is 8 bytes, not 0/);
+    expect(json(await call(c, 'begin_upload', { artifact_id: mine.artifact.id, files: declare({ 'index.html': '<p>x</p>' }) })).missing).toEqual([]);
+  });
+
+  it('a publish marks the upload committed in its own transaction: later failures never reopen it; concurrent commits publish once', async () => {
+    const mine = await publishArtifact(ctx, { userId: 'm' }, { entityId: 'acme', title: 'T', kind: 'markdown', files: [{ path: 'index.md', content: '# a', encoding: 'utf8' }] });
+    const m = { userId: 'm' };
+    const begin = (body: string, key?: string) => beginUpload(ctx, m, { target: { mode: 'update', artifactId: mine.artifact.id, kind: 'markdown' }, request: { artifact_id: mine.artifact.id, body }, files: declare({ 'index.md': body }), idempotencyKey: key });
+    const up = await begin('# b');
+    await ctx.blobs.put(new TextEncoder().encode('# b'));
+    const claim = await claimUpload(ctx, m, up.uploadId);
+    if ('done' in claim) throw new Error('unexpected');
+    await updateArtifact(ctx, m, { artifactId: mine.artifact.id, files: claim.files, onCommit: commitHook(up.uploadId) });
+    // Whatever fails after this point, the upload is committed and a repeat returns the result.
+    expect(await isCommitted(ctx, up.uploadId)).toBe(true);
+    expect(await claimUpload(ctx, m, up.uploadId)).toEqual({ done: { artifact_id: mine.artifact.id, version: 2 } });
+
+    // A conflict (expected_version) happens before the commit: the upload reopens.
+    const c = await connect(m);
+    const u2 = json(await call(c, 'begin_upload', { artifact_id: mine.artifact.id, expected_version: 1, files: declare({ 'index.md': '# c' }) }));
+    json(await call(c, 'upload_file', { upload_id: u2.upload_id, sha256: sha('# c'), content: Buffer.from('# c').toString('base64') }));
+    expect(err(await call(c, 'commit_upload', { upload_id: u2.upload_id }))).toMatch(/at v2, not v1/);
+    expect((await ctx.db.selectFrom('uploads').select('status').where('id', '=', u2.upload_id).executeTakeFirstOrThrow()).status).toBe('open');
+
+    // Two commits at once: one publishes, the other is told it's in progress (or gets the same result).
+    const u3 = json(await call(c, 'begin_upload', { artifact_id: mine.artifact.id, files: declare({ 'index.md': '# d' }) }));
+    json(await call(c, 'upload_file', { upload_id: u3.upload_id, sha256: sha('# d'), content: Buffer.from('# d').toString('base64') }));
+    const [r1, r2] = await Promise.all([call(c, 'commit_upload', { upload_id: u3.upload_id }), call(await connect(m), 'commit_upload', { upload_id: u3.upload_id })]);
+    expect([r1, r2].filter((r) => !r.isError)).not.toHaveLength(0);
+    for (const r of [r1, r2]) if (r.isError) expect(err(r)).toMatch(/being committed|committed by another/);
+    expect((await ctx.db.selectFrom('versions').select('number').where('artifact_id', '=', mine.artifact.id).execute()).length).toBe(3);
+
+    // A claim from a commit that died (10+ minutes old) is taken over.
+    const u4 = json(await call(c, 'begin_upload', { artifact_id: mine.artifact.id, files: declare({ 'index.md': '# e' }) }));
+    json(await call(c, 'upload_file', { upload_id: u4.upload_id, sha256: sha('# e'), content: Buffer.from('# e').toString('base64') }));
+    await ctx.db.updateTable('uploads').set({ status: 'committing', claimed_at: new Date(Date.now() - 11 * 60_000).toISOString() }).where('id', '=', u4.upload_id).execute();
+    expect(json(await call(c, 'commit_upload', { upload_id: u4.upload_id }))).toMatchObject({ version: 4 });
+  });
+
+  it('caps open uploads per user and honours token narrowing', async () => {
+    const m = { userId: 'm' };
+    for (let i = 0; i < 20; i++) await beginUpload(ctx, m, { target: { mode: 'publish', entityId: 'acme', kind: 'markdown' }, request: { i }, files: declare({ 'index.md': `# ${i}` }) });
+    await expect(beginUpload(ctx, m, { target: { mode: 'publish', entityId: 'acme', kind: 'markdown' }, request: { i: 99 }, files: declare({ 'index.md': '# x' }) })).rejects.toThrow(/20 unfinished uploads/);
+    await seed(ctx.db).entity('else', 'm');
+    await seed(ctx.db).member('else', 'm');
+    const narrowed = await connect({ userId: 'm', tokenId: 't', tokenScope: 'write', tokenEntityId: 'acme' });
+    expect(err(await call(narrowed, 'begin_upload', { entity: 'else', title: 'X', kind: 'markdown', files: declare({ 'index.md': 'x' }) }))).toMatch(/not found/);
   });
 
   it('GC keeps the blobs of open uploads past the 1 h grace, and drops uploads a day after they expire', async () => {

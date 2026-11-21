@@ -1,14 +1,14 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
-import { deleteArtifact, getArtifact, listArtifacts, listVersions, publishArtifact, readArtifactFile, restoreVersion, updateArtifact, validateArtifactInput, type FileInput } from '@/domain/artifacts';
+import { deleteArtifact, getArtifact, listArtifacts, listVersions, publishArtifact, readArtifactFile, restoreVersion, updateArtifact, validateArtifactInput, type FileInput, type OnCommit } from '@/domain/artifacts';
 import { diffVersions, type FileDiff } from '@/domain/diff';
 import type { Actor, Ctx } from '@/domain/ctx';
 import { listEntities, resolveEntity } from '@/domain/entities';
-import { beginUpload, claimUpload, finishUpload, putUploadFile, releaseUpload, type UploadTarget } from '@/domain/uploads';
+import { beginUpload, claimUpload, commitHook, finishUpload, isCommitted, putUploadFile, releaseUpload, type UploadTarget } from '@/domain/uploads';
 import { addComment, type Anchor, deleteComment, editComment, getThread, listThreads, replyComment, setResolved } from '@/domain/comments';
 import { claimDispatch, completeDispatch, countPendingDispatches, listDispatches, pendingDispatchesForArtifact } from '@/domain/dispatch';
 import { assertCanUseTags, checkTagNames, matchesTags, setTags, tagsFor } from '@/domain/tags';
-import { DomainError, InvalidInput } from '@/domain/errors';
+import { DomainError, InvalidInput, NotFound } from '@/domain/errors';
 import { artifactPath, artifactPathById, projectPath } from '@/domain/locate';
 import { entryPath, isTextPath } from '@/domain/paths';
 import { createProject, listProjects, renameProject, resolveProject, setProjectArchived } from '@/domain/projects';
@@ -192,7 +192,7 @@ export function buildMcpServer(ctx: Ctx, actor: Actor): McpServer {
   }));
 
   type PublishArgs = { entity: string; project?: string; title: string; kind: 'html' | 'markdown' | 'file'; message?: string; tags?: string[] };
-  async function doPublish(a: PublishArgs, files: FileInput[]) {
+  async function doPublish(a: PublishArgs, files: FileInput[], onCommit?: OnCommit) {
     validateArtifactInput(ctx, { title: a.title, kind: a.kind, files }); // before any side effect such as creating the project
     const e = await resolveEntity(ctx, actor, a.entity);
     if (a.tags?.length) {
@@ -200,7 +200,7 @@ export function buildMcpServer(ctx: Ctx, actor: Actor): McpServer {
       await assertCanUseTags(ctx, actor, e.id, a.tags);
     }
     const p = a.project ? await resolveProject(ctx, actor, { entityId: e.id, projectSlug: a.project, createIfMissing: true }) : undefined;
-    const { artifact, version } = await publishArtifact(ctx, actor, { entityId: e.id, projectId: p?.id, title: a.title, kind: a.kind, files, message: a.message });
+    const { artifact, version } = await publishArtifact(ctx, actor, { entityId: e.id, projectId: p?.id, title: a.title, kind: a.kind, files, message: a.message, onCommit });
     const tags = a.tags?.length ? await setTags(ctx, actor, { target: { type: 'artifact', id: artifact.id }, names: a.tags }) : [];
     return { artifact_id: artifact.id, version: version.number, entity: e.slug, project: p?.slug ?? null, tags, url: artifactUrl(e.slug, artifact.slug) };
   }
@@ -224,8 +224,8 @@ export function buildMcpServer(ctx: Ctx, actor: Actor): McpServer {
     return doUpdate(a, files);
   }));
 
-  async function doUpdate(a: { artifact_id: string; message?: string; expected_version?: number }, files: FileInput[]) {
-    const version = await updateArtifact(ctx, actor, { artifactId: a.artifact_id, files, message: a.message, expectedVersion: a.expected_version });
+  async function doUpdate(a: { artifact_id: string; message?: string; expected_version?: number }, files: FileInput[], onCommit?: OnCommit) {
+    const version = await updateArtifact(ctx, actor, { artifactId: a.artifact_id, files, message: a.message, expectedVersion: a.expected_version, onCommit });
     return { artifact_id: a.artifact_id, version: version.number, url: await artifactUrlById(a.artifact_id) };
   }
 
@@ -240,6 +240,7 @@ export function buildMcpServer(ctx: Ctx, actor: Actor): McpServer {
       files: z.array(stagedFile), idempotency_key: z.string().optional().describe('8-128 characters; the same key with the same request returns the same upload'),
     },
   }, run(async (a) => {
+    publishAllowed(); // same budget as publishing: begins pin storage until they expire
     let target: UploadTarget;
     let request: Record<string, unknown>;
     if (a.artifact_id) {
@@ -255,7 +256,8 @@ export function buildMcpServer(ctx: Ctx, actor: Actor): McpServer {
         checkTagNames(a.tags);
         await assertCanUseTags(ctx, actor, e.id, a.tags);
       }
-      const p = a.project ? await resolveProject(ctx, actor, { entityId: e.id, projectSlug: a.project, createIfMissing: false }).catch(() => undefined) : undefined;
+      // An unknown project is created at commit (like publish_artifact); any other error (archived, DB) is real.
+      const p = a.project ? await resolveProject(ctx, actor, { entityId: e.id, projectSlug: a.project, createIfMissing: false }).catch((err) => { if (err instanceof NotFound) return undefined; throw err; }) : undefined;
       target = { mode: 'publish', entityId: e.id, projectId: p?.id, kind: a.kind };
       request = { entity: a.entity, project: a.project, title: a.title, kind: a.kind, tags: a.tags, message: a.message };
     }
@@ -280,17 +282,18 @@ export function buildMcpServer(ctx: Ctx, actor: Actor): McpServer {
   }, run(async (a) => {
     const claim = await claimUpload(ctx, actor, a.upload_id);
     if ('done' in claim) return claim.done;
+    let result;
     try {
-      publishAllowed();
-      const result = claim.target.mode === 'update'
-        ? await doUpdate(claim.request as { artifact_id: string; message?: string; expected_version?: number }, claim.files)
-        : await doPublish(claim.request as PublishArgs, claim.files);
-      await finishUpload(ctx, a.upload_id, result);
-      return result;
+      result = claim.target.mode === 'update'
+        ? await doUpdate(claim.request as { artifact_id: string; message?: string; expected_version?: number }, claim.files, commitHook(a.upload_id))
+        : await doPublish(claim.request as PublishArgs, claim.files, commitHook(a.upload_id));
     } catch (e) {
-      await releaseUpload(ctx, a.upload_id);
+      // Published but something after it failed (tags, url): the upload stays committed, a retry returns the result.
+      if (!(await isCommitted(ctx, a.upload_id))) await releaseUpload(ctx, a.upload_id);
       throw e;
     }
+    await finishUpload(ctx, a.upload_id, result);
+    return result;
   }));
 
   server.registerTool('list_versions', {
