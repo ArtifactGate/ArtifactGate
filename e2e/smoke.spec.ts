@@ -73,3 +73,47 @@ test('phone width (375 px): main pages fit without sideways scrolling', async ({
     expect(overflow, `${url} is ${overflow}px wider than the screen`).toBeLessThanOrEqual(0);
   }
 });
+
+test('?page= opens a page of a multi-page artifact; the menu shows page titles and the address follows', async ({ page }) => {
+  const art = await mcp('publish_artifact', { entity: 'acme', project: 'demo', title: `Guide ${run}`, kind: 'markdown', files: [
+    { path: 'index.md', content: '# Welcome\n\nStart here.', encoding: 'utf8' },
+    { path: 'setup.md', content: '# Setting up\n\nInstall it.', encoding: 'utf8' },
+  ] });
+  await signIn(page);
+  await page.goto(`${art.url}?page=setup.md`);
+  await expect(page.frameLocator('iframe').first().getByText('Install it.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Setting up' })).toBeVisible(); // label from the heading, not "setup"
+  await page.getByRole('button', { name: 'Welcome' }).click();
+  await expect(page.frameLocator('iframe').first().getByText('Start here.')).toBeVisible();
+  await expect(page).not.toHaveURL(/[?&]page=/); // back at the entry: no ?page
+  await page.getByRole('button', { name: 'Setting up' }).click();
+  await expect(page).toHaveURL(/[?&]page=setup\.md/);
+  // A server action (posting a comment refreshes the page) must not put the old address back.
+  await page.getByRole('button', { name: /Comments/ }).first().click();
+  await page.getByRole('textbox', { name: 'New comment' }).fill('Looks right.');
+  await page.getByRole('button', { name: 'Comment', exact: true }).click();
+  await expect(page.getByText('Looks right.')).toBeVisible();
+  await expect(page).toHaveURL(/[?&]page=setup\.md/);
+});
+
+test('theme: the account menu switches light/dark, remembered across reloads', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+  await page.emulateMedia({ colorScheme: 'light' });
+  await signIn(page);
+  const bg = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+  const light = await bg();
+  await page.getByRole('button', { name: /Account menu/ }).click();
+  await page.getByRole('menuitemradio', { name: 'Dark' }).click();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  const dark = await bg();
+  expect(dark).not.toBe(light);
+  await page.reload();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark'); // before any click: no flash back to light
+  expect(await bg()).toBe(dark);
+  await page.getByRole('button', { name: /Account menu/ }).click();
+  await page.getByRole('menuitemradio', { name: 'Light' }).click();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+  expect(await bg()).toBe(light);
+  expect(errors).toEqual([]); // e.g. React complaining about the theme script or a hydration mismatch
+});

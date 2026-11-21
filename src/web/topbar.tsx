@@ -9,6 +9,7 @@ import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { cn } from '@/lib/utils';
+import { ThemeMenuItems } from './theme';
 
 export function NavLinks() {
   const path = usePathname();
@@ -61,6 +62,8 @@ export function UserMenu({ email, name, isAdmin }: { email: string; name: string
             <Link href="/admin"><ShieldIcon />Admin</Link>
           </DropdownMenuItem>
         )}
+        <DropdownMenuSeparator />
+        <ThemeMenuItems />
         <DropdownMenuSeparator />
         <form action="/auth/logout" method="post" onSubmit={clearAllDrafts /* unsent comments don't outlive the session */}>
           <DropdownMenuItem asChild>

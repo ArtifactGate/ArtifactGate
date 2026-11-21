@@ -46,6 +46,7 @@ Usage: ag <command> [args] [options]
                                              Start a thread (optionally pinned to a quote)
   reply <comment_id> <body>                  Reply to a thread
   resolve <comment_id> [--reopen]            Resolve (or reopen) a thread
+  resolve <artifact_id> --all [--version n]  Resolve every open thread (at most 500)
   thread <comment_id>                        One thread (any comment id in it)
   edit-comment <comment_id> <body>           Change your comment
   delete-comment <comment_id>                Delete your comment
@@ -83,7 +84,7 @@ const OPTIONS = {
   unresolved: { type: 'boolean' }, quote: { type: 'string' }, region: { type: 'string' }, file: { type: 'string' }, reopen: { type: 'boolean' },
   artifact: { type: 'string' }, status: { type: 'string' }, lease: { type: 'string' },
   limit: { type: 'string' }, archived: { type: 'boolean' }, help: { type: 'boolean', short: 'h' },
-  staged: { type: 'boolean' }, profile: { type: 'string' }, scope: { type: 'string' }, keychain: { type: 'boolean' }, 'no-browser': { type: 'boolean' }, print: { type: 'boolean' },
+  staged: { type: 'boolean' }, all: { type: 'boolean' }, profile: { type: 'string' }, scope: { type: 'string' }, keychain: { type: 'boolean' }, 'no-browser': { type: 'boolean' }, print: { type: 'boolean' },
 };
 const AGENTS = ['claude', 'codex', 'cursor'];
 const STAGED_OVER = 4 * 1024 * 1024; // bytes: above this, publish/update go through a staged upload
@@ -736,7 +737,12 @@ export async function main(argv, io = {}) {
         break;
       }
       case 'reply': call = ['reply_comment', { comment_id: need(pos[0], '<comment_id>'), body: need(pos[1], '<body>') }]; break;
-      case 'resolve': call = ['resolve_comment', { comment_id: need(pos[0], '<comment_id>'), resolved: !o.reopen }]; break;
+      case 'resolve':
+        if (o.all) {
+          if (o.reopen) throw new Usage('--all resolves; reopen threads one by one');
+          call = ['resolve_comments', { artifact_id: need(pos[0], '<artifact_id>'), version: int(o.version, 'version') }];
+        } else call = ['resolve_comment', { comment_id: need(pos[0], '<comment_id>'), resolved: !o.reopen }];
+        break;
       case 'thread': call = ['get_comment', { comment_id: need(pos[0], '<comment_id>') }]; break;
       case 'edit-comment': call = ['edit_comment', { comment_id: need(pos[0], '<comment_id>'), body: need(pos[1], '<body>') }]; break;
       case 'delete-comment': call = ['delete_comment', { comment_id: need(pos[0], '<comment_id>') }]; break;

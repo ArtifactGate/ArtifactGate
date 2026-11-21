@@ -1,7 +1,7 @@
 'use client';
 
 import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
-import { BotIcon, CheckIcon, ClockIcon, DownloadIcon, FileIcon, MapPinIcon, MessageSquareIcon, QuoteIcon, SquareDashedIcon, RotateCcwIcon, SendIcon, XIcon } from 'lucide-react';
+import { BotIcon, CheckCheckIcon, CheckIcon, ClockIcon, DownloadIcon, FileIcon, MapPinIcon, MessageSquareIcon, QuoteIcon, SquareDashedIcon, RotateCcwIcon, SendIcon, XIcon } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 import { Badge } from '@/components/ui/badge';
@@ -12,7 +12,7 @@ import type { ArtifactPendingDispatch } from '@/domain/dispatch';
 import { cn } from '@/lib/utils';
 import { clearDraft, draftKey, readDraft, writeDraft } from './drafts';
 import type { ActionState } from './actions';
-import { tokenExpiry } from './pages';
+import { pageUrl, tokenExpiry, type PageTitles } from './pages';
 import { parseOpenMessage, parseRegionMessage, parseSelectionMessage } from './selection';
 import { ActionForm } from './ui';
 import { FRAME_ID, frameWindow, PagesSidebar, ShowToolbarButton } from './viewer-chrome';
@@ -49,6 +49,7 @@ export type CommentActions = {
   edit: ServerAction;
   remove: ServerAction;
   resolve: ServerAction;
+  resolveAll: ServerAction;
   enqueueDispatch: ServerAction;
   cancelDispatch: ServerAction;
 };
@@ -108,7 +109,7 @@ const busy = () => {
 /** A `file` artifact's single file: how to show it and where to download it. */
 export type ViewerFile = { name: string; contentType: string; size: number; view: 'media' | 'inline' | 'pdf' | 'download'; downloadHref: string };
 
-export function ViewerBody({ frameSrc, title, openLink, pages, file, pulse, ...panel }: { frameSrc: string; title: string; openLink: OpenLink; pages: string[]; file?: ViewerFile; pulse: { version: number; comments: string } } & PanelProps) {
+export function ViewerBody({ frameSrc, title, openLink, pages, pageTitles, initialPage, file, pulse, ...panel }: { frameSrc: string; title: string; openLink: OpenLink; pages: string[]; pageTitles?: PageTitles; initialPage?: string; file?: ViewerFile; pulse: { version: number; comments: string } } & PanelProps) {
   const { open, auto } = useContext(CommentsCtx);
   const router = useRouter();
   // Live updates: poll a small pulse (latest version + comment stamp) while the tab is visible and the person has
@@ -155,7 +156,9 @@ export function ViewerBody({ frameSrc, title, openLink, pages, file, pulse, ...p
   // first src per artifact version: a new src would reload the frame and drop the reader's page and scroll position.
   // Once a refresh brings a token 11 h newer than the frame's (tokens live 12 h), take it, or in-frame links would 404.
   const key = `${panel.artifactId}:${panel.version}`;
-  const [frame, setFrame] = useState({ key, src: frameSrc });
+  // ?page=<path> (a listed page, not the entry) opens there.
+  const startPage = initialPage && pages.includes(initialPage) && initialPage !== pages[0] ? initialPage : undefined;
+  const [frame, setFrame] = useState({ key, src: startPage ? pageUrl(frameSrc, startPage) : frameSrc });
   if (frame.key !== key || tokenExpiry(frameSrc) - tokenExpiry(frame.src) > FRAME_REFRESH_AFTER_S) setFrame({ key, src: frameSrc });
 
   // Links the frame can't open itself (sibling artifacts): only from our own frame, validated, resolved by the server.
@@ -182,7 +185,7 @@ export function ViewerBody({ frameSrc, title, openLink, pages, file, pulse, ...p
   }, [openLink, panel.artifactId, router]);
   return (
     <div className="relative flex min-h-0 flex-1">
-      {pages.length > 1 && <PagesSidebar key={key} pages={pages} frameSrc={frameSrc} />}
+      {pages.length > 1 && <PagesSidebar key={key} pages={pages} frameSrc={frameSrc} titles={pageTitles} initial={startPage} />}
       <div className="relative min-w-0 flex-1">
         {file?.view === 'download' ? <DownloadCard file={file} /> : file?.view === 'pdf' ? (
           // The only unsandboxed frame: browsers won't show PDFs in sandboxed frames. The content host serves
@@ -345,6 +348,19 @@ function CommentsPanel({ userId, artifactId, version, threads, dispatches, canCo
               >
                 <SendIcon aria-hidden="true" />Send open to agent
               </Button>
+            </div>
+          )}
+          {canComment && counts.open > 1 && counts.open <= 500 && ( /* the server's batch limit */
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs text-muted-foreground">Done with all of them?</span>
+              <ActionForm
+                action={actions.resolveAll}
+                confirm={{ title: `Resolve all ${counts.open} open threads?`, description: 'They move to Resolved; anyone can reopen one later.', action: 'Resolve all', safe: true }}
+              >
+                <input type="hidden" name="artifactId" value={artifactId} />
+                <input type="hidden" name="version" value={version} />
+                <Button type="submit" variant="outline" size="xs"><CheckCheckIcon aria-hidden="true" />Resolve all</Button>
+              </ActionForm>
             </div>
           )}
           {batchDispatch?.note && (

@@ -35,7 +35,7 @@ describe('mcp tools', () => {
   it('lists the fixed tool set', async () => {
     const c = await connect({ userId: 'm' });
     const names = (await c.listTools()).tools.map((t) => t.name).sort();
-    expect(names).toEqual(['add_comment', 'archive_project', 'begin_upload', 'capabilities', 'claim_dispatch', 'commit_upload', 'complete_dispatch', 'create_project', 'delete_artifact', 'delete_comment', 'diff_versions', 'edit_comment', 'get_artifact', 'get_comment', 'list_artifacts', 'list_comments', 'list_dispatches', 'list_entities', 'list_projects', 'list_versions', 'publish_artifact', 'read_artifact_file', 'rename_project', 'reply_comment', 'resolve_comment', 'restore_version', 'search', 'set_tags', 'unarchive_project', 'update_artifact', 'upload_file']);
+    expect(names).toEqual(['add_comment', 'archive_project', 'begin_upload', 'capabilities', 'claim_dispatch', 'commit_upload', 'complete_dispatch', 'create_project', 'delete_artifact', 'delete_comment', 'diff_versions', 'edit_comment', 'get_artifact', 'get_comment', 'list_artifacts', 'list_comments', 'list_dispatches', 'list_entities', 'list_projects', 'list_versions', 'publish_artifact', 'read_artifact_file', 'rename_project', 'reply_comment', 'resolve_comment', 'resolve_comments', 'restore_version', 'search', 'set_tags', 'unarchive_project', 'update_artifact', 'upload_file']);
   });
 
   it('publish then get roundtrip (auto-creates project)', async () => {

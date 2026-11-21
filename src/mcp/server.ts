@@ -5,7 +5,7 @@ import { diffVersions, type FileDiff } from '@/domain/diff';
 import type { Actor, Ctx } from '@/domain/ctx';
 import { listEntities, resolveEntity } from '@/domain/entities';
 import { beginUpload, claimUpload, commitHook, finishUpload, isCommitted, putUploadFile, releaseUpload, type UploadTarget } from '@/domain/uploads';
-import { addComment, type Anchor, deleteComment, editComment, getThread, listThreads, replyComment, setResolved } from '@/domain/comments';
+import { addComment, resolveThreads, type Anchor, deleteComment, editComment, getThread, listThreads, replyComment, setResolved } from '@/domain/comments';
 import { claimDispatch, completeDispatch, countPendingDispatches, listDispatches, pendingDispatchesForArtifact } from '@/domain/dispatch';
 import { assertCanUseTags, checkTagNames, matchesTags, setTags, tagsFor } from '@/domain/tags';
 import { DomainError, InvalidInput, NotFound } from '@/domain/errors';
@@ -482,6 +482,17 @@ export function buildMcpServer(ctx: Ctx, actor: Actor): McpServer {
   }, run(async (a) => {
     await setResolved(ctx, actor, { commentId: a.comment_id, resolved: a.resolved });
     return { comment_id: a.comment_id, resolved: a.resolved };
+  }));
+
+  server.registerTool('resolve_comments', {
+    description: 'Resolve several comment threads at once: the given thread ids (first comments), or every open thread visible on the version (latest by default). At most 500. Use after addressing feedback in a new version.',
+    inputSchema: {
+      artifact_id: z.string(), comment_ids: z.array(z.string()).optional().describe('Thread ids; omit for all open threads'),
+      version: z.number().int().positive().optional(),
+    },
+  }, run(async (a) => {
+    const r = await resolveThreads(ctx, actor, { artifactId: a.artifact_id, commentIds: a.comment_ids, version: a.version });
+    return { artifact_id: a.artifact_id, resolved: r.resolved, count: r.resolved.length };
   }));
 
   server.registerTool('list_dispatches', {

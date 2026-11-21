@@ -45,9 +45,9 @@ Priority: **P1** = needed to run it for real / users will hit it soon · **P2** 
 - [x] P2 Live comment updates (polling) while the page is open — done 2026-11-21 (pulse endpoint every 20 s while visible and active; refresh only on comment changes; new versions announced, page pinned to its version; polling never extends the session)
 - [x] P2 Per-artifact activity tab (who published/commented/resolved) — done 2026-11-21 (`/e/<entity>/a/<artifact>/activity`, `listActivity`)
 - [x] P2 Point/region comments on images: anchor `{file, region: {x, y, w, h}}` (fractions; point = w = h = 0) on raster images, numbered pins in the image viewer, MCP + `ag comment --region`
-- [ ] P3 Bulk clear/resolve comments
-- [ ] P3 Light/dark toggle (we follow the OS only)
-- [ ] P3 Pages menu: `?page=` deep links, labels from each page's first heading
+- [x] P3 Bulk resolve comments: **Resolve all** in the panel, MCP `resolve_comments`, `ag resolve <artifact_id> --all` (bulk *delete* left out on purpose)
+- [x] P3 Light/dark toggle: Theme (System / Light / Dark) in the account menu, remembered per browser
+- [x] P3 Pages menu: `?page=` deep links (address follows the open page), labels from each page's first heading
 - [x] P2 Pages menu for multi-file artifacts (navigate between `.md`/`.html` pages, back to Start) — done 2026-11-19
 
 ### Sharing / auth / organisation

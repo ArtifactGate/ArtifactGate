@@ -176,6 +176,10 @@ describe('ag cli', () => {
     expect(open).toHaveLength(1);
     expect(open[0].replies).toHaveLength(1);
     expect((await ag(['resolve', comment_id])).code).toBe(0);
+    await ag(['comment', artifact_id, 'another']);
+    await ag(['comment', artifact_id, 'and another']);
+    expect((await ag(['resolve', artifact_id, '--all'])).json()).toMatchObject({ count: 2 });
+    expect((await ag(['resolve', artifact_id, '--all', '--reopen'])).err).toMatch(/one by one/);
     expect((await ag(['comments', artifact_id, '--unresolved'])).json()).toEqual([]);
   });
 

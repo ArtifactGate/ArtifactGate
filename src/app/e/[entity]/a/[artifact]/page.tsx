@@ -16,7 +16,7 @@ import { tagEditorData, tagsFor } from '@/domain/tags';
 import { KindBadge } from '@/web/kind-icon';
 import { TagEditor, TagList } from '@/web/tags';
 import {
-  addCommentForm, cancelDispatchForm, deleteArtifactForm, deleteCommentForm, editCommentForm, enqueueDispatchForm, moveArtifactForm, NONE, openArtifactLink, replyCommentForm, resolveCommentForm, restoreVersionForm, setTagsForm,
+  addCommentForm, cancelDispatchForm, deleteArtifactForm, deleteCommentForm, editCommentForm, enqueueDispatchForm, moveArtifactForm, NONE, openArtifactLink, replyCommentForm, resolveAllForm, resolveCommentForm, restoreVersionForm, setTagsForm,
 } from '@/web/actions';
 import { CommentsProvider, CommentsToggle, ViewerBody } from '@/web/comments';
 import { ChromeProvider, CollapseToolbarButton, PresentButton, PrintButton, ViewerToolbar } from '@/web/viewer-chrome';
@@ -33,7 +33,8 @@ export default async function ArtifactPage({ params, searchParams }: PageProps<'
   const { entity, artifact: slug } = await params;
   const sp = await searchParams;
   const requested = typeof sp.v === 'string' && /^\d+$/.test(sp.v) ? Number(sp.v) : undefined;
-  const user = await requireUser(`${artifactPath(entity, slug)}${requested ? `?v=${requested}` : ''}`);
+  const returnQuery = new URLSearchParams({ ...(requested && { v: String(requested) }), ...(typeof sp.page === 'string' && { page: sp.page }) });
+  const user = await requireUser(`${artifactPath(entity, slug)}${returnQuery.size ? `?${returnQuery}` : ''}`);
   const ctx = await getCtx();
   const v = await orNotFound(artifactIdBySlug(ctx, entity, slug).then((id) => loadViewer(ctx, currentActor(user), { artifactId: id, version: requested })));
   const { artifact, version, breadcrumb } = v;
@@ -148,6 +149,8 @@ export default async function ArtifactPage({ params, searchParams }: PageProps<'
       <ViewerBody
         frameSrc={v.frameSrc}
         pages={v.pages}
+        pageTitles={v.pageTitles}
+        initialPage={typeof sp.page === 'string' ? sp.page : undefined}
         userId={user.userId}
         pulse={pulse}
         {...(v.file && { file: { ...v.file, downloadHref: `${self}/download?v=${version.number}` } })}
@@ -163,6 +166,7 @@ export default async function ArtifactPage({ params, searchParams }: PageProps<'
           edit: editCommentForm,
           remove: deleteCommentForm,
           resolve: resolveCommentForm,
+          resolveAll: resolveAllForm,
           enqueueDispatch: enqueueDispatchForm,
           cancelDispatch: cancelDispatchForm,
         }}

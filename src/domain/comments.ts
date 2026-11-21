@@ -7,7 +7,7 @@ import { renderMarkdownBody } from '@/content/markdown';
 import { collapseWs, visibleText } from '@/content/visible-text';
 import { effectiveRole, requireRole } from './access';
 import { getArtifact } from './artifacts';
-import { recordAudit } from './audit';
+import { recordAudit, recordAuditMany } from './audit';
 import type { Actor, Ctx } from './ctx';
 import { Forbidden, InvalidInput, NotFound } from './errors';
 
@@ -162,6 +162,40 @@ export async function setResolved(ctx: Ctx, actor: Actor, input: { commentId: st
       .where('id', '=', c.id).execute();
     await recordAudit(ctx, { actor, action: input.resolved ? 'comment.resolved' : 'comment.reopened', targetType: 'comment', targetId: c.id, entityId }, trx);
   });
+}
+
+const MAX_BULK = 500;
+
+/**
+ * Resolves several open threads at once (commenter+, like one): the given root comment ids, or every open thread
+ * visible on `version` (latest by default). One transaction, one `comment.resolved` audit event per thread.
+ */
+export async function resolveThreads(
+  ctx: Ctx, actor: Actor, input: { artifactId: string; version?: number; commentIds?: string[] },
+): Promise<{ resolved: string[] }> {
+  await requireRole(ctx, actor, { type: 'artifact', id: input.artifactId }, 'commenter');
+  const { version } = await getArtifact(ctx, actor, { artifactId: input.artifactId, version: input.version });
+  if (input.commentIds && (!Array.isArray(input.commentIds) || input.commentIds.length > MAX_BULK)) throw new InvalidInput(`at most ${MAX_BULK} threads at a time`, 'commentIds');
+  const { entity_id: entityId } = await ctx.db.selectFrom('artifacts').select('entity_id').where('id', '=', input.artifactId).executeTakeFirstOrThrow();
+  let q = ctx.db.selectFrom('comments as c').innerJoin('versions as v', 'v.id', 'c.version_id').select('c.id')
+    .where('c.artifact_id', '=', input.artifactId).where('c.parent_id', 'is', null).where('c.resolved_at', 'is', null)
+    .where('v.number', '<=', version.number);
+  if (input.commentIds) {
+    if (!input.commentIds.length) return { resolved: [] };
+    q = q.where('c.id', 'in', input.commentIds);
+  }
+  const ids = (await q.orderBy('c.created_at').limit(MAX_BULK + 1).execute()).map((r) => r.id);
+  if (ids.length > MAX_BULK) throw new InvalidInput(`more than ${MAX_BULK} open threads: resolve them in batches (pass comment ids)`, 'commentIds');
+  if (!ids.length) return { resolved: [] };
+  const now = new Date().toISOString();
+  const resolved = await ctx.db.transaction().execute(async (trx) => {
+    // Only still-open ones: a thread someone resolved meanwhile keeps its resolver and isn't counted or audited as ours.
+    const done = (await trx.updateTable('comments').set({ resolved_at: now, resolved_by: actor.userId })
+      .where('id', 'in', ids).where('resolved_at', 'is', null).returning('id').execute()).map((r) => r.id);
+    await recordAuditMany(ctx, done.map((id) => ({ actor, action: 'comment.resolved', targetType: 'comment', targetId: id, entityId, metadata: { bulk: true } })), trx);
+    return done;
+  });
+  return { resolved: ids.filter((id) => resolved.includes(id)) };
 }
 
 /**

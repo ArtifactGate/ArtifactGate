@@ -1,7 +1,7 @@
 import { effectiveRole, type Role } from '@/domain/access';
 import { getArtifact, listVersions, type Artifact, type Version } from '@/domain/artifacts';
 import type { Actor, Ctx } from '@/domain/ctx';
-import { listPages } from '@/web/pages';
+import { listPages, pageTitle, type PageTitles } from '@/web/pages';
 import { entryPath } from '@/domain/paths';
 import { fileView, type FileView } from './file-view';
 import { contentUrl, mintContentToken } from './token';
@@ -17,9 +17,41 @@ export type ViewerData = {
   canMove: boolean;
   /** Document files of this version for the Pages menu, entry first. */
   pages: string[];
+  /** Their first headings, for menu labels (missing = no heading). */
+  pageTitles: PageTitles;
   /** `file` artifacts: the one file and how it is shown (see src/content/file-view.ts). */
   file?: { name: string; contentType: string; size: number; view: FileView };
 };
+
+// Versions are immutable, so a version's titles never change: a small in-process cache (bounded, oldest out).
+const titleCache = new Map<string, PageTitles>();
+const MAX_TITLE_PAGES = 200;
+const TITLE_BYTES = 64 * 1024;
+
+async function pageTitles(ctx: Ctx, versionId: string, pages: string[], files: { path: string; sha256: string }[]): Promise<PageTitles> {
+  const hit = titleCache.get(versionId);
+  if (hit) return hit;
+  const out: PageTitles = {};
+  if (pages.length > 1) { // one page: no menu to label
+    const todo = pages.slice(0, MAX_TITLE_PAGES);
+    const worker = async () => {
+      for (let p = todo.shift(); p !== undefined; p = todo.shift()) {
+        try {
+          const f = files.find((x) => x.path === p);
+          const bytes = f ? await ctx.blobs.get(f.sha256) : null;
+          const t = bytes ? pageTitle(p, new TextDecoder().decode(bytes.subarray(0, TITLE_BYTES))) : null;
+          if (t) out[p] = t;
+        } catch (e) {
+          ctx.log.warn({ err: e instanceof Error ? e.message : String(e), page: p }, 'page title skipped'); // the file name stays the label
+        }
+      }
+    };
+    await Promise.all(Array.from({ length: 8 }, worker)); // 8 reads at a time (S3: parallel GETs)
+  }
+  if (titleCache.size >= 500) titleCache.delete(titleCache.keys().next().value!);
+  titleCache.set(versionId, out);
+  return out;
+}
 
 /** Everything the viewer page needs; mints a content token for this user and version. NotFound when not visible. */
 export async function loadViewer(ctx: Ctx, actor: Actor, input: { artifactId: string; version?: number }): Promise<ViewerData> {
@@ -33,6 +65,7 @@ export async function loadViewer(ctx: Ctx, actor: Actor, input: { artifactId: st
   const realProject = (await ctx.db.selectFrom('artifacts').select('project_id').where('id', '=', artifact.id).executeTakeFirstOrThrow()).project_id;
   const canMove = role === 'owner' && (!realProject || (await effectiveRole(ctx, actor, { type: 'project', id: realProject })) === 'owner');
   const token = mintContentToken(ctx.config.appSecret, { versionId: version.id, userId: actor.userId });
+  const pages = artifact.kind === 'file' ? [] : listPages(files.map((f) => f.path), entryPath(artifact.kind, []));
   return {
     artifact,
     version,
@@ -45,6 +78,7 @@ export async function loadViewer(ctx: Ctx, actor: Actor, input: { artifactId: st
     ...(artifact.kind === 'file' && files[0] && {
       file: { name: files[0].path.slice(files[0].path.lastIndexOf('/') + 1), contentType: files[0].contentType, size: files[0].size, view: fileView(files[0].contentType) },
     }),
-    pages: artifact.kind === 'file' ? [] : listPages(files.map((f) => f.path), entryPath(artifact.kind, [])),
+    pages,
+    pageTitles: await pageTitles(ctx, version.id, pages, files),
   };
 }

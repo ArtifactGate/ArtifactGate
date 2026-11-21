@@ -47,6 +47,7 @@ The token is never printed. Prefer a profile or the env var over `--token` (flag
 | `ag comment <artifact_id> <body> [--quote text \| --region x,y,w,h] [--file path] [--version n]` | `add_comment` (`--region`: fractions 0–1 of an image, `w,h = 0,0` = a point) |
 | `ag reply <comment_id> <body>` | `reply_comment` |
 | `ag resolve <comment_id> [--reopen]` | `resolve_comment` |
+| `ag resolve <artifact_id> --all [--version n]` | `resolve_comments` (every open thread, at most 500) |
 | `ag thread <comment_id>` | `get_comment` |
 | `ag edit-comment <comment_id> <body>` | `edit_comment` |
 | `ag delete-comment <comment_id>` | `delete_comment` |

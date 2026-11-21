@@ -40,7 +40,7 @@ New versions can replace the file, even with another type. Diffs of non-text fil
 
 ## Markdown artifacts
 
-An artifact can hold several pages: publish a folder of `.md` (or `.html`) files with an `index.md` (or `index.html`) as the start page. The viewer then shows them in a **Pages** sidebar on the left (Start first, files in folders grouped under the folder name) and keeps track as you follow links between them. Hide it with the button next to “Pages”; a floating **Pages** button at the top-left brings it back, and your browser remembers the choice. On a phone it opens over the page.
+An artifact can hold several pages: publish a folder of `.md` (or `.html`) files with an `index.md` (or `index.html`) as the start page. The viewer then shows them in a **Pages** sidebar on the left (Start first, files in folders grouped under the folder name), labelled with each page's first heading (`#` in Markdown, `<h1>` in HTML; the file name if it has none), and keeps track as you follow links between them. The address follows the open page (`?page=guide/install.md`), so a copied link opens that page. Hide it with the button next to “Pages”; a floating **Pages** button at the top-left brings it back, and your browser remembers the choice. On a phone it opens over the page.
 
 Markdown renders GitHub-style (headings, lists, tables, code). Raw HTML in Markdown is shown as text. A fenced block marked `mermaid` becomes a diagram:
 
@@ -75,7 +75,7 @@ Read the [Q4 plan](q4-plan.md) first.
 
 ## Comments
 
-Anyone with commenter access or above can comment in the viewer's Comments panel. Select text inside the artifact to pin a comment to it; clicking a pinned quote highlights it again. On an image artifact, click to drop a point or drag to mark a region instead: open threads show as numbered pins on the image, and clicking a thread's pin label highlights it. Threads carry forward to later versions (marked "on v1") and say when the quoted text no longer exists. Bodies are Markdown (no raw HTML or images). Threads can be resolved and reopened.
+Anyone with commenter access or above can comment in the viewer's Comments panel. Select text inside the artifact to pin a comment to it; clicking a pinned quote highlights it again. On an image artifact, click to drop a point or drag to mark a region instead: open threads show as numbered pins on the image, and clicking a thread's pin label highlights it. Threads carry forward to later versions (marked "on v1") and say when the quoted text no longer exists. Bodies are Markdown (no raw HTML or images). Threads can be resolved and reopened; **Resolve all** (in the panel, with two or more open threads) closes every open thread at once.
 
 An unsent comment or reply is kept in your browser: reload the page (or come back within two weeks) and it's still there; it's cleared once posted or when you sign out. While the page is open, new comments from others appear by themselves within about 20 seconds (not while you're typing). A new version isn't swapped in under you: a **vN is available · Show** button appears instead. After 30 minutes without using the page it stops checking until you're back.
 
@@ -110,3 +110,7 @@ Entity admins act as owner on everything in their entity. **Entity settings** (`
 ## Audit log
 
 Every change (sign-ins, tokens, sharing, invites, publishing, comments, tags, admin actions) is recorded. Instance admins read it under **Admin → Audit log**; entity admins see their entity's events under **Entity settings → Activity**. Filter by date, person (including their API tokens), action group and entity, and export the filtered view as CSV (max 50 000 rows; the export is itself logged).
+
+## Theme
+
+The app follows your system's light or dark setting. To pick one yourself: account menu (top right) → **Theme** → System, Light or Dark. The choice is remembered in this browser. Artifacts in the viewer keep their own look (they follow the system setting).

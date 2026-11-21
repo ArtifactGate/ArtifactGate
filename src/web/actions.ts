@@ -16,7 +16,7 @@ import { DomainError, Forbidden, InvalidInput } from '@/domain/errors';
 import { limitsFor } from '@/ops/rate-limit';
 import { createInvite, revokeInvite } from '@/domain/invites';
 import { deleteArtifact, moveArtifact, restoreArtifact, restoreVersion, type Version } from '@/domain/artifacts';
-import { addComment, deleteComment, editComment, replyComment, setResolved, type Anchor } from '@/domain/comments';
+import { addComment, deleteComment, editComment, replyComment, resolveThreads, setResolved, type Anchor } from '@/domain/comments';
 import { cancelDispatch, enqueueDispatch } from '@/domain/dispatch';
 import { createProject, renameProject, setProjectArchived } from '@/domain/projects';
 import { createGroupGrant, deleteGroupGrant, setGroupGrantRole } from '@/domain/group-grants';
@@ -255,6 +255,13 @@ export const resolveCommentAction: Core<void> = (ctx, user, fd) =>
 export async function resolveCommentForm(_: ActionState, fd: FormData) {
   'use server';
   return run(resolveCommentAction, fd, () => null);
+}
+
+export const resolveAllAction: Core<{ resolved: string[] }> = (ctx, user, fd) =>
+  resolveThreads(ctx, currentActor(user), { artifactId: req(fd, 'artifactId'), version: versionField(fd) });
+export async function resolveAllForm(_: ActionState, fd: FormData) {
+  'use server';
+  return run(resolveAllAction, fd, (r) => ({ ok: r.resolved.length === 1 ? '1 thread resolved.' : `${r.resolved.length} threads resolved.` }));
 }
 
 export const enqueueDispatchAction: Core<void> = async (ctx, user, fd) => {
