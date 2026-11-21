@@ -121,6 +121,14 @@ Artifacts are untrusted HTML written by agents, so they never run on the app's o
 - **Local folder** (`STORAGE_DRIVER=local`, the default, `STORAGE_PATH=./data/blobs`): artifact files on the app's disk.
 - **S3-compatible object storage** (`STORAGE_DRIVER=s3`): AWS S3, MinIO, Garage, Ceph RGW, Cloudflare R2, … Create the bucket first and give the key GetObject, PutObject, DeleteObject **and ListBucket** on it; set `S3_ENDPOINT`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` (and `S3_REGION`, `S3_PREFIX`, `S3_PATH_STYLE` as needed, see [Configuration](configuration.md)). `/readyz` fails when the bucket is missing or the key can't list it. No SDK is involved: plain HTTPS with AWS Signature v4.
 
+## Observability
+
+Logs are JSON lines on stdout (pino; `LOG_LEVEL`). For traces and metrics, point `OTEL_EXPORTER_OTLP_ENDPOINT` at an OpenTelemetry collector (OTLP over HTTP: Grafana Alloy/Tempo, Jaeger, SigNoz, the OpenTelemetry Collector, …). Off when unset.
+
+- **Traces:** Next.js routes and rendering, incoming HTTP (not `/healthz`/`/readyz`), Postgres queries (statements, not parameter values), and one span per MCP tool call (`mcp <tool>`).
+- **Metrics:** `artifactgate.mcp.calls` (by `tool`, `outcome`), `artifactgate.versions.created` (by `kind`), `artifactgate.rate_limit.refused` (by `limit`), `artifactgate.auth.failures` (by `kind`: `password`, `totp`, `totp_locked`), plus the SDK's HTTP metrics. Exported every 60 s.
+- **Redaction:** before anything leaves the server, content-link tokens (`/t/<token>/`) are replaced with `[redacted]` and query strings are dropped from URL attributes (sign-in codes live there). Request headers and bodies are never recorded. SQLite queries aren't traced (no instrumentation for it).
+
 ## Background jobs
 
 Run inside the app process, so run **one replica**:

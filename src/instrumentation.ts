@@ -1,6 +1,9 @@
 // Server startup hook (Next instrumentation). Schedules daily garbage collection in the Node runtime.
 export async function register() {
   if (process.env.NEXT_RUNTIME !== 'nodejs' || process.env.NEXT_PHASE === 'phase-production-build') return;
+  // First, so Next's own spans (routes, rendering) and the HTTP/Postgres instrumentation attach to it.
+  const { startTelemetry } = await import('./ops/telemetry');
+  if (await startTelemetry()) console.info('OpenTelemetry export on:', process.env.OTEL_EXPORTER_OTLP_ENDPOINT);
   const { getCtx } = await import('./runtime');
   const { runGc } = await import('./jobs/gc');
   const DAY = 24 * 3600_000;

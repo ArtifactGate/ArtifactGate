@@ -24,6 +24,8 @@ Variables marked **secret** can also be read from a file: set `NAME_FILE=/path` 
 | `S3_PATH_STYLE` | `true` | `true`: `<endpoint>/<bucket>/<key>` (MinIO, most self-hosted). `false`: `<bucket>.<endpoint host>` (AWS virtual-hosted style). |
 | `MAX_UPLOAD_BYTES` | `26214400` (25 MB) | Total size of one artifact version. |
 | `AUDIT_RETENTION_DAYS` | `365` | Audit events older than this are deleted by the daily cleanup. |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | off | OpenTelemetry collector base URL (OTLP over HTTP), e.g. `http://otel-collector:4318`. Set = traces and metrics are exported (see [Deployment](deployment.md#observability)). The other standard `OTEL_*` variables apply too (`OTEL_EXPORTER_OTLP_HEADERS` for auth, a **secret**; `OTEL_EXPORTER_OTLP_PROTOCOL`, `OTEL_TRACES_SAMPLER`, …). |
+| `OTEL_SERVICE_NAME` | `artifactgate` | Service name on the exported traces and metrics. |
 | `LOG_LEVEL` | `info` | pino level (`debug`, `info`, `warn`, `error`). |
 
 ## Sign-in

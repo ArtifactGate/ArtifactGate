@@ -12,6 +12,7 @@ import { contentTypeFor, entryPath, isTextPath, normalizeFilePath } from './path
 import { assertProjectActive, assertProjectActiveLocked } from './projects';
 import { slugify, uniqueSlug } from './slug';
 import { retryOnUnique } from '@/db/errors';
+import { count } from '@/ops/telemetry';
 
 export type ContentFileInput = { path: string; content: string; encoding: 'utf8' | 'base64' };
 /** Content as sent by clients, or bytes already in hand (staged uploads; never reachable from MCP/HTTP input schemas). */
@@ -108,6 +109,7 @@ export async function publishArtifact(
     if (!input.projectId) {
       await trx.insertInto('share_members').values({ target_type: 'artifact', target_id: artifactId, user_id: actor.userId, role: 'owner', source: 'direct', created_at: now }).execute();
     }
+    count('versions', { kind: 'publish' });
     await recordAudit(ctx, { actor, action: 'artifact.published', targetType: 'artifact', targetId: artifactId, entityId: input.entityId, metadata: { version: 1, files: files.length } }, trx);
     await input.onCommit?.(trx, { artifactId, version: 1 });
     return { artifact, version };
@@ -133,6 +135,7 @@ async function insertVersion(
     await trx.insertInto('version_files').values(input.files.map((f) => ({ version_id: version.id, path: f.path, blob_sha256: f.sha256, size: f.size, content_type: f.contentType }))).execute();
     await trx.updateTable('artifacts').set({ current_version_id: version.id }).where('id', '=', input.artifactId).execute();
     await upsertSearchIndex(trx, input.artifactId, version.id, input.bodyText, now);
+    count('versions', { kind: 'update' });
     await recordAudit(ctx, { actor, action: 'artifact.versioned', targetType: 'artifact', targetId: input.artifactId, entityId: input.entityId, metadata: { version: version.number, files: input.files.length, ...input.audit } }, trx);
     await input.onCommit?.(trx, { artifactId: input.artifactId, version: version.number });
     return version;
