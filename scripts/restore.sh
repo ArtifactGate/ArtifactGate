@@ -12,6 +12,10 @@ name=$(basename "$from")
 
 if [[ "${2:-}" == "--postgres" ]]; then
   compose=(docker compose -f docker-compose.yml -f docker-compose.postgres.yml)
+  if "${compose[@]}" config 2>/dev/null | grep -Eq "STORAGE_DRIVER: \"?s3"; then
+    echo "STORAGE_DRIVER=s3: this script copies files into /data/blobs. Restore the database with pg_restore and the files with admin.mjs restore, or from the bucket's own backup." >&2
+    exit 1
+  fi
   "${compose[@]}" up -d --no-start app # creates the containers (and volumes) on a new host
   "${compose[@]}" stop app
   "${compose[@]}" up -d db

@@ -6,7 +6,9 @@ export type Config = {
   contentDomain: string;
   appSecret: string;
   db: { dialect: 'postgres' | 'sqlite'; url: string };
-  storage: { driver: 'local'; path: string };
+  storage:
+    | { driver: 'local'; path: string }
+    | { driver: 's3'; endpoint: string; bucket: string; region: string; accessKeyId: string; secretAccessKey: string; prefix: string; pathStyle: boolean };
   bootstrapAdminEmail?: string;
   maxUploadBytes: number;
   auditRetentionDays: number;
@@ -83,8 +85,32 @@ export function loadConfig(env: Env): Config {
   const dbUrl = required('DATABASE_URL', true);
 
   const driver = env.STORAGE_DRIVER || 'local';
-  if (driver !== 'local') problems.push(`STORAGE_DRIVER: "${driver}" not supported; use local`);
-  const storagePath = required('STORAGE_PATH');
+  let storage: Config['storage'] = { driver: 'local', path: '' };
+  if (driver === 'local') {
+    storage = { driver: 'local', path: required('STORAGE_PATH') };
+  } else if (driver === 's3') {
+    const endpoint = required('S3_ENDPOINT').replace(/\/+$/, '');
+    let u: URL | null = null;
+    try { u = endpoint ? new URL(endpoint) : null; } catch { problems.push('S3_ENDPOINT: must be a URL, e.g. https://s3.eu-west-1.amazonaws.com or http://minio:9000'); }
+    if (u && !['https:', 'http:'].includes(u.protocol)) problems.push('S3_ENDPOINT: must be http(s)');
+    if (u && (u.username || u.password)) problems.push('S3_ENDPOINT: no credentials in the URL; use S3_ACCESS_KEY_ID / S3_SECRET_ACCESS_KEY');
+    if (u && (u.search || u.hash)) problems.push('S3_ENDPOINT: no query or fragment');
+    const bucket = required('S3_BUCKET');
+    if (bucket && !/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/.test(bucket)) problems.push('S3_BUCKET: 3-63 lowercase letters, digits, dots or dashes (AWS naming rules)');
+    if (u && bucket && u.pathname.split('/').includes(bucket)) problems.push('S3_ENDPOINT: should not include the bucket (set it in S3_BUCKET only)');
+    // Every segment a real name: "." / ".." would be resolved by URL parsing and move writes elsewhere (even another bucket).
+    const prefix = env.S3_PREFIX ?? '';
+    if (prefix && !/^(?:[A-Za-z0-9_-][A-Za-z0-9._-]*\/)+$/.test(prefix)) problems.push('S3_PREFIX: folder names (letters, digits, . _ -, not starting with a dot) each ending in "/", e.g. artifactgate/');
+    const pathStyle = (env.S3_PATH_STYLE ?? 'true').toLowerCase();
+    if (!['true', 'false'].includes(pathStyle)) problems.push('S3_PATH_STYLE: true or false');
+    if (pathStyle === 'false' && u?.protocol === 'https:' && bucket.includes('.')) problems.push('S3_BUCKET: a dotted bucket name breaks TLS with virtual-hosted style; set S3_PATH_STYLE=true');
+    storage = {
+      driver: 's3', endpoint, bucket, region: env.S3_REGION || 'us-east-1',
+      accessKeyId: required('S3_ACCESS_KEY_ID'), secretAccessKey: required('S3_SECRET_ACCESS_KEY', true), prefix, pathStyle: pathStyle !== 'false',
+    };
+  } else {
+    problems.push(`STORAGE_DRIVER: "${driver}" not supported; use local or s3`);
+  }
 
   const maxUploadBytes = positiveInt(env, 'MAX_UPLOAD_BYTES', 26214400, problems);
   const auditRetentionDays = positiveInt(env, 'AUDIT_RETENTION_DAYS', 365, problems);
@@ -143,7 +169,7 @@ export function loadConfig(env: Env): Config {
     contentDomain,
     appSecret,
     db: { dialect: dialect as 'postgres' | 'sqlite', url: dbUrl },
-    storage: { driver: 'local', path: storagePath },
+    storage,
     bootstrapAdminEmail: env.BOOTSTRAP_ADMIN_EMAIL?.trim().toLowerCase() || undefined,
     maxUploadBytes,
     auditRetentionDays,

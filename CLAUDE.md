@@ -9,7 +9,7 @@ Spec: `docs/specs/2026-11-16-artifactgate-design.md`.
 - Personal workflow lessons stay outside the repo (`~/Project/tasks/ArtifactGate/lessons.md`).
 
 ## Stack
-Next.js (App Router) + TypeScript, Tailwind v4 + shadcn/ui (Radix base, zinc neutrals + indigo accent per docs/design.md, lucide icons), Kysely (Postgres **and** SQLite, chosen by `DB_DIALECT`), local-disk content-addressed blob store, `@modelcontextprotocol/sdk` at `/mcp`, pino, Vitest.
+Next.js (App Router) + TypeScript, Tailwind v4 + shadcn/ui (Radix base, zinc neutrals + indigo accent per docs/design.md, lucide icons), Kysely (Postgres **and** SQLite, chosen by `DB_DIALECT`), content-addressed blob store (local disk or S3-compatible), `@modelcontextprotocol/sdk` at `/mcp`, pino, Vitest.
 
 ## Commands
 - `pnpm dev` — app on :3000
@@ -94,6 +94,7 @@ Next.js (App Router) + TypeScript, Tailwind v4 + shadcn/ui (Radix base, zinc neu
 - Pages sidebar (`PagesSidebar` in `src/web/viewer-chrome.tsx`, rendered by `ViewerBody` when a version has 2+ pages; helpers `src/web/pages.ts`, `groupPages` = root pages then folder headings): `ViewerData.pages` = the version's `.md`/`.html` files, entry first; the bridge posts `ag:page` on load (own frame, listed files only); a pick sets the frame `src` to `frameSrc` + path. Hidden → floating "Pages · <page>" button at the frame's top-left. Open state: wide screens remember the choice in `localStorage['ag:pages-open']` (via `useSyncExternalStore`, server snapshot = narrow/closed so hydration matches); narrow (<768 px) = overlay, never remembered, closes on pick. `ViewerBody` keeps the frame `src` stable per artifact version (refreshes mint new tokens and would reload the frame) until a refresh brings a token 11 h newer (`tokenExpiry`; tokens live 12 h).
 - Diffs render as React text only — never `dangerouslySetInnerHTML`. Renames = a removed path whose exact sha reappears at an added path (one-to-one, path order); non-text files carry size + 12-char sha.
 - Diffs are formatted first by default (`src/content/format.ts`, js-beautify for HTML/CSS/JS, stdlib for JSON; Markdown untouched; ≤256 KB): both sides or neither. js-beautify over Prettier on purpose — Prettier rejects HTML that browsers accept. Side by side is the default view; `?view=unified`, `?raw=1` switch.
+- Storage: `openBlobStore` (`src/storage/index.ts`) picks `local-blob-store.ts` or `s3-blob-store.ts` (`STORAGE_DRIVER=s3`; plain `fetch` + our SigV4 in `sigv4.ts`, checked against AWS's published vectors; no SDK). S3 has no rename: `put` always rewrites the object (fresh LastModified = GC grace), `deleteIfStale` = HEAD then DELETE, `has` throws on anything but 200/404 (readiness relies on it). Backup/restore go through the store for S3. Tests: `tests/helpers/fake-s3.ts` (path-style, re-signs to verify).
 - Soft delete → 30-day restore → `runGc` (`src/jobs/gc.ts`, daily via `src/instrumentation.ts` or `pnpm admin gc`). Blob GC skips files younger than 1 h; `put` of existing content refreshes mtime.
 - Pg tests: `migrateToLatest(db, { schema })` scopes Kysely's lock table to the test schema.
 

@@ -364,7 +364,7 @@ describe('callback route (end to end against stub IdP)', () => {
     const c = t.ctx.config;
     Object.assign(process.env, {
       APP_URL: c.appUrl, CONTENT_DOMAIN: c.contentDomain, APP_SECRET: c.appSecret, DB_DIALECT: c.db.dialect,
-      DATABASE_URL: c.db.url, STORAGE_PATH: c.storage.path, LOG_LEVEL: 'silent',
+      DATABASE_URL: c.db.url, STORAGE_PATH: (c.storage as { path: string }).path, LOG_LEVEL: 'silent',
     });
     ctx = await (await import('@/runtime')).getCtx(); // the route's own ctx, on the same database
     done.push(() => ctx.db.destroy());

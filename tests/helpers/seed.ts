@@ -6,7 +6,7 @@ import type { Kysely } from 'kysely';
 import type { DB } from '@/db/types';
 import type { Ctx } from '@/domain/ctx';
 import type { Config } from '@/config';
-import { createBlobStore } from '@/storage/local-blob-store';
+import { openBlobStore } from '@/storage';
 import { testDb } from './test-db';
 
 const now = () => new Date().toISOString();
@@ -19,7 +19,7 @@ export async function testCtx(over: Partial<Config> = {}): Promise<{ ctx: Ctx; c
     db: { dialect, url: dbUrl }, storage: { driver: 'local', path: blobDir },
     maxUploadBytes: 26214400, auditRetentionDays: 365, bcryptRounds: 4, groupSyncIntervalMin: 15, password: { pepper: 'p'.repeat(32), version: 1 }, ...over,
   };
-  const ctx: Ctx = { db, blobs: createBlobStore(config.storage), config, log: pino({ level: 'silent' }) };
+  const ctx: Ctx = { db, blobs: openBlobStore(config.storage), config, log: pino({ level: 'silent' }) };
   return { ctx, blobDir, cleanup: async () => { await cleanup(); fs.rmSync(blobDir, { recursive: true, force: true }); } };
 }
 
