@@ -4,7 +4,11 @@ First admin and entity (the admin CLI is inside the image):
   kubectl -n {{ .Release.Namespace }} exec deploy/{{ include "ag.name" . }} -- node admin.mjs create-admin --email you@example.com
   kubectl -n {{ .Release.Namespace }} exec deploy/{{ include "ag.name" . }} -- node admin.mjs create-entity --slug acme --name Acme --admin-email you@example.com
 
-Backup (SQLite writes into /data/backups on the same volume; copy it off the cluster):
+{{- if eq .Values.database.dialect "sqlite" }}
+Backup (written to the data volume: needs room for a copy of the database and files; then copy it off the cluster):
   kubectl -n {{ .Release.Namespace }} exec deploy/{{ include "ag.name" . }} -- node admin.mjs backup --out /data/backups/$(date +%Y%m%d)
+{{- else }}
+Backup: pg_dump your database (the image has no PostgreSQL tools) and back up {{ if eq .Values.storage.driver "s3" }}the bucket{{ else }}the data volume{{ end }}.
+{{- end }}
 
 Keep it at one replica. The data volume is kept on `helm uninstall` (resource-policy: keep).

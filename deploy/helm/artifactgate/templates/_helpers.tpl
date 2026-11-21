@@ -2,7 +2,7 @@
 {{- define "ag.labels" -}}
 app.kubernetes.io/name: artifactgate
 app.kubernetes.io/instance: {{ .Release.Name }}
-app.kubernetes.io/version: {{ .Values.image.tag | default .Chart.AppVersion | quote }}
+app.kubernetes.io/version: {{ include "ag.tag" . | quote }}
 app.kubernetes.io/managed-by: {{ .Release.Service }}
 helm.sh/chart: artifactgate-{{ .Chart.Version }}
 {{- end -}}
@@ -12,15 +12,27 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- end -}}
 {{- define "ag.secretName" -}}{{ .Values.secret.existingSecret | default (printf "%s-env" (include "ag.name" .)) }}{{- end -}}
 {{- define "ag.needsVolume" -}}{{ if or (eq .Values.database.dialect "sqlite") (eq .Values.storage.driver "local") }}true{{ end }}{{- end -}}
-{{- define "ag.appHost" -}}{{ required "appUrl is required (e.g. https://ag.example.com)" .Values.appUrl | trimPrefix "https://" | trimPrefix "http://" }}{{- end -}}
+{{- define "ag.appHost" -}}{{ required "appUrl is required (e.g. https://ag.example.com)" .Values.appUrl | trimPrefix "https://" | trimPrefix "http://" | regexReplaceAll ":[0-9]+$" "" }}{{- end -}}
+{{- define "ag.tag" -}}{{ .Values.image.tag | default .Chart.AppVersion }}{{- end -}}
+{{- define "ag.pullPolicy" -}}{{ .Values.image.pullPolicy | default (ternary "Always" "IfNotPresent" (eq (include "ag.tag" .) "latest")) }}{{- end -}}
 {{- define "ag.validate" -}}
-{{- if and (not .Values.secret.existingSecret) (not .Values.secret.values.APP_SECRET) -}}
-{{- fail "set secret.values.APP_SECRET (32+ random bytes) or secret.existingSecret" -}}
+{{- $sv := .Values.secret.values | default dict -}}
+{{- $s3 := .Values.storage.s3 | default dict -}}
+{{- if not .Values.secret.existingSecret -}}
+{{- if lt (len ($sv.APP_SECRET | default "")) 32 -}}
+{{- fail "set secret.values.APP_SECRET (32+ random bytes: openssl rand -base64 48) or secret.existingSecret" -}}
+{{- end -}}
+{{- if and (eq .Values.database.dialect "postgres") (not $sv.DATABASE_URL) -}}
+{{- fail "database.dialect=postgres needs secret.values.DATABASE_URL (postgres://user:pass@host:5432/db)" -}}
+{{- end -}}
+{{- if and (eq .Values.storage.driver "s3") (not $sv.S3_SECRET_ACCESS_KEY) -}}
+{{- fail "storage.driver=s3 needs secret.values.S3_SECRET_ACCESS_KEY" -}}
+{{- end -}}
 {{- end -}}
 {{- if and (include "ag.needsVolume" .) (not .Values.persistence.enabled) -}}
 {{- fail "sqlite or local storage keeps data on /data: enable persistence (or use postgres + s3)" -}}
 {{- end -}}
-{{- if and (eq .Values.storage.driver "s3") (or (not .Values.storage.s3.endpoint) (not .Values.storage.s3.bucket) (not .Values.storage.s3.accessKeyId)) -}}
+{{- if and (eq .Values.storage.driver "s3") (or (not $s3.endpoint) (not $s3.bucket) (not $s3.accessKeyId)) -}}
 {{- fail "storage.driver=s3 needs storage.s3.endpoint, bucket and accessKeyId (S3_SECRET_ACCESS_KEY goes in the secret)" -}}
 {{- end -}}
 {{- end -}}
