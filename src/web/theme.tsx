@@ -19,7 +19,7 @@ export function ThemeMenuItems() {
   return (
     <>
       <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">Theme</DropdownMenuLabel>
-      <DropdownMenuRadioGroup value={theme} onValueChange={setTheme}>
+      <DropdownMenuRadioGroup value={theme} onValueChange={setTheme} aria-label="Theme">
         <DropdownMenuRadioItem value="system"><MonitorIcon />System</DropdownMenuRadioItem>
         <DropdownMenuRadioItem value="light"><SunIcon />Light</DropdownMenuRadioItem>
         <DropdownMenuRadioItem value="dark"><MoonIcon />Dark</DropdownMenuRadioItem>

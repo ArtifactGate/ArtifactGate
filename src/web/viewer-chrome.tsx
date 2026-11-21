@@ -133,12 +133,17 @@ const writeOpen = (v: boolean) => {
 export function PagesSidebar({ pages, frameSrc, titles = {}, initial }: { pages: string[]; frameSrc: string; titles?: PageTitles; initial?: string }) {
   const [current, setCurrent] = useState(initial && pages.includes(initial) ? initial : pages[0]);
   // The address follows the open page (?page=…, none for the entry), so a copied link opens the same page.
+  // `null` state is Next's documented form: its patched replaceState then updates the router's URL too, so a later
+  // refresh (comment posted, live poll) doesn't put the old address back. Only on the artifact page itself
+  // (the intercepted /share dialog keeps the sidebar mounted).
+  const [home] = useState(() => (typeof window === 'undefined' ? '' : window.location.pathname));
   useEffect(() => {
+    if (window.location.pathname !== home) return;
     const url = new URL(window.location.href);
     if (current === pages[0]) url.searchParams.delete('page');
     else url.searchParams.set('page', current);
-    if (url.href !== window.location.href) window.history.replaceState(window.history.state, '', url);
-  }, [current, pages]);
+    if (url.href !== window.location.href) window.history.replaceState(null, '', url);
+  }, [current, pages, home]);
   // Server render counts as narrow (closed), so hydration never mismatches; the client then follows the real width.
   const narrow = useSyncExternalStore(subscribeNarrow, () => window.matchMedia(NARROW).matches, () => true);
   const stored = useSyncExternalStore(subscribeOpen, readOpen, () => null); // wide screens: the remembered choice

@@ -75,3 +75,21 @@ describe('page titles (Pages menu labels)', () => {
     ]);
   });
 });
+
+describe('page titles: hostile input', () => {
+  it('out-of-range entities stay text (no crash); invisible and bidi characters are dropped; no half surrogates', () => {
+    expect(pageTitle('a.md', '# &#99999999; &#x110000; &#0; ok')).toBe('&#99999999; &#x110000; &#0; ok');
+    expect(pageTitle('a.md', '# Ab\u202Ecd\u200B\u0007')).toBe('Abcd');
+    expect(pageTitle('a.md', `# ${'x'.repeat(79)}😀😀`)).toBe(`${'x'.repeat(79)}😀`);
+  });
+  it('stays fast on 64 KB worst cases (no regex backtracking)', () => {
+    const K = 64 * 1024;
+    const inputs: [string, string][] = [
+      ['a.md', `# a${' '.repeat(K)}b`], ['a.md', `# a${'#'.repeat(K)}b`], ['a.md', `# ${'['.repeat(K)}`], ['a.md', `# ${'[x]('.repeat(K / 4)}`],
+      ['a.html', `<h1>${'<'.repeat(K)}</h1>`], ['a.html', '<h1>'.repeat(K / 4)], ['a.html', `<title>${'&'.repeat(K)}`], ['a.md', '```\n'.repeat(K / 4)],
+    ];
+    const t0 = performance.now();
+    for (const [p, text] of inputs) pageTitle(p, text);
+    expect(performance.now() - t0).toBeLessThan(500);
+  });
+});

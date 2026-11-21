@@ -7,7 +7,7 @@ import { renderMarkdownBody } from '@/content/markdown';
 import { collapseWs, visibleText } from '@/content/visible-text';
 import { effectiveRole, requireRole } from './access';
 import { getArtifact } from './artifacts';
-import { recordAudit } from './audit';
+import { recordAudit, recordAuditMany } from './audit';
 import type { Actor, Ctx } from './ctx';
 import { Forbidden, InvalidInput, NotFound } from './errors';
 
@@ -188,12 +188,14 @@ export async function resolveThreads(
   if (ids.length > MAX_BULK) throw new InvalidInput(`more than ${MAX_BULK} open threads: resolve them in batches (pass comment ids)`, 'commentIds');
   if (!ids.length) return { resolved: [] };
   const now = new Date().toISOString();
-  await ctx.db.transaction().execute(async (trx) => {
-    // Only still-open ones: a thread someone resolved meanwhile keeps its resolver.
-    await trx.updateTable('comments').set({ resolved_at: now, resolved_by: actor.userId }).where('id', 'in', ids).where('resolved_at', 'is', null).execute();
-    for (const id of ids) await recordAudit(ctx, { actor, action: 'comment.resolved', targetType: 'comment', targetId: id, entityId, metadata: { bulk: true } }, trx);
+  const resolved = await ctx.db.transaction().execute(async (trx) => {
+    // Only still-open ones: a thread someone resolved meanwhile keeps its resolver and isn't counted or audited as ours.
+    const done = (await trx.updateTable('comments').set({ resolved_at: now, resolved_by: actor.userId })
+      .where('id', 'in', ids).where('resolved_at', 'is', null).returning('id').execute()).map((r) => r.id);
+    await recordAuditMany(ctx, done.map((id) => ({ actor, action: 'comment.resolved', targetType: 'comment', targetId: id, entityId, metadata: { bulk: true } })), trx);
+    return done;
   });
-  return { resolved: ids };
+  return { resolved: ids.filter((id) => resolved.includes(id)) };
 }
 
 /**

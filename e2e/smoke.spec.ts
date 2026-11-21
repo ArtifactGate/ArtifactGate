@@ -88,6 +88,12 @@ test('?page= opens a page of a multi-page artifact; the menu shows page titles a
   await expect(page).not.toHaveURL(/[?&]page=/); // back at the entry: no ?page
   await page.getByRole('button', { name: 'Setting up' }).click();
   await expect(page).toHaveURL(/[?&]page=setup\.md/);
+  // A server action (posting a comment refreshes the page) must not put the old address back.
+  await page.getByRole('button', { name: /Comments/ }).first().click();
+  await page.getByRole('textbox', { name: 'New comment' }).fill('Looks right.');
+  await page.getByRole('button', { name: 'Comment', exact: true }).click();
+  await expect(page.getByText('Looks right.')).toBeVisible();
+  await expect(page).toHaveURL(/[?&]page=setup\.md/);
 });
 
 test('theme: the account menu switches light/dark, remembered across reloads', async ({ page }) => {

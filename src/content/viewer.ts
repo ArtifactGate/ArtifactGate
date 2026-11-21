@@ -33,12 +33,20 @@ async function pageTitles(ctx: Ctx, versionId: string, pages: string[], files: {
   if (hit) return hit;
   const out: PageTitles = {};
   if (pages.length > 1) { // one page: no menu to label
-    for (const p of pages.slice(0, MAX_TITLE_PAGES)) {
-      const f = files.find((x) => x.path === p);
-      const bytes = f ? await ctx.blobs.get(f.sha256) : null;
-      const t = bytes ? pageTitle(p, new TextDecoder().decode(bytes.subarray(0, TITLE_BYTES))) : null;
-      if (t) out[p] = t;
-    }
+    const todo = pages.slice(0, MAX_TITLE_PAGES);
+    const worker = async () => {
+      for (let p = todo.shift(); p !== undefined; p = todo.shift()) {
+        try {
+          const f = files.find((x) => x.path === p);
+          const bytes = f ? await ctx.blobs.get(f.sha256) : null;
+          const t = bytes ? pageTitle(p, new TextDecoder().decode(bytes.subarray(0, TITLE_BYTES))) : null;
+          if (t) out[p] = t;
+        } catch (e) {
+          ctx.log.warn({ err: e instanceof Error ? e.message : String(e), page: p }, 'page title skipped'); // the file name stays the label
+        }
+      }
+    };
+    await Promise.all(Array.from({ length: 8 }, worker)); // 8 reads at a time (S3: parallel GETs)
   }
   if (titleCache.size >= 500) titleCache.delete(titleCache.keys().next().value!);
   titleCache.set(versionId, out);

@@ -350,7 +350,7 @@ function CommentsPanel({ userId, artifactId, version, threads, dispatches, canCo
               </Button>
             </div>
           )}
-          {canComment && counts.open > 1 && (
+          {canComment && counts.open > 1 && counts.open <= 500 && ( /* the server's batch limit */
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs text-muted-foreground">Done with all of them?</span>
               <ActionForm
