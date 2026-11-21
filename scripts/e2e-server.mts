@@ -1,19 +1,31 @@
 /**
  * Server for the Playwright smoke test (`pnpm e2e`): a stub OIDC provider, a fresh SQLite instance with an admin,
- * an entity and an API token, then the production server (`next start`; run `pnpm build` first).
- * Writes the token and URLs to e2e/.state.json for the tests. Dev/CI only.
+ * an entity and an API token, then the server **as the image runs it**: `.next/standalone/server.js` with the same
+ * extra files the Dockerfile copies in (run `pnpm build` first). Writes the token to e2e/.state.json. Dev/CI only.
  */
 import { spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { startStubIdp } from '../tests/helpers/stub-idp';
 
-const APP_PORT = Number(process.env.E2E_PORT ?? 3100);
-const IDP_PORT = Number(process.env.E2E_IDP_PORT ?? 4100);
+const APP_PORT = 3100; // also in playwright.config.ts
+const IDP_PORT = 4100;
 const EMAIL = 'e2e@example.com';
-const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ag-e2e-'));
+const ROOT = path.join(import.meta.dirname, '..');
+// A fixed, gitignored folder wiped at every start: nothing piles up when the server is killed.
+const dir = path.join(ROOT, '.e2e-data');
+fs.rmSync(dir, { recursive: true, force: true });
+fs.mkdirSync(dir, { recursive: true });
+
+// What the Dockerfile adds next to the standalone server (static assets, guides, downloads, mermaid bundle).
+const standalone = path.join(ROOT, '.next', 'standalone');
+if (!fs.existsSync(path.join(standalone, 'server.js'))) throw new Error('no .next/standalone/server.js: run pnpm build first');
+for (const [from, to] of [['.next/static', '.next/static'], ['public', 'public'], ['docs/user', 'docs/user'], ['docs/admin', 'docs/admin'],
+  ['cli/ag.mjs', 'cli/ag.mjs'], ['skills/artifactgate', 'skills/artifactgate'], ['node_modules/mermaid/dist/mermaid.min.js', 'node_modules/mermaid/dist/mermaid.min.js']]) {
+  fs.rmSync(path.join(standalone, to), { recursive: true, force: true });
+  fs.cpSync(path.join(ROOT, from), path.join(standalone, to), { recursive: true });
+}
 
 const idp = await startStubIdp({ port: IDP_PORT, email: EMAIL });
 Object.assign(process.env, {
@@ -34,8 +46,12 @@ for (const args of [['create-admin', '--email', EMAIL], ['create-entity', '--slu
 await ctx.db.destroy();
 fs.writeFileSync(path.join(import.meta.dirname, '..', 'e2e', '.state.json'), JSON.stringify({ appUrl: process.env.APP_URL, token, email: EMAIL }));
 
-const next = spawn(process.execPath, [path.join('node_modules', 'next', 'dist', 'bin', 'next'), 'start', '-p', String(APP_PORT)], { stdio: 'inherit', env: process.env });
-const stop = async () => { next.kill('SIGTERM'); await idp.close(); fs.rmSync(dir, { recursive: true, force: true }); process.exit(0); };
+const server = spawn(process.execPath, [path.join(standalone, 'server.js')], { stdio: 'inherit', env: { ...process.env, PORT: String(APP_PORT), HOSTNAME: '0.0.0.0' } });
+const stop = () => { server.kill('SIGTERM'); };
 process.on('SIGTERM', stop);
 process.on('SIGINT', stop);
-next.on('exit', (code) => { void idp.close(); process.exit(code ?? 1); });
+server.on('exit', async (code) => {
+  await idp.close();
+  fs.rmSync(dir, { recursive: true, force: true });
+  process.exit(code ?? 0);
+});

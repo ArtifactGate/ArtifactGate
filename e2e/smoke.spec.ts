@@ -6,6 +6,8 @@ import path from 'node:path';
  * End-to-end smoke: an agent publishes over MCP, a person signs in through OIDC, views the artifact in its sandboxed
  * content frame, comments, and follows a link to a sibling artifact; the agent reads the comment back.
  */
+/** Unique per run: titles become slugs, and a rerun on the same server must not collide with the last one. */
+const run = Date.now().toString(36);
 const state = () => JSON.parse(fs.readFileSync(path.join(process.cwd(), 'e2e', '.state.json'), 'utf8')) as { appUrl: string; token: string };
 
 async function mcp(tool: string, args: Record<string, unknown>) {
@@ -28,15 +30,16 @@ async function signIn(page: Page) {
 }
 
 test('publish over MCP → sign in → view in the sandbox → comment → follow a link', async ({ page }) => {
-  const sibling = await mcp('publish_artifact', { entity: 'acme', project: 'demo', title: 'Second page', kind: 'markdown', content: '# Second page\n\nYou followed the link.' });
+  const sibling = await mcp('publish_artifact', { entity: 'acme', project: 'demo', title: `Second page ${run}`, kind: 'markdown', content: '# Second page\n\nYou followed the link.' });
+  const slug = new URL(sibling.url).pathname.split('/').at(-1);
   const first = await mcp('publish_artifact', {
-    entity: 'acme', project: 'demo', title: 'Smoke plan', kind: 'html',
-    content: '<h1>Smoke plan</h1><p>Ship the smoke test on Friday.</p><p><a href="second-page.md">Go to the second page</a></p>',
+    entity: 'acme', project: 'demo', title: `Smoke plan ${run}`, kind: 'html',
+    content: `<h1>Smoke plan</h1><p>Ship the smoke test on Friday.</p><p><a href="${slug}.md">Go to the second page</a></p>`,
   });
 
   await signIn(page);
   await page.goto(first.url);
-  await expect(page.getByRole('heading', { name: 'Smoke plan' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: `Smoke plan ${run}` })).toBeVisible();
 
   // The artifact runs in its own origin (v-<version>.content.localhost) inside a sandboxed frame.
   const frameEl = page.locator('iframe').first();
@@ -61,11 +64,11 @@ test('publish over MCP → sign in → view in the sandbox → comment → follo
 
 test('phone width (375 px): main pages fit without sideways scrolling', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 740 });
-  const art = await mcp('publish_artifact', { entity: 'acme', project: 'demo', title: 'Phone check', kind: 'markdown', content: '# Phone check\n\nSome text.' });
+  const art = await mcp('publish_artifact', { entity: 'acme', project: 'demo', title: `Phone check ${run}`, kind: 'markdown', content: '# Phone check\n\nSome text.' });
   await signIn(page);
   for (const url of ['/', '/e/acme', '/e/acme/p/demo', new URL(art.url).pathname, '/settings/tokens']) {
     await page.goto(url);
-    await page.waitForLoadState('networkidle');
+    await expect(page.locator('h1').first()).toBeVisible(); // rendered (no networkidle: panels poll, links prefetch)
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     expect(overflow, `${url} is ${overflow}px wider than the screen`).toBeLessThanOrEqual(0);
   }
