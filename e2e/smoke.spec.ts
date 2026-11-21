@@ -8,7 +8,7 @@ import path from 'node:path';
  */
 /** Unique per run: titles become slugs, and a rerun on the same server must not collide with the last one. */
 const run = Date.now().toString(36);
-const state = () => JSON.parse(fs.readFileSync(path.join(process.cwd(), 'e2e', '.state.json'), 'utf8')) as { appUrl: string; token: string };
+const state = () => JSON.parse(fs.readFileSync(path.join(process.cwd(), 'e2e', '.state.json'), 'utf8')) as { appUrl: string; token: string; mfa: { email: string; password: string; seed: string } };
 
 async function mcp(tool: string, args: Record<string, unknown>) {
   const { appUrl, token } = state();
@@ -116,4 +116,31 @@ test('theme: the account menu switches light/dark, remembered across reloads', a
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
   expect(await bg()).toBe(light);
   expect(errors).toEqual([]); // e.g. React complaining about the theme script or a hydration mismatch
+});
+
+test('two-factor: password, then a code from the app, then signed in', async ({ page }) => {
+  const { mfa } = state();
+  const crypto = await import('node:crypto');
+  const code = () => { // RFC 6238, same as the server (the seed comes from the e2e server's state file)
+    const msg = Buffer.alloc(8);
+    msg.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30000)));
+    const h = crypto.createHmac('sha1', Buffer.from(mfa.seed, 'base64')).update(msg).digest();
+    const o = h[h.length - 1] & 15;
+    return String((((h[o] & 0x7f) << 24) | (h[o + 1] << 16) | (h[o + 2] << 8) | h[o + 3]) % 1e6).padStart(6, '0');
+  };
+  await page.goto('/login');
+  await page.getByLabel('Email').fill(mfa.email);
+  await page.getByLabel('Password').fill(mfa.password);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page).toHaveURL(/\/login\/2fa/);
+  await page.goto('/'); // no session yet: back to sign-in
+  await expect(page).toHaveURL(/\/login/);
+  await page.goBack();
+  await page.getByLabel('Code').fill('000000' === code() ? '111111' : '000000');
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page.locator('form').getByRole('alert')).toContainText("doesn't match");
+  await page.getByLabel('Code').fill(code());
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page).not.toHaveURL(/\/login/);
+  await expect(page.getByRole('button', { name: /Account menu \(mfa@example.com\)/ })).toBeVisible();
 });

@@ -32,6 +32,7 @@ Object.assign(process.env, {
   APP_URL: `http://localhost:${APP_PORT}`, CONTENT_DOMAIN: 'content.localhost', APP_SECRET: crypto.randomBytes(32).toString('hex'),
   DB_DIALECT: 'sqlite', DATABASE_URL: `file:${path.join(dir, 'e2e.db')}`, STORAGE_PATH: path.join(dir, 'blobs'),
   OIDC_ISSUER: idp.issuer, OIDC_CLIENT_ID: 'e2e', OIDC_CLIENT_SECRET: 'e2e-secret', OIDC_NAME: 'Stub', LOG_LEVEL: 'warn',
+  PASSWORD_PEPPER: crypto.randomBytes(32).toString('hex'), BCRYPT_ROUNDS: '4',
 });
 
 // Seed through the admin CLI (same code paths as `pnpm admin`), then let go of the database before the server opens it.
@@ -43,8 +44,23 @@ const io = { log: (s: string) => { const m = /\b(ag_[A-Za-z0-9_-]{43})\b/.exec(s
 for (const args of [['create-admin', '--email', EMAIL], ['create-entity', '--slug', 'acme', '--name', 'Acme', '--admin-email', EMAIL], ['create-token', '--email', EMAIL, '--name', 'e2e']]) {
   if ((await run(args, ctx, io)) !== 0) throw new Error(`seeding failed: ${args.join(' ')}`);
 }
+// A second user with a password and two-factor on (for the 2FA sign-in test): the seed goes to the state file.
+const MFA_EMAIL = 'mfa@example.com';
+const MFA_PASSWORD = 'e2e two factor pass 7';
+const { ensureUser } = await import('@/domain/users');
+const { SYSTEM } = await import('@/domain/ctx');
+const { hashWithCheckedPepper } = await import('@/auth/pepper-check');
+const { beginTwoFactor, confirmTwoFactor } = await import('@/auth/two-factor');
+const { hotp, stepAt } = await import('@/auth/totp');
+const { decryptSecret } = await import('@/crypto');
+const mfaUser = await ensureUser(ctx, SYSTEM, { email: MFA_EMAIL, name: 'MFA User' });
+await ctx.db.insertInto('password_credentials').values({ user_id: mfaUser.id, ...(await hashWithCheckedPepper(ctx, MFA_PASSWORD)), updated_at: new Date().toISOString() }).execute();
+await beginTwoFactor(ctx, { userId: mfaUser.id });
+const seedEnc = (await ctx.db.selectFrom('totp_credentials').select('secret_enc').where('user_id', '=', mfaUser.id).executeTakeFirstOrThrow()).secret_enc;
+const mfaSeed = decryptSecret(process.env.APP_SECRET!, seedEnc, 'totp-seed');
+await confirmTwoFactor(ctx, { userId: mfaUser.id }, { password: MFA_PASSWORD, code: hotp(Buffer.from(mfaSeed, 'base64'), stepAt(Date.now()) - 1) });
 await ctx.db.destroy();
-fs.writeFileSync(path.join(import.meta.dirname, '..', 'e2e', '.state.json'), JSON.stringify({ appUrl: process.env.APP_URL, token, email: EMAIL }));
+fs.writeFileSync(path.join(import.meta.dirname, '..', 'e2e', '.state.json'), JSON.stringify({ appUrl: process.env.APP_URL, token, email: EMAIL, mfa: { email: MFA_EMAIL, password: MFA_PASSWORD, seed: mfaSeed } }));
 
 const server = spawn(process.execPath, [path.join(standalone, 'server.js')], { stdio: 'inherit', env: { ...process.env, PORT: String(APP_PORT), HOSTNAME: '0.0.0.0' } });
 const stop = () => { server.kill('SIGTERM'); };

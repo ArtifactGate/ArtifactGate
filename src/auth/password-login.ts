@@ -143,18 +143,24 @@ export async function setPassword(ctx: Ctx, actor: Actor, input: { password: str
 }
 
 /** Change with the current password. Wrong guesses share the login throttle (per user). */
-export async function changePassword(ctx: Ctx, actor: Actor, input: { current: string; next: string; keepSessionId: string }): Promise<void> {
+/** The signed-in user's current password, for sensitive changes. Wrong guesses share one throttle per user. */
+export async function checkCurrentPassword(ctx: Ctx, actor: Actor, password: string, field = 'current'): Promise<{ id: string; email: string }> {
   const u = await sessionUser(ctx, actor);
   const keys = [`change:${u.id}`];
-  if (!tryAttempt(keys)) throw new InvalidInput('Too many attempts. Try again in 15 minutes.', 'current');
+  if (!tryAttempt(keys)) throw new InvalidInput('Too many attempts. Try again in 15 minutes.', field);
   const row = await ctx.db.selectFrom('password_credentials').select(['hash', 'pepper_version']).where('user_id', '=', u.id).executeTakeFirst();
-  if (!row) throw new InvalidInput('No password is set yet.', 'current');
+  if (!row) throw new InvalidInput('No password is set yet.', field);
   const { ok } = await pepperSafe(ctx, async () => {
     await checkPepper(ctx, Number(row.pepper_version));
-    return verifyPassword(ctx.config, input.current, row);
+    return verifyPassword(ctx.config, password, row);
   });
-  if (!ok) throw new InvalidInput('Current password is incorrect.', 'current');
+  if (!ok) throw new InvalidInput('Current password is incorrect.', field);
   clearAttempts(keys);
+  return u;
+}
+
+export async function changePassword(ctx: Ctx, actor: Actor, input: { current: string; next: string; keepSessionId: string }): Promise<void> {
+  const u = await checkCurrentPassword(ctx, actor, input.current);
   policy(input.next, u.email);
   const h = await pepperSafe(ctx, () => hashWithCheckedPepper(ctx, input.next));
   await ctx.db.transaction().execute(async (trx) => {

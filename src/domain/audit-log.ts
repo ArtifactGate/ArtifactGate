@@ -32,6 +32,7 @@ const LABELS: Record<string, string> = {
   'service_account.created': 'Created a service account', 'service_account.deactivated': 'Deactivated a service account', 'service_account.reactivated': 'Reactivated a service account', 'token.rotated': 'Rotated a token',
   'user.created': 'User created', 'user.deactivated': 'Deactivated user', 'user.reactivated': 'Reactivated user',
   'user.promoted_instance_admin': 'Made instance admin', 'user.tokens_forbidden': 'Turned off API tokens', 'user.tokens_allowed': 'Allowed API tokens',
+  'password.2fa.enabled': 'Turned on two-factor', 'password.2fa.disabled': 'Turned off two-factor', 'password.2fa.recovery_regenerated': 'New two-factor recovery codes', 'password.2fa.reset_by_admin': 'Two-factor reset by an admin', 'password.2fa.passed': 'Two-factor code accepted', 'password.2fa.failed': 'Wrong two-factor code',
   'token.created': 'Created API token', 'token.revoked': 'Revoked API token', 'token.oauth_client_registered': 'Registered an MCP (OAuth) client', 'token.refresh_reused': 'Reused OAuth refresh token (sign-in revoked)',
   'share.set': 'Shared', 'share.builtin': 'Shared the User guide', 'share.removed': 'Removed access', 'share.owner_downgraded': 'Downgraded an owner',
   'invite.created': 'Invited', 'invite.accepted': 'Accepted invite', 'invite.revoked': 'Revoked invite',

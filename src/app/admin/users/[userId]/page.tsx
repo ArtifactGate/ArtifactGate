@@ -5,7 +5,8 @@ import { Button } from '@/components/ui/button';
 import { listApiTokens } from '@/auth/tokens';
 import { getUser } from '@/domain/users';
 import { getCtx } from '@/runtime';
-import { adminResetLinkForm, setTokenPermissionForm } from '@/web/actions';
+import { adminResetLinkForm, adminResetTwoFactorForm, setTokenPermissionForm } from '@/web/actions';
+import { hasTwoFactor } from '@/auth/two-factor';
 import { Page, PageHeader, Section } from '@/web/page';
 import { currentActor, orNotFound, requireUser } from '@/web/session';
 import { TokenTable } from '@/web/token-table';
@@ -21,6 +22,7 @@ export default async function AdminUserPage({ params }: PageProps<'/admin/users/
   const actor = currentActor(user);
   const u = await orNotFound(getUser(ctx, actor, userId));
   const tokens = await listApiTokens(ctx, actor, u.id);
+  const twoFactor = await hasTwoFactor(ctx, u.id);
 
   return (
     <Page>
@@ -45,6 +47,15 @@ export default async function AdminUserPage({ params }: PageProps<'/admin/users/
           <ActionForm action={adminResetLinkForm}>
             <input type="hidden" name="userId" value={u.id} />
             <Button variant="outline" type="submit">Create reset link</Button>
+          </ActionForm>
+        </Section>
+      )}
+
+      {twoFactor && (
+        <Section title="Two-factor sign-in" description="On for this user. If they lost their phone and their recovery codes, remove it: they then sign in with the password alone and can set it up again.">
+          <ActionForm action={adminResetTwoFactorForm} confirm={{ title: `Remove two-factor for ${u.email}?`, description: 'Do this only after confirming who is asking.', action: 'Remove' }}>
+            <input type="hidden" name="userId" value={u.id} />
+            <Button variant="outline" type="submit">Remove two-factor</Button>
           </ActionForm>
         </Section>
       )}

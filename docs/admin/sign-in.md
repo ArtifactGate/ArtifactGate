@@ -43,6 +43,10 @@ Off until you set `PASSWORD_PEPPER` (32+ random bytes, e.g. `openssl rand -hex 3
 
 Changing `PASSWORD_PEPPER` without raising `PASSWORD_PEPPER_VERSION` is detected (a fingerprint per version is stored): password sign-in is refused and the log says why.
 
+### Two-factor (TOTP)
+
+Users with a password can turn on two-factor sign-in under **Account settings → Password**: scan a QR code with any authenticator app, confirm with their current password and a code, and keep the 10 recovery codes they get once. Password sign-in then asks for a 6-digit code (or a recovery code) before a session exists: 5 tries per sign-in, codes work once, 5 minutes to enter it. SSO sign-ins are unaffected: use your provider's own MFA. A user who lost both phone and recovery codes: **Admin → Users → <user> → Remove two-factor** (audited); they sign in with the password alone and can set it up again. The seeds are encrypted with a key derived from `APP_SECRET`: changing `APP_SECRET` breaks every two-factor setup (like stored provider secrets).
+
 ### Rotating the pepper
 
 1. Move the current values to `PASSWORD_PEPPER_PREVIOUS` + `PASSWORD_PEPPER_PREVIOUS_VERSION`.
