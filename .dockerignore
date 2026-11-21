@@ -22,3 +22,10 @@ docs/roadmap.md
 docs/backlog.md
 docs/plans
 tests
+# Playwright smoke test (dev/CI only; imports tests/)
+e2e
+playwright.config.ts
+scripts/e2e-server.mts
+.e2e-data
+test-results
+playwright-report
