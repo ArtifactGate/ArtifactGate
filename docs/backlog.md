@@ -53,7 +53,7 @@ Priority: **P1** = needed to run it for real / users will hit it soon · **P2** 
 - [x] P2 Share a single artifact inside a project (role = max of project/artifact; project hidden from artifact-only users) — done 2026-11-19 (merged)
 - [x] P2 Project rename, archive/unarchive — done 2026-11-20 (archived = hidden + read-only; MCP/CLI too)
 - [x] P2 Browse: filter "has open comments", sort by latest comment — done 2026-11-20
-- [ ] P2 Service accounts (API keys not tied to a person), key rotate; tokens narrowed to one project in the UI
+- [x] P2 Service accounts (API keys not tied to a person), key rotate; tokens narrowed to one project in the UI — done 2026-11-21 (migration `0012`, `src/domain/service-accounts.ts`, `rotateApiToken`, entity settings section, token "Limit to" project)
 - [ ] P3 Public read-only links (unlisted, noindex, current version; admin switch + "make all private") — our spec said skip; revisit only if wanted
 - [ ] P3 Local single-user mode (no login on loopback)
 

@@ -10,10 +10,14 @@ import { listInvites } from '@/domain/invites';
 import { listTags } from '@/domain/tags';
 import { listDomains } from '@/domain/entity-domains';
 import { getCtx } from '@/runtime';
-import { deleteTagForm, inviteMemberForm, linkDomainForm, unlinkDomainForm, mergeTagsForm, removeMemberForm, renameTagForm, revokeInviteForm, setMemberRoleForm, updateEntityForm } from '@/web/actions';
+import { createServiceAccountForm, createServiceTokenForm, NONE, setServiceActiveForm, deleteTagForm, inviteMemberForm, linkDomainForm, unlinkDomainForm, mergeTagsForm, removeMemberForm, renameTagForm, revokeInviteForm, setMemberRoleForm, updateEntityForm } from '@/web/actions';
 import { Empty, Field, Page, PageHeader, Row, RowList, Section, SectionGrid, EntitySettingsTabs } from '@/web/page';
 import { currentActor, fmtDate, isPast, orNotFound, requireUser } from '@/web/session';
-import { ActionForm, FormSelect } from '@/web/ui';
+import { ActionForm, CopyButton, FormSelect } from '@/web/ui';
+import { Badge } from '@/components/ui/badge';
+import { listServiceAccounts } from '@/domain/service-accounts';
+import { listProjects } from '@/domain/projects';
+import { TokenTable } from '@/web/token-table';
 import { GroupGrantsSection, SourceBadge } from '@/web/group-grants';
 
 export const metadata: Metadata = { title: 'Entity settings' };
@@ -32,6 +36,8 @@ export default async function EntitySettingsPage({ params }: PageProps<'/e/[enti
   const tags = await listTags(ctx, actor, e.id, { includeUnused: true });
   const google = !!ctx.config.google;
   const domains = google ? await listDomains(ctx, actor, e.id) : [];
+  const services = await listServiceAccounts(ctx, actor, e.id);
+  const projects = (await listProjects(ctx, actor, e.id)).filter((p) => !p.archived_at);
 
   return (
     <Page>
@@ -157,6 +163,51 @@ export default async function EntitySettingsPage({ params }: PageProps<'/e/[enti
           </Section>
         </SectionGrid>
       )}
+
+      <Section
+        title="Service accounts"
+        description="Accounts for CI, bots and shared agents: they act only through API tokens, so access doesn't depend on one person. Share projects with a service account's address like with a person."
+      >
+        <div className="grid gap-6">
+          {services.map((svc) => (
+            <div key={svc.id} className="grid gap-3 rounded-lg border p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="grid min-w-0">
+                  <span className="flex items-center gap-2 font-medium">{svc.name}{svc.status !== 'active' && <Badge variant="outline">deactivated</Badge>}</span>
+                  <span className="flex items-center gap-1 text-xs text-muted-foreground"><code className="truncate font-mono">{svc.email}</code><CopyButton text={svc.email} label="Copy address" /></span>
+                </div>
+                <ActionForm
+                  action={setServiceActiveForm}
+                  {...(svc.status === 'active' && { confirm: { title: `Deactivate ${svc.name}?`, description: 'Its tokens are revoked at once. You can reactivate it and create new tokens later.', action: 'Deactivate' } })}
+                >
+                  <input type="hidden" name="serviceId" value={svc.id} />
+                  <input type="hidden" name="active" value={svc.status === 'active' ? '0' : '1'} />
+                  <Button variant="ghost" size="sm" className={svc.status === 'active' ? 'text-destructive' : undefined} type="submit">{svc.status === 'active' ? 'Deactivate' : 'Reactivate'}</Button>
+                </ActionForm>
+              </div>
+              {svc.tokens.length > 0 && <div className="overflow-x-auto"><TokenTable tokens={svc.tokens} rotate /></div>}
+              {svc.status === 'active' && (
+                <ActionForm action={createServiceTokenForm} className="grid gap-3 md:grid-cols-[1fr_9rem_12rem_auto] md:items-end">
+                  <input type="hidden" name="serviceId" value={svc.id} />
+                  <Field label="Token name" htmlFor={`svc-tok-${svc.id}`}><Input id={`svc-tok-${svc.id}`} name="name" required placeholder="e.g. github-actions" /></Field>
+                  <Field label="Access" htmlFor={`svc-scope-${svc.id}`}>
+                    <FormSelect id={`svc-scope-${svc.id}`} name="scope" defaultValue="write" options={[{ value: 'write', label: 'Read + write' }, { value: 'read', label: 'Read only' }]} />
+                  </Field>
+                  <Field label="Limit to" htmlFor={`svc-proj-${svc.id}`}>
+                    <FormSelect id={`svc-proj-${svc.id}`} name="projectId" defaultValue={NONE} options={[{ value: NONE, label: `All of ${e.name}` }, ...projects.map((p) => ({ value: p.id, label: p.name }))]} />
+                  </Field>
+                  <Button variant="outline" type="submit">Create token</Button>
+                </ActionForm>
+              )}
+            </div>
+          ))}
+          <ActionForm action={createServiceAccountForm} className="flex flex-wrap items-end gap-3">
+            <input type="hidden" name="entityId" value={e.id} />
+            <Field label="New service account" htmlFor="svc-name"><Input id="svc-name" name="name" required maxLength={80} placeholder="e.g. CI bot" className="w-64" /></Field>
+            <Button type="submit">Create</Button>
+          </ActionForm>
+        </div>
+      </Section>
 
       <Section title="Tags" description="Rename, merge or delete this entity's tags. Members create tags by typing them on a project or artifact." flush>
         {tags.length ? (

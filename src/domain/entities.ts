@@ -58,6 +58,10 @@ export async function addEntityMember(ctx: Ctx, actor: AnyActor, entityId: strin
     const ok = !actor.tokenId && ((await isInstanceAdmin(ctx, actor.userId)) || (await isEntityMember(ctx, actor.userId, entityId)) === 'admin');
     if (!ok) throw new Forbidden('only entity or instance admins can add members');
   }
+  // A service account acts through tokens only: admin rights would go to whoever holds a token, never to a person.
+  if (role === 'admin' && (await ctx.db.selectFrom('users').select('kind').where('id', '=', userId).executeTakeFirst())?.kind === 'service') {
+    throw new InvalidInput('service accounts can\'t be entity admins');
+  }
   await ctx.db.transaction().execute(async (trx) => {
     if (role === 'member') await assertNotLastAdmin(trx, entityId, userId, 'cannot demote the last entity admin');
     await trx.insertInto('entity_members')
@@ -161,6 +165,7 @@ export async function removeEntityMember(ctx: Ctx, actor: Actor, entityId: strin
  */
 export async function refuseManagedRemoval(trx: Transaction<DB>, source: string): Promise<void> {
   if (source === 'domain') throw new InvalidInput('They joined through a linked domain. Unlink the domain, or deactivate the user.');
+  if (source === 'service') throw new InvalidInput('This is a service account: deactivate it under Service accounts instead.');
   if (!source.startsWith('group:')) return;
   const g = await trx.selectFrom('group_grants').select('group_email').where('id', '=', source.slice('group:'.length)).executeTakeFirst();
   throw new InvalidInput(`They have access through the Google group ${g?.group_email ?? '(removed)'}. Remove them from that group in Google, or remove the group here.`);

@@ -9,7 +9,7 @@ import { artifactPath, projectPath } from './locate';
 /** Action groups for the filter; an action belongs to the first group whose prefix it starts with. */
 export const AUDIT_GROUPS = {
   signin: { label: 'Sign-in', prefixes: ['login.', 'identity.', 'session.', 'idp.', 'password.', 'email.'] },
-  users: { label: 'Users', prefixes: ['user.'] },
+  users: { label: 'Users', prefixes: ['user.', 'service_account.'] },
   tokens: { label: 'Tokens', prefixes: ['token.'] },
   sharing: { label: 'Sharing & invites', prefixes: ['share.', 'invite.'] },
   artifacts: { label: 'Artifacts', prefixes: ['artifact.'] },
@@ -29,6 +29,7 @@ const LABELS: Record<string, string> = {
   'password.set': 'Set a password', 'password.changed': 'Changed password', 'password.reset.requested': 'Requested password reset',
   'password.reset.completed': 'Reset password', 'email.verified': 'Verified email',
   'session.revoked_all': 'Signed out everywhere', 'idp.created': 'Added a sign-in provider', 'idp.updated': 'Changed a sign-in provider',
+  'service_account.created': 'Created a service account', 'service_account.deactivated': 'Deactivated a service account', 'service_account.reactivated': 'Reactivated a service account', 'token.rotated': 'Rotated a token',
   'user.created': 'User created', 'user.deactivated': 'Deactivated user', 'user.reactivated': 'Reactivated user',
   'user.promoted_instance_admin': 'Made instance admin', 'user.tokens_forbidden': 'Turned off API tokens', 'user.tokens_allowed': 'Allowed API tokens',
   'token.created': 'Created API token', 'token.revoked': 'Revoked API token',

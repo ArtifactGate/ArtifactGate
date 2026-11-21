@@ -1,7 +1,9 @@
 import crypto from 'node:crypto';
 import { recordAudit } from '@/domain/audit';
 import { isSystem, type Actor, type AnyActor, type Ctx } from '@/domain/ctx';
-import { isInstanceAdmin } from '@/domain/access';
+import type { Transaction } from 'kysely';
+import type { DB } from '@/db/types';
+import { isEntityMember, isInstanceAdmin } from '@/domain/access';
 import { listEntities } from '@/domain/entities';
 import { getProject } from '@/domain/projects';
 import { Forbidden, InvalidInput, NotFound } from '@/domain/errors';
@@ -28,23 +30,73 @@ export async function createApiToken(
   if (input.expiresAt && Number.isNaN(Date.parse(input.expiresAt))) throw new InvalidInput('expiresAt must be ISO-8601', 'expiresAt');
   // Narrowing must name places the user can see: entity_id lands on the audit event, so an unchecked one writes into another tenant's log.
   if (!isSystem(actor) && input.entityId && !(await listEntities(ctx, actor)).some((e) => e.id === input.entityId)) throw new NotFound('entity');
+  let entityId = input.entityId;
   if (!isSystem(actor) && input.projectId) {
     const p = await getProject(ctx, actor, input.projectId);
-    if (input.entityId && p.entity_id !== input.entityId) throw new NotFound('project');
+    if (entityId && p.entity_id !== entityId) throw new NotFound('project');
+    entityId = p.entity_id; // a project token is an entity token too (and the audit event lands in that entity)
   }
 
+  return ctx.db.transaction().execute((trx) => insertApiToken(ctx, trx, actor, userId, { ...input, entityId }));
+}
+
+/**
+ * Writes a new token row (+ audit) for `userId`; callers have done every check. The plaintext is returned once,
+ * only its sha256 is stored. Shared by personal tokens, service-account tokens and rotation.
+ */
+export async function insertApiToken(
+  ctx: Ctx, trx: Transaction<DB>, actor: AnyActor, userId: string,
+  input: { name: string; scope: 'read' | 'write'; entityId?: string | null; projectId?: string | null; expiresAt?: string | null },
+): Promise<{ id: string; token: string }> {
   const token = `ag_${crypto.randomBytes(32).toString('base64url')}`;
   const id = crypto.randomUUID();
-  await ctx.db.transaction().execute(async (trx) => {
-    await trx.insertInto('api_tokens').values({
-      id, user_id: userId, name: input.name.trim(), token_hash: sha256(token), scope: input.scope,
-      entity_id: input.entityId ?? null, project_id: input.projectId ?? null,
-      last_used_at: null, expires_at: input.expiresAt ? new Date(input.expiresAt).toISOString() : null, revoked_at: null,
-      created_at: new Date().toISOString(),
-    }).execute();
-    await recordAudit(ctx, { actor, action: 'token.created', targetType: 'token', targetId: id, entityId: input.entityId, metadata: { userId, scope: input.scope } }, trx);
-  });
+  await trx.insertInto('api_tokens').values({
+    id, user_id: userId, name: input.name.trim(), token_hash: sha256(token), scope: input.scope,
+    entity_id: input.entityId ?? null, project_id: input.projectId ?? null,
+    last_used_at: null, expires_at: input.expiresAt ? new Date(input.expiresAt).toISOString() : null, revoked_at: null,
+    created_at: new Date().toISOString(),
+  }).execute();
+  await recordAudit(ctx, { actor, action: 'token.created', targetType: 'token', targetId: id, entityId: input.entityId ?? undefined, metadata: { userId, scope: input.scope } }, trx);
   return { id, token };
+}
+
+/** Who may manage a token: its owner (signed in or SYSTEM), an instance admin, or — for a service account's token —
+ * an admin of that account's entity. Never through another token. */
+async function canManageToken(
+  ctx: Ctx, actor: AnyActor, owner: { user_id: string; kind: string; service_entity_id: string | null }, mode: 'revoke' | 'rotate' = 'revoke',
+): Promise<boolean> {
+  if (isSystem(actor)) return true;
+  if (actor.tokenId) return false;
+  if (owner.user_id === actor.userId) return true;
+  // Rotating hands back a fresh secret: an instance admin may revoke anyone's token, but never get a working
+  // credential for someone else's personal account that way.
+  if (mode === 'revoke' && await isInstanceAdmin(ctx, actor.userId)) return true;
+  if (owner.kind === 'service' && owner.service_entity_id) return (await isEntityMember(ctx, actor.userId, owner.service_entity_id)) === 'admin';
+  return false;
+}
+
+const tokenWithOwner = (ctx: Ctx, tokenId: string) => ctx.db.selectFrom('api_tokens as t').innerJoin('users as u', 'u.id', 't.user_id')
+  .select(['t.user_id', 't.entity_id', 't.project_id', 't.name', 't.scope', 't.expires_at', 't.revoked_at', 'u.kind', 'u.service_entity_id', 'u.status'])
+  .where('t.id', '=', tokenId).executeTakeFirst();
+
+/**
+ * Replaces a live token with a new one with the same name, scope, narrowing and expiry, and revokes the old one, in
+ * one transaction. The new plaintext is returned once. Same rights as revoking.
+ */
+export async function rotateApiToken(ctx: Ctx, actor: AnyActor, tokenId: string): Promise<{ id: string; token: string }> {
+  const row = await tokenWithOwner(ctx, tokenId);
+  if (!row || !(await canManageToken(ctx, actor, row, 'rotate'))) throw new NotFound('token');
+  if (row.revoked_at) throw new InvalidInput('this token is revoked: create a new one instead', 'tokenId');
+  if (row.status !== 'active') throw new InvalidInput('the account is deactivated', 'tokenId');
+  if (row.expires_at && Date.parse(row.expires_at) <= Date.now()) throw new InvalidInput('this token has expired: create a new one instead', 'tokenId');
+  // Rotation mints a token: a person whose tokens an admin turned off can't get a fresh one this way.
+  if (row.kind === 'person' && !isSystem(actor) && !(await canCreateTokens(ctx, row.user_id))) throw new Forbidden('API tokens are turned off for this account');
+  return ctx.db.transaction().execute(async (trx) => {
+    const r = await trx.updateTable('api_tokens').set({ revoked_at: new Date().toISOString() }).where('id', '=', tokenId).where('revoked_at', 'is', null).executeTakeFirst();
+    if (Number(r.numUpdatedRows) !== 1) throw new InvalidInput('this token was just revoked', 'tokenId'); // a concurrent rotate/revoke won
+    await recordAudit(ctx, { actor, action: 'token.rotated', targetType: 'token', targetId: tokenId, entityId: row.entity_id ?? undefined }, trx);
+    return insertApiToken(ctx, trx, actor, row.user_id, { name: row.name, scope: row.scope, entityId: row.entity_id, projectId: row.project_id, expiresAt: row.expires_at });
+  });
 }
 
 /** Parses `Authorization: Bearer ag_…`. Returns null for anything that isn't a live token of an active user. */
@@ -65,11 +117,10 @@ export async function authenticateBearer(ctx: Ctx, header: string | null, ip?: s
   return { userId: row.user_id, tokenId: row.id, tokenScope: row.scope, tokenEntityId: row.entity_id ?? undefined, tokenProjectId: row.project_id ?? undefined, ip };
 }
 
-/** Owner, instance admin (signed in, not via a token) or SYSTEM may revoke. */
+/** Owner, instance admin (signed in, not via a token), a service account's entity admins, or SYSTEM may revoke. */
 export async function revokeApiToken(ctx: Ctx, actor: AnyActor, tokenId: string): Promise<void> {
-  const row = await ctx.db.selectFrom('api_tokens').select(['user_id', 'entity_id']).where('id', '=', tokenId).executeTakeFirst();
-  const allowed = row && (isSystem(actor) || row.user_id === actor.userId || (!actor.tokenId && await isInstanceAdmin(ctx, actor.userId)));
-  if (!row || !allowed) throw new NotFound('token');
+  const row = await tokenWithOwner(ctx, tokenId);
+  if (!row || !(await canManageToken(ctx, actor, row))) throw new NotFound('token');
   await ctx.db.transaction().execute(async (trx) => {
     await trx.updateTable('api_tokens').set({ revoked_at: new Date().toISOString() }).where('id', '=', tokenId).where('revoked_at', 'is', null).execute();
     await recordAudit(ctx, { actor, action: 'token.revoked', targetType: 'token', targetId: tokenId, entityId: row.entity_id ?? undefined }, trx);

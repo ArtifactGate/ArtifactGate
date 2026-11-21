@@ -65,5 +65,6 @@ export async function GroupGrantsSection({ ctx, actor, scope, targetId }: { ctx:
 export function SourceBadge({ source }: { source: string }) {
   if (source.startsWith('group:')) return <Badge variant="outline">via group</Badge>;
   if (source === 'domain') return <Badge variant="outline">via domain</Badge>;
+  if (source === 'service') return <Badge variant="outline">service account</Badge>;
   return null;
 }

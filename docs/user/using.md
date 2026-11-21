@@ -103,6 +103,7 @@ Entity admins act as owner on everything in their entity. **Entity settings** (`
 - **General:** allow or block sharing with people outside the entity.
 - **Google groups** (when your instance admin has connected Google Workspace): make everyone in a group a member.
 - **Linked domains:** shown here; only instance admins add them.
+- **Service accounts:** accounts for CI, bots and shared agents that act only through API tokens, so nothing breaks when a person leaves. Create one, share projects with its address (shown with a copy button) like with a person, then create tokens for it, optionally limited to one project. Rotate a token to get a new secret with the same settings (the old one stops at once); deactivating the account revokes all its tokens. Service accounts can't sign in and can't be made admins.
 - **Tags:** rename, merge and delete tags.
 - **Activity:** your entity's audit log (below).
 

@@ -71,8 +71,9 @@ async function decide(
 ): Promise<{ userId: string; rule: number | string }> {
   // 1. Known identity. Issuer compared exactly as the provider sent it (may end with "/").
   const known = await trx.selectFrom('identities').innerJoin('users', 'users.id', 'identities.user_id')
-    .select(['users.id', 'users.status']).where('identities.issuer', '=', claims.iss).where('identities.subject', '=', claims.sub).executeTakeFirst();
+    .select(['users.id', 'users.status', 'users.kind']).where('identities.issuer', '=', claims.iss).where('identities.subject', '=', claims.sub).executeTakeFirst();
   if (known) {
+    if (known.kind === 'service') throw new Refuse('denied', true, true); // service accounts never sign in, even if an identity got attached
     if (linkUserId && linkUserId !== known.id) throw new Refuse('denied', true, true);
     if (known.status !== 'active') throw new Refuse('inactive', true, true);
     return { userId: known.id, rule: 1 };
@@ -88,8 +89,8 @@ async function decide(
 
   // 2. Explicit link by an already logged-in user (the route checks the session belongs to linkUserId).
   if (linkUserId) {
-    const u = await trx.selectFrom('users').select('status').where('id', '=', linkUserId).executeTakeFirst();
-    if (!u) throw new Refuse('denied', false, true);
+    const u = await trx.selectFrom('users').select(['status', 'kind']).where('id', '=', linkUserId).executeTakeFirst();
+    if (!u || u.kind === 'service') throw new Refuse('denied', false, true);
     if (u.status !== 'active') throw new Refuse('inactive', false, true);
     await bindTo(linkUserId);
     await recordAudit(ctx, { actor: SYSTEM, action: 'identity.linked', targetType: 'user', targetId: linkUserId, metadata: { idpId, issuer: claims.iss, email: email ?? null } }, trx);
@@ -171,6 +172,8 @@ async function isPreProvisioned(trx: Transaction<DB>, u: { id: string; is_instan
   // The built-in docs owner looks pre-provisioned (entity admin, no identity) but must never get a login:
   // its address is the same on every install, and some IdPs vouch for addresses they never checked.
   if (u.id === (await getSetting(trx, DOCS_KEYS.systemUser))) return false;
+  // Service accounts (API tokens only) are never bound to a login, whatever an IdP claims about their address.
+  if ((await trx.selectFrom('users').select('kind').where('id', '=', u.id).executeTakeFirst())?.kind === 'service') return false;
   if (await trx.selectFrom('identities').select('id').where('user_id', '=', u.id).executeTakeFirst()) return false;
   // A password account binds only once its email is proven (invite, verify/reset link) — and then always.
   if (await trx.selectFrom('password_credentials').select('user_id').where('user_id', '=', u.id).executeTakeFirst()) return !!u.email_verified_at;
