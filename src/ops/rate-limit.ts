@@ -31,6 +31,7 @@ export const LIMITS = {
   mcpPerToken: { windowMs: 60_000, max: 120 }, // MCP/CLI calls per API token
   publishPerUser: { windowMs: 60_000, max: 30 }, // publish + update + restore per user (MCP and web)
   downloadPerUser: { windowMs: 60_000, max: 30 }, // version downloads per user (each may build a ZIP in memory)
+  diffPerUser: { windowMs: 60_000, max: 30 }, // MCP diff_versions per user (each reads and compares files)
   loginStartPerIp: { windowMs: 60_000, max: 20 }, // SSO sign-in starts per client IP (each writes a login attempt row)
 } as const;
 

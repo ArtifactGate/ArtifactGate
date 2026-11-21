@@ -206,7 +206,14 @@ export async function main(argv, io = {}) {
         break;
       }
       case 'versions': call = ['list_versions', { artifact_id: need(pos[0], '<artifact_id>') }]; break;
-      case 'diff': call = ['diff_versions', { artifact_id: need(pos[0], '<artifact_id>'), from: int(need(pos[1], '<from>'), 'from'), to: int(pos[2], 'to') }]; break;
+      case 'diff': {
+        const pn = (v, name) => { const n = Number(v); if (!Number.isInteger(n) || n < 1) throw new Usage(`<${name}> must be a version number`); return n; };
+        const from = pn(need(pos[1], '<from>'), 'from');
+        const to = pos[2] === undefined ? undefined : pn(pos[2], 'to');
+        if (to !== undefined && from >= to) throw new Usage('<from> must be older than <to>');
+        call = ['diff_versions', { artifact_id: need(pos[0], '<artifact_id>'), from, to }];
+        break;
+      }
       case 'delete': call = ['delete_artifact', { artifact_id: need(pos[0], '<artifact_id>') }]; break;
       case 'restore':
         call = ['restore_version', { artifact_id: need(pos[0], '<artifact_id>'), version: int(need(pos[1], '<version>'), 'version'), expected_version: int(o.expect, 'expect') }];

@@ -41,19 +41,27 @@ function fileUpdatePath(given: string | undefined, current: string | undefined):
   return current;
 }
 
-const DIFF_TEXT_MAX = 200_000;
+const DIFF_TEXT_MAX = 200_000; // characters of diff text across all files
 
-/** A version diff for agents: per file status/kind/sizes and, for text, a unified diff (all files together capped). */
+/** A version diff for agents: per file status/kind/sizes and, for text, a unified diff (all files together capped;
+ * past the cap a file says `diff_truncated: true` instead of carrying an empty diff that would read as "no change"). */
 function serializeDiff(files: FileDiff[]): { files: Record<string, unknown>[]; truncated: boolean } {
   let budget = DIFF_TEXT_MAX;
   let truncated = false;
   const out = files.filter((f) => f.status !== 'same').map((f) => {
     let diff: string | undefined;
+    let cut = false;
     if (f.kind === 'text' && f.hunks) {
-      const text = f.hunks.map((h) => (h.type === 'skip' ? `@@ ${h.count} unchanged line(s) @@` : h.lines.map((l) => `${h.type === 'add' ? '+' : h.type === 'del' ? '-' : ' '}${l}`).join('\n'))).join('\n');
-      if (text.length > budget) truncated = true;
-      diff = text.slice(0, Math.max(budget, 0));
-      budget -= diff.length;
+      if (budget <= 0) {
+        cut = true;
+      } else {
+        const text = f.hunks.map((h) => (h.type === 'skip' ? `@@ ${h.count} unchanged line(s) @@` : h.lines.map((l) => `${h.type === 'add' ? '+' : h.type === 'del' ? '-' : ' '}${l}`).join('\n'))).join('\n');
+        cut = text.length > budget;
+        // Cut at a line end, never inside a character.
+        diff = cut ? text.slice(0, Math.max(text.lastIndexOf('\n', budget), 0)) : text;
+        budget -= cut ? budget : text.length;
+      }
+      if (cut) truncated = true;
     }
     return {
       path: f.path, status: f.status, kind: f.kind,
@@ -61,6 +69,7 @@ function serializeDiff(files: FileDiff[]): { files: Record<string, unknown>[]; t
       ...(f.fromSize !== undefined && { from_size: f.fromSize }), ...(f.toSize !== undefined && { to_size: f.toSize }),
       ...(f.fromSha && { from_sha: f.fromSha }), ...(f.toSha && { to_sha: f.toSha }),
       ...(diff !== undefined && { diff }),
+      ...(cut && { diff_truncated: true }),
     };
   });
   return { files: out, truncated };
@@ -118,19 +127,20 @@ export function buildMcpServer(ctx: Ctx, actor: Actor): McpServer {
     description: 'Create a project in an entity (you become its owner). publish_artifact also creates unknown projects; use this to set one up first.',
     inputSchema: { entity: z.string(), name: z.string() },
   }, run(async (a) => {
+    publishAllowed(); // creates something: same budget as publishing
     const e = await resolveEntity(ctx, actor, a.entity);
     const p = await createProject(ctx, actor, { entityId: e.id, name: a.name });
     return { project: p.slug, name: p.name, url: `${ctx.config.appUrl}${projectPath(e.slug, p.slug)}` };
   }));
 
   server.registerTool('capabilities', {
-    description: 'What this server accepts: upload size limit, artifact kinds, rate limits, and which optional features are on. Call it once before large or unusual publishes.',
+    description: 'What this server accepts: upload size limit, artifact kinds, rate limits, the tool families it has, and your token\'s scope. Call it once before large or unusual publishes.',
     inputSchema: {},
   }, run(async () => ({
     max_upload_bytes: ctx.config.maxUploadBytes,
     kinds: { html: 'site with index.html', markdown: 'site with index.md', file: 'exactly one file of any type (images, PDF, audio, video in the browser; others as a download)' },
     rate_limits: { calls_per_minute_per_token: LIMITS.mcpPerToken.max, publishes_per_minute_per_user: LIMITS.publishPerUser.max },
-    features: { comments: true, feedback_dispatch: true, tags: true, search: true, version_diff: true, expected_version: true },
+    tools: ['comments', 'feedback_dispatch', 'tags', 'search', 'version_diff', 'expected_version'],
     token: { scope: actor.tokenScope ?? null, entity_narrowed: !!actor.tokenEntityId, project_narrowed: !!actor.tokenProjectId },
   })));
 
@@ -220,6 +230,8 @@ export function buildMcpServer(ctx: Ctx, actor: Actor): McpServer {
     description: 'What changed between two versions: each added/removed/changed/renamed file, with a unified diff for text files (+ added, - removed; all diffs together capped at 200 KB, then truncated: true). Binary files show sizes and short hashes.',
     inputSchema: { artifact_id: z.string(), from: z.number().int().positive(), to: z.number().int().positive().optional().describe('Default: the latest version') },
   }, run(async (a) => {
+    const lim = limitsFor(ctx).diffPerUser.hit(actor.userId); // each diff can read and compare many files
+    if (!lim.ok) throw new DomainError('rate_limited', `too many diffs; try again in ${lim.retryAfterSec}s`);
     const to = a.to ?? (await getArtifact(ctx, actor, { artifactId: a.artifact_id })).version.number;
     const d = await diffVersions(ctx, actor, { artifactId: a.artifact_id, from: a.from, to, format: false });
     return { artifact_id: a.artifact_id, from: a.from, to, ...serializeDiff(d.files) };
