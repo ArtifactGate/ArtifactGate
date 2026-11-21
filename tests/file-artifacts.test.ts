@@ -43,6 +43,10 @@ describe('file artifacts', () => {
     const v2 = await updateArtifact(ctx, { userId: 'm' }, { artifactId: artifact.id, files: [{ path: 'chart.pdf', ...b64('%PDF-1.4') }] });
     expect(v2.number).toBe(2);
     expect((await loadViewer(ctx, { userId: 'm' }, { artifactId: artifact.id })).file).toMatchObject({ name: 'chart.pdf', view: 'pdf' });
+    const site = await publishArtifact(ctx, { userId: 'm' }, { entityId: 'e1', title: 'Guide', kind: 'markdown', files: [
+      { path: 'index.md', content: '# Welcome', encoding: 'utf8' }, { path: 'setup.md', content: 'intro\n\n## Setting up', encoding: 'utf8' }, { path: 'notes.md', content: 'plain', encoding: 'utf8' },
+    ] });
+    expect((await loadViewer(ctx, { userId: 'm' }, { artifactId: site.artifact.id })).pageTitles).toEqual({ 'index.md': 'Welcome', 'setup.md': 'Setting up' });
   });
 
   it('fileView picks the renderer from the content type', () => {

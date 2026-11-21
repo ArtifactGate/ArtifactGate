@@ -7,7 +7,33 @@ export function listPages(paths: string[], entry: string): string[] {
   return [...(paths.includes(entry) ? [entry] : []), ...paths.filter((p) => DOC.test(p) && p !== entry).sort()];
 }
 
-export const pageLabel = (path: string, entry: string): string => (path === entry ? 'Start' : path.replace(DOC, ''));
+/** Page titles by path (first heading), when the server found one. */
+export type PageTitles = Record<string, string>;
+
+export const pageLabel = (path: string, entry: string, titles: PageTitles = {}): string =>
+  titles[path] ?? (path === entry ? 'Start' : path.replace(DOC, ''));
+
+const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
+const clean = (s: string) => s
+  .replace(/&(#\d+|#x[0-9a-f]+|[a-z]+);/gi, (m, e: string) => (e[0] === '#' ? String.fromCodePoint(e[1].toLowerCase() === 'x' ? parseInt(e.slice(2), 16) : Number(e.slice(1))) : ENTITIES[e.toLowerCase()] ?? m))
+  .replace(/\s+/g, ' ').trim().slice(0, 80);
+
+/**
+ * A page's title for the Pages menu: Markdown's first `#`/`##` heading, HTML's first `<h1>` (else `<title>`).
+ * Only text: inline Markdown and tags are stripped; null when there is none. Shown as React text, never as HTML.
+ */
+export function pageTitle(path: string, text: string): string | null {
+  if (/\.(md|markdown)$/i.test(path)) {
+    const body = text.replace(/^---\n[\s\S]*?\n---\n/, ''); // front matter
+    const m = /^ {0,3}#{1,2}[ \t]+(.+?)[ \t#]*$/m.exec(body.replace(/^(```|~~~)[\s\S]*?^\1/gm, ''));
+    if (!m) return null;
+    const t = clean(m[1].replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/[*_`~]/g, ''));
+    return t || null;
+  }
+  const h = /<h1\b[^>]*>([\s\S]*?)<\/h1>/i.exec(text) ?? /<title\b[^>]*>([\s\S]*?)<\/title>/i.exec(text);
+  const t = h ? clean(h[1].replace(/<[^>]*>/g, '')) : '';
+  return t || null;
+}
 
 export type PageEntry = { kind: 'folder'; folder: string } | { kind: 'page'; path: string; label: string; nested: boolean };
 
@@ -20,9 +46,9 @@ function byTree(a: string, b: string): number {
 }
 
 /** Sidebar rows: root pages first (entry first, as listed), then each folder (sorted) as a heading followed by its pages. */
-export function groupPages(pages: string[], entry: string): PageEntry[] {
+export function groupPages(pages: string[], entry: string, titles: PageTitles = {}): PageEntry[] {
   const dir = (p: string) => p.slice(0, Math.max(p.lastIndexOf('/'), 0));
-  const row = (p: string): PageEntry => ({ kind: 'page', path: p, label: p === entry ? 'Start' : p.slice(p.lastIndexOf('/') + 1).replace(DOC, ''), nested: !!dir(p) });
+  const row = (p: string): PageEntry => ({ kind: 'page', path: p, label: titles[p] ?? (p === entry ? 'Start' : p.slice(p.lastIndexOf('/') + 1).replace(DOC, '')), nested: !!dir(p) });
   const folders = [...new Set(pages.map(dir).filter(Boolean))].sort(byTree);
   return [
     ...pages.filter((p) => !dir(p)).map(row),

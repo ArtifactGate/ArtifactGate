@@ -5,7 +5,7 @@ import { ChevronUpIcon, FileTextIcon, FolderIcon, MaximizeIcon, PanelLeftCloseIc
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
-import { groupPages, pageLabel, pageUrl, parsePageMessage } from './pages';
+import { groupPages, pageLabel, pageUrl, parsePageMessage, type PageTitles } from './pages';
 import { parseScrollMessage } from './selection';
 
 export const FRAME_ID = 'artifact-frame';
@@ -130,8 +130,15 @@ const writeOpen = (v: boolean) => {
  * picked page in the frame with the same content token. Render with key={version id} so a version switch starts
  * again at the entry page; frameSrc may carry a newer token than the frame's own after a refresh, which is fine.
  */
-export function PagesSidebar({ pages, frameSrc }: { pages: string[]; frameSrc: string }) {
-  const [current, setCurrent] = useState(pages[0]);
+export function PagesSidebar({ pages, frameSrc, titles = {}, initial }: { pages: string[]; frameSrc: string; titles?: PageTitles; initial?: string }) {
+  const [current, setCurrent] = useState(initial && pages.includes(initial) ? initial : pages[0]);
+  // The address follows the open page (?page=…, none for the entry), so a copied link opens the same page.
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    if (current === pages[0]) url.searchParams.delete('page');
+    else url.searchParams.set('page', current);
+    if (url.href !== window.location.href) window.history.replaceState(window.history.state, '', url);
+  }, [current, pages]);
   // Server render counts as narrow (closed), so hydration never mismatches; the client then follows the real width.
   const narrow = useSyncExternalStore(subscribeNarrow, () => window.matchMedia(NARROW).matches, () => true);
   const stored = useSyncExternalStore(subscribeOpen, readOpen, () => null); // wide screens: the remembered choice
@@ -200,7 +207,7 @@ export function PagesSidebar({ pages, frameSrc }: { pages: string[]; frameSrc: s
         title="Show pages"
         className="absolute top-3 left-3 z-10 max-w-56 rounded-full bg-background/95 shadow-md backdrop-blur"
       >
-        <PanelLeftOpenIcon /><span className="truncate">Pages · {pageLabel(current, pages[0])}</span>
+        <PanelLeftOpenIcon /><span className="truncate">Pages · {pageLabel(current, pages[0], titles)}</span>
       </Button>
     );
   }
@@ -216,7 +223,7 @@ export function PagesSidebar({ pages, frameSrc }: { pages: string[]; frameSrc: s
           <span className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">Pages · {pages.length}</span>
           <Button variant="ghost" size="icon-sm" aria-label="Hide pages" title="Hide pages" onClick={() => setOpen(false)}><PanelLeftCloseIcon /></Button>
         </div>
-        {groupPages(pages, pages[0]).map((e) => e.kind === 'folder'
+        {groupPages(pages, pages[0], titles).map((e) => e.kind === 'folder'
           ? <div key={`d:${e.folder}`} className="flex items-center gap-1.5 px-2 pt-3 pb-1 text-xs font-medium text-muted-foreground"><FolderIcon className="size-3.5" />{e.folder}</div>
           : (
             <button

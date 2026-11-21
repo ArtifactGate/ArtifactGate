@@ -73,3 +73,19 @@ test('phone width (375 px): main pages fit without sideways scrolling', async ({
     expect(overflow, `${url} is ${overflow}px wider than the screen`).toBeLessThanOrEqual(0);
   }
 });
+
+test('?page= opens a page of a multi-page artifact; the menu shows page titles and the address follows', async ({ page }) => {
+  const art = await mcp('publish_artifact', { entity: 'acme', project: 'demo', title: `Guide ${run}`, kind: 'markdown', files: [
+    { path: 'index.md', content: '# Welcome\n\nStart here.', encoding: 'utf8' },
+    { path: 'setup.md', content: '# Setting up\n\nInstall it.', encoding: 'utf8' },
+  ] });
+  await signIn(page);
+  await page.goto(`${art.url}?page=setup.md`);
+  await expect(page.frameLocator('iframe').first().getByText('Install it.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Setting up' })).toBeVisible(); // label from the heading, not "setup"
+  await page.getByRole('button', { name: 'Welcome' }).click();
+  await expect(page.frameLocator('iframe').first().getByText('Start here.')).toBeVisible();
+  await expect(page).not.toHaveURL(/[?&]page=/); // back at the entry: no ?page
+  await page.getByRole('button', { name: 'Setting up' }).click();
+  await expect(page).toHaveURL(/[?&]page=setup\.md/);
+});
