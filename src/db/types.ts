@@ -43,6 +43,7 @@ export interface ArtifactTagsTable { artifact_id: string; tag_id: string }
 
 export interface PasswordPeppersTable { version: number; fingerprint: string; created_at: string }
 export interface PasswordCredentialsTable { user_id: string; hash: string; pepper_version: number; updated_at: string }
+export interface UploadsTable { id: string; user_id: string; idem_key: string | null; request_hash: string; target: string; files: string; status: 'open' | 'committing' | 'committed'; result: string | null; claimed_at: string | null; created_at: string; expires_at: string }
 export interface CliLoginsTable { code_hash: string; user_id: string; challenge: string; name: string; scope: 'read' | 'write'; created_at: string; expires_at: string; used_at: string | null }
 export interface AuthTokensTable { id: string; user_id: string; purpose: 'reset' | 'admin_reset' | 'verify'; token_hash: string; expires_at: string; used_at: string | null; created_at: string }
 
@@ -92,6 +93,7 @@ export interface DB {
   entity_domains: EntityDomainsTable;
   auth_tokens: AuthTokensTable;
   cli_logins: CliLoginsTable;
+  uploads: UploadsTable;
   instance_settings: InstanceSettingsTable;
   feedback_dispatches: FeedbackDispatchesTable;
 }

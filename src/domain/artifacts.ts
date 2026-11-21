@@ -13,10 +13,14 @@ import { assertProjectActive, assertProjectActiveLocked } from './projects';
 import { slugify, uniqueSlug } from './slug';
 import { retryOnUnique } from '@/db/errors';
 
-export type FileInput = { path: string; content: string; encoding: 'utf8' | 'base64' };
+export type ContentFileInput = { path: string; content: string; encoding: 'utf8' | 'base64' };
+/** Content as sent by clients, or bytes already in hand (staged uploads; never reachable from MCP/HTTP input schemas). */
+export type FileInput = ContentFileInput | { path: string; bytes: Uint8Array };
 export type Artifact = ArtifactsTable;
 export type Version = VersionsTable;
 export type ArtifactSummary = Pick<Artifact, 'id' | 'entity_id' | 'project_id' | 'slug' | 'title' | 'kind' | 'updated_at'>;
+/** Runs inside the publishing transaction (staged uploads mark themselves committed atomically with the version). */
+export type OnCommit = (trx: Transaction<DB>, published: { artifactId: string; version: number }) => Promise<void>;
 type FileMeta = { path: string; contentType: string; size: number; sha256: string };
 
 const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/;
@@ -30,8 +34,12 @@ function decodeFiles(ctx: Ctx, kind: Artifact['kind'], files: FileInput[]) {
     const path = normalizeFilePath(f.path, { anyExtension: kind === 'file' });
     if (seen.has(path)) throw new InvalidInput(`duplicate file path ${path}`, 'files');
     seen.add(path);
-    if (f.encoding === 'base64' && !BASE64.test(f.content)) throw new InvalidInput(`file ${path}: invalid base64`, 'files');
-    const bytes = f.encoding === 'base64' ? new Uint8Array(Buffer.from(f.content, 'base64')) : new TextEncoder().encode(f.content);
+    let bytes: Uint8Array;
+    if ('bytes' in f) bytes = f.bytes;
+    else {
+      if (f.encoding === 'base64' && !BASE64.test(f.content)) throw new InvalidInput(`file ${path}: invalid base64`, 'files');
+      bytes = f.encoding === 'base64' ? new Uint8Array(Buffer.from(f.content, 'base64')) : new TextEncoder().encode(f.content);
+    }
     total += bytes.byteLength;
     return { path, bytes };
   });
@@ -66,7 +74,7 @@ export function validateArtifactInput(ctx: Ctx, input: { title: string; kind: Ar
 
 export async function publishArtifact(
   ctx: Ctx, actor: Actor,
-  input: { entityId: string; projectId?: string; title: string; kind: Artifact['kind']; files: FileInput[]; message?: string },
+  input: { entityId: string; projectId?: string; title: string; kind: Artifact['kind']; files: FileInput[]; message?: string; onCommit?: OnCommit },
 ): Promise<{ artifact: Artifact; version: Version }> {
   if (input.projectId) {
     await requireRole(ctx, actor, { type: 'project', id: input.projectId }, 'editor');
@@ -101,6 +109,7 @@ export async function publishArtifact(
       await trx.insertInto('share_members').values({ target_type: 'artifact', target_id: artifactId, user_id: actor.userId, role: 'owner', source: 'direct', created_at: now }).execute();
     }
     await recordAudit(ctx, { actor, action: 'artifact.published', targetType: 'artifact', targetId: artifactId, entityId: input.entityId, metadata: { version: 1, files: files.length } }, trx);
+    await input.onCommit?.(trx, { artifactId, version: 1 });
     return { artifact, version };
   }));
 }
@@ -109,7 +118,7 @@ export async function publishArtifact(
  * (sqlite serializes writers), so concurrent writers queue here: max(number)+1 is gapless and expectedVersion is race-free. */
 async function insertVersion(
   ctx: Ctx, actor: Actor,
-  input: { artifactId: string; entityId: string; files: FileMeta[]; bodyText: string; message: string | null; expectedVersion?: number; audit?: Record<string, unknown> },
+  input: { artifactId: string; entityId: string; files: FileMeta[]; bodyText: string; message: string | null; expectedVersion?: number; audit?: Record<string, unknown>; onCommit?: OnCommit },
 ): Promise<Version> {
   const now = new Date().toISOString();
   return ctx.db.transaction().execute(async (trx) => {
@@ -125,17 +134,18 @@ async function insertVersion(
     await trx.updateTable('artifacts').set({ current_version_id: version.id }).where('id', '=', input.artifactId).execute();
     await upsertSearchIndex(trx, input.artifactId, version.id, input.bodyText, now);
     await recordAudit(ctx, { actor, action: 'artifact.versioned', targetType: 'artifact', targetId: input.artifactId, entityId: input.entityId, metadata: { version: version.number, files: input.files.length, ...input.audit } }, trx);
+    await input.onCommit?.(trx, { artifactId: input.artifactId, version: version.number });
     return version;
   });
 }
 
-export async function updateArtifact(ctx: Ctx, actor: Actor, input: { artifactId: string; files: FileInput[]; message?: string; expectedVersion?: number }): Promise<Version> {
+export async function updateArtifact(ctx: Ctx, actor: Actor, input: { artifactId: string; files: FileInput[]; message?: string; expectedVersion?: number; onCommit?: OnCommit }): Promise<Version> {
   await requireRole(ctx, actor, { type: 'artifact', id: input.artifactId }, 'editor');
   const art = await ctx.db.selectFrom('artifacts').select(['kind', 'entity_id']).where('id', '=', input.artifactId).executeTakeFirstOrThrow();
   const decoded = decodeFiles(ctx, art.kind, input.files);
   const bodyText = extractSearchText(art.kind, decoded);
   const files = await storeFiles(ctx, decoded);
-  return insertVersion(ctx, actor, { artifactId: input.artifactId, entityId: art.entity_id, files, bodyText, message: input.message ?? null, expectedVersion: input.expectedVersion });
+  return insertVersion(ctx, actor, { artifactId: input.artifactId, entityId: art.entity_id, files, bodyText, message: input.message ?? null, expectedVersion: input.expectedVersion, onCommit: input.onCommit });
 }
 
 /** "Make current": a new version with an old version's files (same blobs, nothing re-uploaded). History is never rewritten. */

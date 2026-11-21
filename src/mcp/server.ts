@@ -1,13 +1,14 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
-import { deleteArtifact, getArtifact, listArtifacts, listVersions, publishArtifact, readArtifactFile, restoreVersion, updateArtifact, validateArtifactInput, type FileInput } from '@/domain/artifacts';
+import { deleteArtifact, getArtifact, listArtifacts, listVersions, publishArtifact, readArtifactFile, restoreVersion, updateArtifact, validateArtifactInput, type FileInput, type OnCommit } from '@/domain/artifacts';
 import { diffVersions, type FileDiff } from '@/domain/diff';
 import type { Actor, Ctx } from '@/domain/ctx';
 import { listEntities, resolveEntity } from '@/domain/entities';
+import { beginUpload, claimUpload, commitHook, finishUpload, isCommitted, putUploadFile, releaseUpload, type UploadTarget } from '@/domain/uploads';
 import { addComment, type Anchor, deleteComment, editComment, getThread, listThreads, replyComment, setResolved } from '@/domain/comments';
 import { claimDispatch, completeDispatch, countPendingDispatches, listDispatches, pendingDispatchesForArtifact } from '@/domain/dispatch';
 import { assertCanUseTags, checkTagNames, matchesTags, setTags, tagsFor } from '@/domain/tags';
-import { DomainError, InvalidInput } from '@/domain/errors';
+import { DomainError, InvalidInput, NotFound } from '@/domain/errors';
 import { artifactPath, artifactPathById, projectPath } from '@/domain/locate';
 import { entryPath, isTextPath } from '@/domain/paths';
 import { createProject, listProjects, renameProject, resolveProject, setProjectArchived } from '@/domain/projects';
@@ -187,7 +188,11 @@ export function buildMcpServer(ctx: Ctx, actor: Actor): McpServer {
     },
   }, run(async (a) => {
     publishAllowed();
-    const files = toFiles(a.kind, a);
+    return doPublish(a, toFiles(a.kind, a));
+  }));
+
+  type PublishArgs = { entity: string; project?: string; title: string; kind: 'html' | 'markdown' | 'file'; message?: string; tags?: string[] };
+  async function doPublish(a: PublishArgs, files: FileInput[], onCommit?: OnCommit) {
     validateArtifactInput(ctx, { title: a.title, kind: a.kind, files }); // before any side effect such as creating the project
     const e = await resolveEntity(ctx, actor, a.entity);
     if (a.tags?.length) {
@@ -195,10 +200,10 @@ export function buildMcpServer(ctx: Ctx, actor: Actor): McpServer {
       await assertCanUseTags(ctx, actor, e.id, a.tags);
     }
     const p = a.project ? await resolveProject(ctx, actor, { entityId: e.id, projectSlug: a.project, createIfMissing: true }) : undefined;
-    const { artifact, version } = await publishArtifact(ctx, actor, { entityId: e.id, projectId: p?.id, title: a.title, kind: a.kind, files, message: a.message });
+    const { artifact, version } = await publishArtifact(ctx, actor, { entityId: e.id, projectId: p?.id, title: a.title, kind: a.kind, files, message: a.message, onCommit });
     const tags = a.tags?.length ? await setTags(ctx, actor, { target: { type: 'artifact', id: artifact.id }, names: a.tags }) : [];
     return { artifact_id: artifact.id, version: version.number, entity: e.slug, project: p?.slug ?? null, tags, url: artifactUrl(e.slug, artifact.slug) };
-  }));
+  }
 
   const expectedVersion = z.number().int().positive().optional()
     .describe('Refuse (conflict) unless this is still the latest version number — set it when others may publish too');
@@ -216,8 +221,79 @@ export function buildMcpServer(ctx: Ctx, actor: Actor): McpServer {
     const files = artifact.kind === 'file' && a.content !== undefined && a.files === undefined
       ? [{ path: fileUpdatePath(a.path, current[0]?.path), content: a.content, encoding: 'utf8' as const }]
       : toFiles(artifact.kind, a);
-    const version = await updateArtifact(ctx, actor, { artifactId: a.artifact_id, files, message: a.message, expectedVersion: a.expected_version });
+    return doUpdate(a, files);
+  }));
+
+  async function doUpdate(a: { artifact_id: string; message?: string; expected_version?: number }, files: FileInput[], onCommit?: OnCommit) {
+    const version = await updateArtifact(ctx, actor, { artifactId: a.artifact_id, files, message: a.message, expectedVersion: a.expected_version, onCommit });
     return { artifact_id: a.artifact_id, version: version.number, url: await artifactUrlById(a.artifact_id) };
+  }
+
+  // ── Staged uploads: big artifacts without one huge JSON body, and unchanged files never sent twice ──
+  const stagedFile = z.object({ path: z.string(), sha256: z.string().describe('Lowercase hex sha256 of the bytes'), size: z.number().int().nonnegative() });
+  server.registerTool('begin_upload', {
+    description: 'Start a staged upload for a large artifact (or any time files are big or many). Declare every file by path, sha256 and size, plus what to publish: entity/title/kind (new artifact, same fields as publish_artifact) or artifact_id (new version). Returns upload_id and `missing`: only the contents the server lacks. Send each missing file as raw bytes with HTTP PUT to upload_url (same Bearer token), or base64 via upload_file, then call commit_upload. Pass idempotency_key to make retries safe.',
+    inputSchema: {
+      entity: z.string().optional(), project: z.string().optional(), title: z.string().optional(), kind: z.enum(['html', 'markdown', 'file']).optional(),
+      tags: z.array(z.string()).optional(), artifact_id: z.string().optional().describe('Set for a new version of this artifact instead of a new artifact'),
+      expected_version: expectedVersion, message: z.string().optional().describe('Version note'),
+      files: z.array(stagedFile), idempotency_key: z.string().optional().describe('8-128 characters; the same key with the same request returns the same upload'),
+    },
+  }, run(async (a) => {
+    publishAllowed(); // same budget as publishing: begins pin storage until they expire
+    let target: UploadTarget;
+    let request: Record<string, unknown>;
+    if (a.artifact_id) {
+      if (a.entity || a.project || a.title || a.kind || a.tags) throw new InvalidInput('with artifact_id, leave out entity, project, title, kind and tags');
+      const { artifact } = await getArtifact(ctx, actor, { artifactId: a.artifact_id });
+      target = { mode: 'update', artifactId: artifact.id, kind: artifact.kind };
+      request = { artifact_id: artifact.id, message: a.message, expected_version: a.expected_version };
+    } else {
+      if (!a.entity || !a.title || !a.kind) throw new InvalidInput('a new artifact needs entity, title and kind (or pass artifact_id for a new version)');
+      if (!a.title.trim()) throw new InvalidInput('title required', 'title');
+      const e = await resolveEntity(ctx, actor, a.entity);
+      if (a.tags?.length) {
+        checkTagNames(a.tags);
+        await assertCanUseTags(ctx, actor, e.id, a.tags);
+      }
+      // An unknown project is created at commit (like publish_artifact); any other error (archived, DB) is real.
+      const p = a.project ? await resolveProject(ctx, actor, { entityId: e.id, projectSlug: a.project, createIfMissing: false }).catch((err) => { if (err instanceof NotFound) return undefined; throw err; }) : undefined;
+      target = { mode: 'publish', entityId: e.id, projectId: p?.id, kind: a.kind };
+      request = { entity: a.entity, project: a.project, title: a.title, kind: a.kind, tags: a.tags, message: a.message };
+    }
+    const r = await beginUpload(ctx, actor, { target, request, files: a.files, idempotencyKey: a.idempotency_key });
+    return {
+      upload_id: r.uploadId, missing: r.missing, expires_at: r.expiresAt, reused: r.reused,
+      upload_url: `${ctx.config.appUrl}/api/uploads/${r.uploadId}/files/{sha256}`,
+    };
+  }));
+
+  server.registerTool('upload_file', {
+    description: 'Send one file of a staged upload as base64 (for clients that cannot do an HTTP PUT to upload_url). The bytes must match the declared sha256 and size.',
+    inputSchema: { upload_id: z.string(), sha256: z.string(), content: z.string().describe('base64 bytes') },
+  }, run(async (a) => {
+    if (!/^[A-Za-z0-9+/]*={0,2}$/.test(a.content)) throw new InvalidInput('content must be base64', 'content');
+    return putUploadFile(ctx, actor, { uploadId: a.upload_id, sha256: a.sha256, bytes: new Uint8Array(Buffer.from(a.content, 'base64')) });
+  }));
+
+  server.registerTool('commit_upload', {
+    description: 'Publish a staged upload once every missing file was sent: a new artifact or a new version, with the same result as publish_artifact / update_artifact. Repeating it returns the first result (never publishes twice).',
+    inputSchema: { upload_id: z.string() },
+  }, run(async (a) => {
+    const claim = await claimUpload(ctx, actor, a.upload_id);
+    if ('done' in claim) return claim.done;
+    let result;
+    try {
+      result = claim.target.mode === 'update'
+        ? await doUpdate(claim.request as { artifact_id: string; message?: string; expected_version?: number }, claim.files, commitHook(a.upload_id))
+        : await doPublish(claim.request as PublishArgs, claim.files, commitHook(a.upload_id));
+    } catch (e) {
+      // Published but something after it failed (tags, url): the upload stays committed, a retry returns the result.
+      if (!(await isCommitted(ctx, a.upload_id))) await releaseUpload(ctx, a.upload_id);
+      throw e;
+    }
+    await finishUpload(ctx, a.upload_id, result);
+    return result;
   }));
 
   server.registerTool('list_versions', {

@@ -35,8 +35,8 @@ The token is never printed. Prefer a profile or the env var over `--token` (flag
 | `ag project rename <entity> <project> <name>` | `rename_project` |
 | `ag project archive\|unarchive <entity> <project>` | `archive_project` / `unarchive_project` |
 | `ag list <entity> [--project p] [--tag t]... [--any]` | `list_artifacts` |
-| `ag publish <file\|dir> --entity e --title t [--project p] [--kind html\|markdown\|file] [--tag t]... [-m msg]` | `publish_artifact` |
-| `ag update <artifact_id> <file\|dir> [-m msg] [--expect n]` | `update_artifact` |
+| `ag publish <file\|dir> --entity e --title t [--project p] [--kind html\|markdown\|file] [--tag t]... [-m msg] [--staged]` | `publish_artifact`; over 4 MB or with `--staged`: `begin_upload` → `PUT` → `commit_upload` |
+| `ag update <artifact_id> <file\|dir> [-m msg] [--expect n] [--staged]` | `update_artifact` (staged like publish: only changed files are sent) |
 | `ag versions <artifact_id>` | `list_versions` |
 | `ag restore <artifact_id> <version> [--expect n]` | `restore_version` |
 | `ag diff <artifact_id> <from> [to]` | `diff_versions` |
