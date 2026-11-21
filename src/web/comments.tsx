@@ -66,12 +66,59 @@ export function CommentsToggle({ openCount }: { openCount: number }) {
 }
 
 /** The sandboxed artifact frame plus the comments panel beside it (overlay on narrow screens). */
+// ── Drafts: an unsent comment or reply survives a reload (this browser only; cleared once posted). ──
+const draftKey = (artifactId: string, threadId?: string) => `ag:draft:${artifactId}${threadId ? `:${threadId}` : ''}`;
+const DRAFT_MAX_AGE_MS = 14 * 24 * 3600e3;
+function readDraft(key: string): string {
+  try {
+    const d = JSON.parse(localStorage.getItem(key) ?? 'null') as { text?: unknown; at?: unknown } | null;
+    if (!d || typeof d.text !== 'string' || typeof d.at !== 'number' || Date.now() - d.at > DRAFT_MAX_AGE_MS) return '';
+    return d.text;
+  } catch {
+    return '';
+  }
+}
+function writeDraft(key: string, text: string): void {
+  try {
+    if (text.trim()) localStorage.setItem(key, JSON.stringify({ text, at: Date.now() }));
+    else localStorage.removeItem(key);
+  } catch { /* storage off (private mode): drafts just don't survive */ }
+}
+const clearDraft = (key: string) => writeDraft(key, '');
+
+/** Textarea whose text is kept in localStorage under `draftKey` while typing, and restored on mount. */
+function DraftTextarea({ draftKey: key, ...props }: { draftKey: string } & React.ComponentProps<typeof Textarea>) {
+  const ref = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    // After mount, not as defaultValue: the server render can't know the draft (no hydration mismatch).
+    const el = ref.current;
+    if (el && !el.value) el.value = readDraft(key);
+  }, [key]);
+  return <Textarea {...props} ref={ref} onInput={(e) => writeDraft(key, e.currentTarget.value)} />;
+}
+
+const LIVE_EVERY_MS = 20_000;
+/** Typing (or a dialog) in progress: don't refresh under the person's hands. */
+const busy = () => {
+  const el = document.activeElement;
+  return !!el && (el.tagName === 'TEXTAREA' || el.tagName === 'INPUT' || el.closest('[role="dialog"],[role="alertdialog"]') !== null);
+};
+
 /** A `file` artifact's single file: how to show it and where to download it. */
 export type ViewerFile = { name: string; contentType: string; size: number; view: 'media' | 'inline' | 'pdf' | 'download'; downloadHref: string };
 
 export function ViewerBody({ frameSrc, title, openLink, pages, file, ...panel }: { frameSrc: string; title: string; openLink: OpenLink; pages: string[]; file?: ViewerFile } & PanelProps) {
   const { open, auto } = useContext(CommentsCtx);
   const router = useRouter();
+  // Live comments: re-fetch the page's server data now and then while the tab is visible and nobody is typing.
+  // The frame keeps its src across refreshes (see below), so the artifact doesn't reload.
+  useEffect(() => {
+    const tick = () => { if (document.visibilityState === 'visible' && !busy()) router.refresh(); };
+    const t = setInterval(tick, LIVE_EVERY_MS);
+    const onVisible = () => { if (document.visibilityState === 'visible') tick(); }; // catch up when coming back
+    document.addEventListener('visibilitychange', onVisible);
+    return () => { clearInterval(t); document.removeEventListener('visibilitychange', onVisible); };
+  }, [router]);
   // Every server refresh (e.g. after posting a comment) mints a new content token, so frameSrc changes. Keep the
   // first src per artifact version: a new src would reload the frame and drop the reader's page and scroll position.
   // Once a refresh brings a token 11 h newer than the frame's (tokens live 12 h), take it, or in-frame links would 404.
@@ -250,7 +297,7 @@ function CommentsPanel({ artifactId, version, threads, dispatches, canComment, a
       <div className="min-h-0 flex-1 overflow-y-auto">
         {canComment ? (
           <div className="border-b p-4">
-            <ActionForm key={formKey} action={actions.add} className="grid gap-2" onSuccess={() => { setAnchor(null); setFormKey((k) => k + 1); }}>
+            <ActionForm key={formKey} action={actions.add} className="grid gap-2" onSuccess={() => { clearDraft(draftKey(artifactId)); setAnchor(null); setFormKey((k) => k + 1); }}>
               <input type="hidden" name="artifactId" value={artifactId} />
               <input type="hidden" name="version" value={version} />
               <input type="hidden" name="anchor" value={anchor ? JSON.stringify(anchor) : ''} />
@@ -263,7 +310,7 @@ function CommentsPanel({ artifactId, version, threads, dispatches, canComment, a
               ) : (
                 <p className="text-xs text-muted-foreground">Tip: select text in the artifact to pin your comment to it.</p>
               )}
-              <Textarea name="body" required maxLength={10000} placeholder="Add a comment (markdown)" aria-label="New comment" className="min-h-20" />
+              <DraftTextarea draftKey={draftKey(artifactId)} name="body" required maxLength={10000} placeholder="Add a comment (markdown)" aria-label="New comment" className="min-h-20" />
               <div className="flex justify-end"><Button size="sm" type="submit">Comment</Button></div>
             </ActionForm>
           </div>
@@ -421,9 +468,9 @@ function ThreadItem({ artifactId, thread: t, version, canComment, dispatch, onHi
         />
       )}
       {replying && (
-        <ActionForm action={actions.reply} className="grid gap-2" onSuccess={() => setReplying(false)}>
+        <ActionForm action={actions.reply} className="grid gap-2" onSuccess={() => { clearDraft(draftKey(artifactId, t.root.id)); setReplying(false); }}>
           <input type="hidden" name="commentId" value={t.root.id} />
-          <Textarea name="body" required maxLength={10000} placeholder="Reply" aria-label="Reply" className="min-h-16" autoFocus />
+          <DraftTextarea draftKey={draftKey(artifactId, t.root.id)} name="body" required maxLength={10000} placeholder="Reply" aria-label="Reply" className="min-h-16" autoFocus />
           <div className="flex justify-end gap-2">
             <Button type="button" variant="ghost" size="sm" onClick={() => setReplying(false)}>Cancel</Button>
             <Button size="sm" type="submit">Reply</Button>

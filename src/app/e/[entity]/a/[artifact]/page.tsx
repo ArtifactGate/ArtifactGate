@@ -1,6 +1,6 @@
 import { artifactTitle } from '@/web/titles';
 import Link from 'next/link';
-import { DownloadIcon, GitCompareIcon, RotateCcwIcon, SettingsIcon, Share2Icon } from 'lucide-react';
+import { DownloadIcon, GitCompareIcon, RotateCcwIcon, SettingsIcon, Share2Icon, HistoryIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Separator } from '@/components/ui/separator';
@@ -100,6 +100,9 @@ export default async function ArtifactPage({ params, searchParams }: PageProps<'
             )}
             <Button variant="outline" size="sm" asChild>
               <a href={`${self}/download?v=${version.number}`} download><DownloadIcon />Download</a>
+            </Button>
+            <Button variant="outline" size="sm" asChild>
+              <Link href={`${self}/activity`}><HistoryIcon />Activity</Link>
             </Button>
             <CommentsToggle openCount={openThreads} />
             {tagEditor && <TagEditor type="artifact" id={artifact.id} current={tags} {...tagEditor} action={setTagsForm} triggerSize="sm" />}
