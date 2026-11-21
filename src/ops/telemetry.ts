@@ -24,11 +24,14 @@ export function count(name: CounterName, attrs: Attributes = {}): void {
   made.counters[name].add(1, attrs);
 }
 
-/** Runs `fn` in a span; errors are recorded on it (message only) and rethrown. */
-export async function inSpan<T>(name: string, attrs: Attributes, fn: () => Promise<T>): Promise<T> {
+/** Runs `fn` in a span; errors are recorded on it (message only) and rethrown. `failed`: a result that is an error. */
+export async function inSpan<T>(name: string, attrs: Attributes, fn: () => Promise<T>, failed?: (r: T) => string | null): Promise<T> {
   return tracer.startActiveSpan(name, { attributes: attrs }, async (span) => {
     try {
-      return await fn();
+      const r = await fn();
+      const why = failed?.(r);
+      if (why) span.setStatus({ code: SpanStatusCode.ERROR, message: why });
+      return r;
     } catch (e) {
       span.setStatus({ code: SpanStatusCode.ERROR, message: e instanceof Error ? e.message.slice(0, 200) : 'error' });
       throw e;
@@ -39,48 +42,22 @@ export async function inSpan<T>(name: string, attrs: Attributes, fn: () => Promi
 }
 
 /**
- * Before anything leaves the process: content URLs carry access tokens (`/t/<token>/`) and callbacks carry codes in
- * query strings. Every string attribute gets the token cut out; URL-like ones lose their query string.
+ * Before anything leaves the process. Secrets travel in URLs here: content tokens (`/t/<token>/`, rewritten to
+ * `/content/<version>/<token>/`), reset / verify / invite tokens in paths, OIDC and OAuth codes in query strings.
+ * - every string (attributes, span names, status messages): token path segments → `[redacted]`
+ * - URL-like attributes lose their query string; `*query*` attributes are replaced whole (they hold it without `?`)
+ * - who sent it stays home: client address, peer address/port, user agent are dropped
  */
-const TOKEN_PATH = /\/t\/[A-Za-z0-9_-]{16,}(?=\/|$)/g;
+const TOKEN_SEGMENT = /\/(t|reset|verify|invite|content\/[^/?#\s]+)\/[A-Za-z0-9_.~-]{8,}(?=[/?#\s"]|$)/g;
+const DROP = new Set(['client.address', 'client.port', 'network.peer.address', 'network.peer.port', 'user_agent.original', 'http.user_agent', 'http.client_ip', 'net.peer.ip', 'net.peer.port']);
+export const scrubText = (s: string) => s.replace(TOKEN_SEGMENT, (_, p: string) => `/${p}/[redacted]`);
 export function scrubAttributes(attrs: Record<string, unknown>): void {
   for (const [k, v] of Object.entries(attrs)) {
+    if (DROP.has(k)) { delete attrs[k]; continue; }
     if (typeof v !== 'string') continue;
-    let s = v.replace(TOKEN_PATH, '/t/[redacted]');
-    if (/url|target|query|path|route/i.test(k)) s = s.replace(/\?[^]*$/, k.includes('query') ? '[redacted]' : '');
+    if (/query/i.test(k)) { attrs[k] = '[redacted]'; continue; }
+    let s = scrubText(v);
+    if (/url|target|path|route/i.test(k)) s = s.replace(/\?[^]*$/, '');
     attrs[k] = s;
   }
-}
-
-/** Started from src/instrumentation.ts (Node runtime only). null when not configured; else a flush-and-stop handle. */
-export async function startTelemetry(): Promise<{ shutdown: () => Promise<void> } | null> {
-  if (!process.env.OTEL_EXPORTER_OTLP_ENDPOINT) return null;
-  const [{ NodeSDK }, { OTLPTraceExporter }, { OTLPMetricExporter }, { PeriodicExportingMetricReader }, { resourceFromAttributes }, { HttpInstrumentation }, { PgInstrumentation }] = await Promise.all([
-    import('@opentelemetry/sdk-node'), import('@opentelemetry/exporter-trace-otlp-http'), import('@opentelemetry/exporter-metrics-otlp-http'),
-    import('@opentelemetry/sdk-metrics'), import('@opentelemetry/resources'), import('@opentelemetry/instrumentation-http'), import('@opentelemetry/instrumentation-pg'),
-  ]);
-  const otlp = new OTLPTraceExporter();
-  // Scrub on the way out (the SDK hands finished spans to the exporter; their attribute objects are plain).
-  const traceExporter: typeof otlp = Object.assign(Object.create(otlp), {
-    export: (spans: Parameters<typeof otlp.export>[0], done: Parameters<typeof otlp.export>[1]) => {
-      for (const s of spans) {
-        scrubAttributes(s.attributes as Record<string, unknown>);
-        for (const ev of s.events) if (ev.attributes) scrubAttributes(ev.attributes as Record<string, unknown>);
-      }
-      return otlp.export(spans, done);
-    },
-  });
-  const sdk = new NodeSDK({
-    resource: resourceFromAttributes({ 'service.name': process.env.OTEL_SERVICE_NAME || 'artifactgate' }),
-    traceExporter,
-    metricReaders: [new PeriodicExportingMetricReader({ exporter: new OTLPMetricExporter(), exportIntervalMillis: 60_000 })],
-    instrumentations: [
-      // Probes would drown everything else.
-      new HttpInstrumentation({ ignoreIncomingRequestHook: (req) => /^\/(healthz|readyz)\b/.test(req.url ?? '') }),
-      new PgInstrumentation({ enhancedDatabaseReporting: false }), // statements yes, parameter values no
-    ],
-  });
-  sdk.start();
-  process.once('SIGTERM', () => { void sdk.shutdown(); });
-  return { shutdown: () => sdk.shutdown() };
 }

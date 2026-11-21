@@ -80,14 +80,15 @@ function serializeDiff(files: FileDiff[]): { files: Record<string, unknown>[]; t
 /** One MCP server per request/actor; tools are thin wrappers over src/domain. */
 export function buildMcpServer(ctx: Ctx, actor: Actor): McpServer {
   const server = new McpServer({ name: 'artifactgate', version: '0.1.0' });
+  const outcomeOf = (r: Result) => (r.isError ? (/^([a-z_]+):/.exec(r.content[0]?.text ?? '')?.[1] ?? 'error') : 'ok');
   // Every tool call: a span named after the tool and a counter by outcome (no-ops unless OpenTelemetry is on).
   const registerTool = server.registerTool.bind(server);
   server.registerTool = ((name: string, config: unknown, handler: (...a: unknown[]) => Promise<Result>) =>
     registerTool(name, config as never, (async (...a: unknown[]) => inSpan(`mcp ${name}`, { 'mcp.tool': name }, async () => {
       const r = await handler(...a);
-      count('mcpCalls', { tool: name, outcome: r.isError ? (/^([a-z_]+):/.exec(r.content[0]?.text ?? '')?.[1] ?? 'error') : 'ok' });
+      count('mcpCalls', { tool: name, outcome: outcomeOf(r) });
       return r;
-    })) as never)) as typeof server.registerTool;
+    }, (r) => (outcomeOf(r) === 'internal_error' ? 'internal_error' : null))) as never)) as typeof server.registerTool;
 
   // Tool args are validated by each inputSchema (zod) inside the SDK before reaching here.
   // eslint-disable-next-line @typescript-eslint/no-explicit-any

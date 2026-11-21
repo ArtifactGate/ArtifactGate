@@ -1,17 +1,19 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import http from 'node:http';
-import { count, inSpan, scrubAttributes, startTelemetry } from '@/ops/telemetry';
+import { count, inSpan, scrubAttributes } from '@/ops/telemetry';
+import { startTelemetry } from '@/ops/telemetry-start';
 
 describe('telemetry scrubbing', () => {
-  it('cuts content tokens out of every string and query strings out of URL-like attributes', () => {
+  it('cuts tokens out of paths, drops query strings and client identity', () => {
     const a: Record<string, unknown> = {
       'url.path': '/t/AbCdEfGhIjKlMnOpQrStUvWx/index.html', 'url.full': 'http://v-1.c.localhost/t/AbCdEfGhIjKlMnOpQrStUvWx/?x=1',
-      'http.target': '/auth/callback?code=secret&state=s', 'url.query': 'code=secret', 'mcp.tool': 'publish_artifact', n: 3,
+      'http.target': '/reset/agr_SECRETRESETTOKEN12345', 'next.route': '/verify/agv_SECRETVERIFY99', other: 'see /invite/INVITESECRET123 and /content/v1/TOKENSECRETABC/x',
+      'url.query': 'code=secret&state=s', 'client.address': '203.0.113.9', 'user_agent.original': 'curl/8', 'mcp.tool': 'publish_artifact', n: 3,
     };
     scrubAttributes(a);
     expect(a).toEqual({
-      'url.path': '/t/[redacted]/index.html', 'url.full': 'http://v-1.c.localhost/t/[redacted]/', 'http.target': '/auth/callback',
-      'url.query': 'code=secret', 'mcp.tool': 'publish_artifact', n: 3,
+      'url.path': '/t/[redacted]/index.html', 'url.full': 'http://v-1.c.localhost/t/[redacted]/', 'http.target': '/reset/[redacted]',
+      'next.route': '/verify/[redacted]', other: 'see /invite/[redacted] and /content/v1/[redacted]/x', 'url.query': '[redacted]', 'mcp.tool': 'publish_artifact', n: 3,
     });
   });
 });

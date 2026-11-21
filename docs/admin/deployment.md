@@ -127,7 +127,8 @@ Logs are JSON lines on stdout (pino; `LOG_LEVEL`). For traces and metrics, point
 
 - **Traces:** Next.js routes and rendering, incoming HTTP (not `/healthz`/`/readyz`), Postgres queries (statements, not parameter values), and one span per MCP tool call (`mcp <tool>`).
 - **Metrics:** `artifactgate.mcp.calls` (by `tool`, `outcome`), `artifactgate.versions.created` (by `kind`), `artifactgate.rate_limit.refused` (by `limit`), `artifactgate.auth.failures` (by `kind`: `password`, `totp`, `totp_locked`), plus the SDK's HTTP metrics. Exported every 60 s.
-- **Redaction:** before anything leaves the server, content-link tokens (`/t/<token>/`) are replaced with `[redacted]` and query strings are dropped from URL attributes (sign-in codes live there). Request headers and bodies are never recorded. SQLite queries aren't traced (no instrumentation for it).
+- **Redaction:** before anything leaves the server, tokens in paths (content links `/t/<token>/`, `/reset/…`, `/verify/…`, `/invite/…`) become `[redacted]` in attributes, span names and error messages; query strings are dropped from URLs and query attributes are replaced (sign-in codes live there); client IP, peer address and user agent are not exported, and the resource carries only the service name (no host or process details). Request headers and bodies are never recorded. SQLite queries aren't traced (no instrumentation for it).
+- **Shutdown:** the image sets `NEXT_MANUAL_SIG_HANDLE=true` so the last spans and metrics are flushed (up to 5 s) before the process exits on SIGTERM. Running without the image, set it too if you use OpenTelemetry.
 
 ## Background jobs
 
