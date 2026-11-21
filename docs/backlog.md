@@ -25,7 +25,7 @@ Priority: **P1** = needed to run it for real / users will hit it soon · **P2** 
 - [x] P2 More MCP tools — done 2026-11-21: `diff_versions`, `delete_artifact`, `get_comment` / `edit_comment` / `delete_comment`, `create_project`, `capabilities` (+ `ag diff`, `delete`, `thread`, `edit-comment`, `delete-comment`, `project create`, `capabilities`); earlier: `list_versions`, `restore_version`, project rename/archive
 - [x] P2 Optimistic concurrency on update (`expected_version`: refuse if someone published in between) — done 2026-11-20 (version-tools)
 - [x] P2 Large uploads: staged upload (`begin_upload` → raw `PUT /api/uploads/<id>/files/<sha256>` or `upload_file` → `commit_upload`; sha256 per file, idempotency key, only missing contents sent; `ag` uses it over 4 MB)
-- [ ] P2 MCP OAuth 2.1 (protected-resource metadata, dynamic client registration) so agents log in without pasting tokens (our §11)
+- [x] P2 MCP OAuth 2.1 (protected-resource metadata, dynamic client registration) so agents log in without pasting tokens (our §11)
 - [x] P2 CLI: `ag login` (browser sign-in via loopback + PKCE → 90-day token, OS keychain with `--keychain`, named profiles), `ag logout`/`profiles`, `ag connect/doctor <claude|codex|cursor>` register and check the MCP entry
 - [ ] P3 Agent presence (avatar with activity state)
 - [ ] P3 WebMCP tools in the viewer (browser agents)

@@ -10,7 +10,9 @@ There are two ways in — use MCP when the agent supports it, the CLI otherwise.
 
 The MCP endpoint is `${APP_URL}/mcp` (Streamable HTTP, bearer token).
 
-**Quickest:** with the [`ag` CLI](#option-2-the-ag-cli) installed, `ag login --url https://ag.example.com` (approve in the browser), then `ag connect claude` (or `codex`, `cursor`) writes the entry below for you, and `ag doctor claude` checks it. Or by hand:
+**No token at all (OAuth):** clients that support MCP sign-in (Claude Code, Cursor, VS Code, the MCP inspector, …) only need the URL, e.g. `claude mcp add --transport http artifactgate https://ag.example.com/mcp`. On first use they open your browser: sign in, check where the result is sent, pick read or read-and-write, **Connect**. The app gets a 1-hour token that renews itself while it's used (up to 30 days idle); it is listed as `MCP: <app name>` under **Account settings → API tokens**, where **Revoke** disconnects it for good.
+
+**Quickest with a token:** with the [`ag` CLI](#option-2-the-ag-cli) installed, `ag login --url https://ag.example.com` (approve in the browser), then `ag connect claude` (or `codex`, `cursor`) writes the entry below for you, and `ag doctor claude` checks it. Or by hand:
 
 **Claude Code**
 ```sh

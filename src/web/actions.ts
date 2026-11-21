@@ -3,6 +3,7 @@ import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { createIdp, updateIdp } from '@/auth/idps';
 import { revokeUserSessions, SESSION_COOKIE, type SessionUser } from '@/auth/sessions';
+import { approveAuthorization, callbackUrl, OAuthError, parseAuthorizeRequest } from '@/auth/oauth';
 import { approveCliLogin, cliCallbackUrl, parseCliLoginParams } from '@/auth/cli-login';
 import { createApiToken, rotateApiToken, revokeApiToken, setTokenPermission } from '@/auth/tokens';
 import { createServiceAccount, createServiceToken, setServiceAccountActive } from '@/domain/service-accounts';
@@ -421,6 +422,27 @@ export async function createTokenForm(_: ActionState, fd: FormData) {
   return run(createTokenAction, fd, (r) => ({
     ok: 'Token created.', secret: { label: 'Token', value: r.token }, snippets: r.snippets,
   }));
+}
+
+/** /oauth/authorize: the signed-in user approves or denies an MCP client; the browser goes back to its redirect URI. */
+export async function oauthDecision(fd: FormData) {
+  'use server';
+  const params = Object.fromEntries([...fd.entries()].filter(([k, v]) => k.startsWith('q_') && typeof v === 'string').map(([k, v]) => [k.slice(2), v]));
+  const back = `/oauth/authorize?${new URLSearchParams(params as Record<string, string>)}`;
+  const ctx = await getCtx();
+  const user = await requireUser(back);
+  const parsed = await parseAuthorizeRequest(ctx, params);
+  if ('fatal' in parsed) redirect(back); // the page explains it
+  if ('redirect' in parsed) redirect(parsed.redirect);
+  if (fd.get('decision') !== 'approve') redirect(callbackUrl(ctx, parsed.ok.redirectUri, { error: 'access_denied', error_description: 'the user declined', state: parsed.ok.state }));
+  let target: string;
+  try {
+    target = await approveAuthorization(ctx, currentActor(user), parsed.ok, str(fd, 'scope') === 'read' ? 'read' : 'write');
+  } catch (e) {
+    if (!(e instanceof OAuthError)) throw e;
+    target = callbackUrl(ctx, parsed.ok.redirectUri, { error: e.error, error_description: e.description, state: parsed.ok.state });
+  }
+  redirect(target);
 }
 
 /** /cli/login: approve (mint a one-time code) or deny, then send the browser back to the CLI's loopback listener. */
