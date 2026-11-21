@@ -1,4 +1,9 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+/** Mail goes out un-awaited (no timing oracle): wait until exactly `n` have arrived instead of sleeping a fixed time. */
+const mails = (sent: unknown[], n: number) => vi.waitFor(() => expect(sent).toHaveLength(n), { timeout: 5000, interval: 10 });
+/** Waits until a mail carrying a /verify/ link has arrived (other mails, e.g. invites, may be there too). */
+const verifyMail = (sent: { text: string }[]) => vi.waitFor(() => expect(sent.some((m) => m.text.includes('/verify/'))).toBe(true), { timeout: 5000, interval: 10 });
 import { testCtx, seed } from './helpers/seed';
 import { adminResetLink, requestPasswordReset, resetPassword, sendVerification, verifyEmail } from '@/auth/password-reset';
 import { passwordLogin } from '@/auth/password-login';
@@ -48,7 +53,7 @@ describe('forgot / reset password', () => {
     const { ctx, id, email, ip, sent } = await setup({ mail: true });
     const s = await createSession(ctx, id);
     await requestPasswordReset(ctx, { email: email.toUpperCase(), ip });
-    await new Promise((r) => setTimeout(r, 20)); // mail is sent in the background
+    await mails(sent, 1); // mail is sent in the background
     expect(sent).toHaveLength(1);
     const token = linkIn(sent[0], 'reset');
     expect(token).toMatch(/^agr_/);
@@ -65,7 +70,7 @@ describe('forgot / reset password', () => {
     const { ctx, ip, sent } = await setup({ mail: true });
     await expect(requestPasswordReset(ctx, { email: 'ghost@x.com', ip })).resolves.toBeUndefined();
     await expect(requestPasswordReset(ctx, { email: 'garbage', ip })).resolves.toBeUndefined();
-    await new Promise((r) => setTimeout(r, 20));
+    await new Promise((r) => setTimeout(r, 100)); // nothing may arrive: give a background send time to show up
     expect(sent).toEqual([]);
   });
 
@@ -74,7 +79,7 @@ describe('forgot / reset password', () => {
     const url = await adminResetLink(ctx, { userId: 'boss' }, id);
     await ctx.db.updateTable('users').set({ status: 'deactivated' }).where('id', '=', id).execute();
     await requestPasswordReset(ctx, { email, ip });
-    await new Promise((r) => setTimeout(r, 20));
+    await new Promise((r) => setTimeout(r, 100)); // nothing may arrive: give a background send time to show up
     expect(sent).toEqual([]);
     await expect(resetPassword(ctx, { token: url.split('/reset/')[1], password: PW })).rejects.toThrow(/not valid/);
   });
@@ -83,10 +88,10 @@ describe('forgot / reset password', () => {
     const { ctx, email, sent } = await setup({ mail: true });
     const mine = `172.17.${n}.1`;
     for (let i = 0; i < 5; i++) await requestPasswordReset(ctx, { email, ip: mine });
-    await new Promise((r) => setTimeout(r, 20));
+    await mails(sent, 3);
     expect(sent).toHaveLength(3);
     for (let i = 0; i < 20; i++) await requestPasswordReset(ctx, { email, ip: `172.18.${n}.${i}` }); // a stranger, many IPs
-    await new Promise((r) => setTimeout(r, 20));
+    await mails(sent, 8);
     // Mailbox ceiling (10/hour per email) counts every request, the 2 refused ones above too: 5 more get through.
     expect(sent).toHaveLength(8);
   });
@@ -94,7 +99,7 @@ describe('forgot / reset password', () => {
   it('without a trusted client IP: 3 per hour per email', async () => {
     const { ctx, email, sent } = await setup({ mail: true });
     for (let i = 0; i < 5; i++) await requestPasswordReset(ctx, { email, ip: null });
-    await new Promise((r) => setTimeout(r, 20));
+    await mails(sent, 3);
     expect(sent).toHaveLength(3);
   });
 
@@ -244,7 +249,7 @@ describe('review fixes', async () => {
     const inv = await createInvite(ctx, { userId: 'boss' }, { email: 'nh2@corp.com', scope: 'entity', targetId: 'acme', role: 'member' });
     sent.length = 0;
     await createAccountFromInvite(ctx, { token: inv.url.split('/invite/')[1], name: 'N', password: PW });
-    await new Promise((r) => setTimeout(r, 20));
+    await mails(sent, 1);
     expect(sent.map((m) => m.to)).toEqual(['nh2@corp.com']);
     expect(linkIn(sent[0], 'verify')).toMatch(/^agv_/);
   });
@@ -254,7 +259,7 @@ describe('review fixes', async () => {
     await resetPassword(ctx, { token: (await adminResetLink(ctx, { userId: 'boss' }, id)).split('/reset/')[1], password: PW });
     expect(await verifiedAt(ctx, id)).toBeNull();
     await requestPasswordReset(ctx, { email, ip });
-    await new Promise((r) => setTimeout(r, 20));
+    await mails(sent, 1);
     await resetPassword(ctx, { token: linkIn(sent[0], 'reset'), password: 'another fine pass 9' });
     expect(await verifiedAt(ctx, id)).not.toBeNull();
   });
@@ -273,7 +278,7 @@ describe('audit: inviter pre-creating the invitee account', async () => {
     await t.ctx.db.insertInto('api_tokens').values({ id: 'tok-a', user_id: userId, name: 'x', token_hash: 'h-a', scope: 'write', entity_id: null, project_id: null, last_used_at: null, expires_at: null, revoked_at: null, created_at: now() }).execute();
     await t.ctx.db.insertInto('identity_providers').values({ id: 'p', kind: 'oidc', name: 'Evil', issuer: 'https://evil', client_id: 'c', client_secret_enc: 'x', enabled: 1, created_at: now() }).execute();
     await t.ctx.db.insertInto('identities').values({ id: 'idn-a', user_id: userId, provider_id: 'p', issuer: 'https://evil', subject: 's', email: 'victim@x.com', created_at: now() }).execute();
-    await new Promise((r) => setTimeout(r, 20)); // background verification mail
+    await verifyMail(t.sent); // background verification mail
     t.sent.length = 0;
     return { ...t, userId };
   };
@@ -294,7 +299,7 @@ describe('audit: inviter pre-creating the invitee account', async () => {
     const { ctx, userId, sent, ip } = await hijacked();
     const sid = (await createSession(ctx, userId)).cookieValue;
     await requestPasswordReset(ctx, { email: 'victim@x.com', ip });
-    await new Promise((r) => setTimeout(r, 20));
+    await mails(sent, 1);
     await resetPassword(ctx, { token: linkIn(sent[0], 'reset'), password: 'quiet lantern 77 orchard' });
     expect(await verifiedAt(ctx, userId)).not.toBeNull();
     expect(await passwordLogin(ctx, { email: 'victim@x.com', password: PW, ip })).toEqual({ refused: 'invalid' });
@@ -307,7 +312,7 @@ describe('audit: inviter pre-creating the invitee account', async () => {
     const { ctx, userId, sent, ip } = await hijacked();
     await ctx.db.updateTable('users').set({ email_verified_at: now() }).where('id', '=', userId).execute();
     await requestPasswordReset(ctx, { email: 'victim@x.com', ip });
-    await new Promise((r) => setTimeout(r, 20));
+    await mails(sent, 1);
     await resetPassword(ctx, { token: linkIn(sent[0], 'reset'), password: 'quiet lantern 77 orchard' });
     expect((await ctx.db.selectFrom('api_tokens').select('revoked_at').where('id', '=', 'tok-a').executeTakeFirstOrThrow()).revoked_at).toBeNull();
     expect(await ctx.db.selectFrom('identities').select('id').where('user_id', '=', userId).execute()).toHaveLength(1);
@@ -325,7 +330,7 @@ describe('audit: invite sign-up must not sweep other pending invites', async () 
     const mine = await createInvite(t.ctx, { userId: 'boss' }, { email: 'two@x.com', scope: 'entity', targetId: 'acme', role: 'member' });
     await createInvite(t.ctx, { userId: 'boss' }, { email: 'two@x.com', scope: 'entity', targetId: 'other', role: 'admin' });
     const { userId } = await createAccountFromInvite(t.ctx, { token: mine.url.split('/invite/')[1], name: 'T', password: PW });
-    await new Promise((r) => setTimeout(r, 20)); // background verification mail
+    await verifyMail(t.sent); // background verification mail
     t.sent.length = 0;
     return { ...t, userId };
   };
@@ -342,7 +347,7 @@ describe('audit: invite sign-up must not sweep other pending invites', async () 
   it('a first mailed reset also applies the waiting invites', async () => {
     const { ctx, userId, sent, ip } = await twoInvites();
     await requestPasswordReset(ctx, { email: 'two@x.com', ip });
-    await new Promise((r) => setTimeout(r, 20));
+    await mails(sent, 1);
     await resetPassword(ctx, { token: linkIn(sent[0], 'reset'), password: 'quiet lantern 77 orchard' });
     expect(await roles(ctx, userId)).toHaveLength(2);
   });
