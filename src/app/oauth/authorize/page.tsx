@@ -1,5 +1,4 @@
 import type { Metadata } from 'next';
-import { redirect } from 'next/navigation';
 import { PlugIcon } from 'lucide-react';
 import { canCreateTokens } from '@/auth/tokens';
 import { parseAuthorizeRequest } from '@/auth/oauth';
@@ -20,7 +19,6 @@ export default async function OAuthAuthorizePage({ searchParams }: PageProps<'/o
   const user = await requireUser(`/oauth/authorize?${new URLSearchParams(query)}`);
   const ctx = await getCtx();
   const parsed = await parseAuthorizeRequest(ctx, query);
-  if ('redirect' in parsed) redirect(parsed.redirect);
   if ('fatal' in parsed) {
     return (
       <AuthCard title="Can't connect this app" description="The sign-in request is not valid.">
@@ -40,6 +38,7 @@ export default async function OAuthAuthorizePage({ searchParams }: PageProps<'/o
       <div className="rounded-md border bg-muted/50 p-3 text-sm">
         Sign-in result goes to <strong className="break-all">{where}</strong>
         {dest.protocol === 'http:' && <span className="text-muted-foreground"> (an app on this computer)</span>}
+        {r.appScheme && <span className="text-muted-foreground"> (opens the “{r.appScheme}” app on this computer)</span>}
       </div>
       {!allowed && <Alert variant="destructive"><AlertDescription>API tokens are turned off for your account. Ask an instance admin.</AlertDescription></Alert>}
       <form action={oauthDecision} className="grid gap-3">

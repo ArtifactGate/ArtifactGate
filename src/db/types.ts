@@ -44,7 +44,8 @@ export interface ArtifactTagsTable { artifact_id: string; tag_id: string }
 export interface PasswordPeppersTable { version: number; fingerprint: string; created_at: string }
 export interface PasswordCredentialsTable { user_id: string; hash: string; pepper_version: number; updated_at: string }
 export interface OauthClientsTable { id: string; name: string; redirect_uris: string; created_at: string; last_used_at: string | null }
-export interface OauthCodesTable { code_hash: string; client_id: string; user_id: string; redirect_uri: string; challenge: string; scope: 'read' | 'write'; expires_at: string; used_at: string | null }
+export interface OauthCodesTable { code_hash: string; client_id: string; user_id: string; redirect_uri: string; challenge: string; scope: 'read' | 'write'; expires_at: string; used_at: string | null; family_id: string | null }
+export interface OauthFamiliesTable { id: string; client_id: string; user_id: string; created_at: string; revoked_at: string | null }
 export interface OauthRefreshTable { token_hash: string; family_id: string; client_id: string; user_id: string; api_token_id: string; scope: 'read' | 'write'; created_at: string; expires_at: string; used_at: string | null; revoked_at: string | null }
 export interface UploadsTable { id: string; user_id: string; idem_key: string | null; request_hash: string; target: string; files: string; status: 'open' | 'committing' | 'committed'; result: string | null; claimed_at: string | null; created_at: string; expires_at: string }
 export interface CliLoginsTable { code_hash: string; user_id: string; challenge: string; name: string; scope: 'read' | 'write'; created_at: string; expires_at: string; used_at: string | null }
@@ -100,6 +101,7 @@ export interface DB {
   oauth_clients: OauthClientsTable;
   oauth_codes: OauthCodesTable;
   oauth_refresh: OauthRefreshTable;
+  oauth_families: OauthFamiliesTable;
   instance_settings: InstanceSettingsTable;
   feedback_dispatches: FeedbackDispatchesTable;
 }

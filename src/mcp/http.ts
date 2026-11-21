@@ -66,7 +66,7 @@ export async function handleMcp(ctx: Ctx, req: Request): Promise<Response> {
   if (!actor) {
     if (ip) limits.mcpAuthFailPerIp.hit(ip);
     // MCP authorization: the pointer lets clients discover OAuth sign-in (RFC 9728 §5.1).
-    return json(401, { error: 'unauthorized' }, { 'www-authenticate': `Bearer realm="artifactgate", resource_metadata="${ctx.config.appUrl}/.well-known/oauth-protected-resource"` });
+    return json(401, { error: 'unauthorized' }, { 'www-authenticate': `Bearer realm="artifactgate", resource_metadata="${ctx.config.appUrl}/.well-known/oauth-protected-resource/mcp"` });
   }
   const perToken = limits.mcpPerToken.hit(actor.tokenId ?? actor.userId);
   if (!perToken.ok) return tooMany(perToken.retryAfterSec);

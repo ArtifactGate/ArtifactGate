@@ -23,10 +23,20 @@ async function readBody(req: Request): Promise<Record<string, unknown> | null> {
   return Object.fromEntries(new URLSearchParams(text));
 }
 
+/** IPv6 clients get a /64 each (one host usually owns the whole prefix). */
+export const ipBucket = (ip: string) => (ip.includes(':') ? ip.replace(/^\[|\]$/g, '').split(':').slice(0, 4).join(':') : ip);
+
 function limited(ctx: Ctx, req: Request, which: 'oauthRegisterPerIp' | 'oauthTokenPerIp'): Response | null {
+  const limits = limitsFor(ctx);
   const ip = clientIp(req.headers, ctx.config.clientIpHeader);
-  const r = ip ? limitsFor(ctx)[which].hit(ip) : { ok: true as const };
-  return r.ok ? null : json(429, { error: 'slow_down', error_description: 'too many requests' }, { 'retry-after': String(r.retryAfterSec) });
+  const tooMany = (s: number) => json(429, { error: 'slow_down', error_description: 'too many requests' }, { 'retry-after': String(s) });
+  // Registration is unauthenticated: a server-wide ceiling applies even when no client IP is known.
+  if (which === 'oauthRegisterPerIp') {
+    const g = limits.oauthRegisterGlobal.hit('all');
+    if (!g.ok) return tooMany(g.retryAfterSec);
+  }
+  const r = ip ? limits[which].hit(ipBucket(ip)) : { ok: true as const };
+  return r.ok ? null : tooMany(r.retryAfterSec);
 }
 
 const fail = (e: unknown) => {

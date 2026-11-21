@@ -30,5 +30,9 @@ export function proxy(req: NextRequest) {
     url.pathname = path.replace(/\/+$/, '');
     return NextResponse.redirect(url, 308);
   }
-  return NextResponse.next();
+  // App pages are never framed (consent pages above all: clickjacking, RFC 9700 §4.16). The content host sets its own.
+  const res = NextResponse.next();
+  res.headers.set('x-frame-options', 'DENY');
+  res.headers.set('content-security-policy', "frame-ancestors 'none'");
+  return res;
 }

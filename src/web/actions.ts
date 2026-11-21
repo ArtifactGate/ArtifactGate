@@ -433,7 +433,6 @@ export async function oauthDecision(fd: FormData) {
   const user = await requireUser(back);
   const parsed = await parseAuthorizeRequest(ctx, params);
   if ('fatal' in parsed) redirect(back); // the page explains it
-  if ('redirect' in parsed) redirect(parsed.redirect);
   if (fd.get('decision') !== 'approve') redirect(callbackUrl(ctx, parsed.ok.redirectUri, { error: 'access_denied', error_description: 'the user declined', state: parsed.ok.state }));
   let target: string;
   try {

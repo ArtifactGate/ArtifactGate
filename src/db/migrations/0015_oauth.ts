@@ -18,6 +18,15 @@ export async function up(db: Kysely<unknown>): Promise<void> {
     .addColumn('scope', 'text', (c) => c.notNull())
     .addColumn('expires_at', 'text', (c) => c.notNull())
     .addColumn('used_at', 'text')
+    .addColumn('family_id', 'text') // the sign-in it started: a replayed code revokes it
+    .execute();
+  // One row per sign-in: refreshes and revocation lock it, so a racing refresh can't outlive a revocation.
+  await db.schema.createTable('oauth_families')
+    .addColumn('id', 'text', (c) => c.primaryKey())
+    .addColumn('client_id', 'text', (c) => c.notNull().references('oauth_clients.id').onDelete('cascade'))
+    .addColumn('user_id', 'text', (c) => c.notNull().references('users.id').onDelete('cascade'))
+    .addColumn('created_at', 'text', (c) => c.notNull())
+    .addColumn('revoked_at', 'text')
     .execute();
   await db.schema.createTable('oauth_refresh')
     .addColumn('token_hash', 'text', (c) => c.primaryKey())
@@ -36,6 +45,7 @@ export async function up(db: Kysely<unknown>): Promise<void> {
 
 export async function down(db: Kysely<unknown>): Promise<void> {
   await db.schema.dropTable('oauth_refresh').execute();
+  await db.schema.dropTable('oauth_families').execute();
   await db.schema.dropTable('oauth_codes').execute();
   await db.schema.dropTable('oauth_clients').execute();
 }

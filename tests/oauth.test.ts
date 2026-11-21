@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import crypto from 'node:crypto';
 import type { Ctx } from '@/domain/ctx';
 import { approveAuthorization, parseAuthorizeRequest, pruneOauth } from '@/auth/oauth';
-import { handleRegister, handleToken, resourceMetadataResponse, serverMetadataResponse } from '@/auth/oauth-http';
+import { handleRegister, handleToken, ipBucket, resourceMetadataResponse, serverMetadataResponse } from '@/auth/oauth-http';
 import { authenticateBearer, listApiTokens, revokeApiToken, setTokenPermission } from '@/auth/tokens';
 import { handleMcp } from '@/mcp/http';
 import { seed, testCtx } from './helpers/seed';
@@ -51,11 +51,21 @@ describe('discovery', () => {
     expect(as).toMatchObject({ issuer: APP, token_endpoint: `${APP}/oauth/token`, registration_endpoint: `${APP}/oauth/register`, code_challenge_methods_supported: ['S256'], token_endpoint_auth_methods_supported: ['none'] });
     const r = await handleMcp(ctx, new Request(`${APP}/mcp`, { method: 'POST', body: '{}' }));
     expect(r.status).toBe(401);
-    expect(r.headers.get('www-authenticate')).toContain(`resource_metadata="${APP}/.well-known/oauth-protected-resource"`);
+    expect(r.headers.get('www-authenticate')).toContain(`resource_metadata="${APP}/.well-known/oauth-protected-resource/mcp"`);
   });
 });
 
 describe('registration', () => {
+  it('a full client table evicts the oldest never-used clients instead of locking everyone out; IPv6 is limited per /64', async () => {
+    const now = Date.now();
+    const rows = Array.from({ length: 10_000 }, (_, i) => ({ id: `old_${i}`, name: 'x', redirect_uris: '["https://a.example.com/cb"]', created_at: new Date(now - 86_400_000 + i).toISOString(), last_used_at: null }));
+    for (let i = 0; i < rows.length; i += 500) await ctx.db.insertInto('oauth_clients').values(rows.slice(i, i + 500)).execute();
+    expect((await register()).status).toBe(201);
+    expect(await ctx.db.selectFrom('oauth_clients').select('id').where('id', '=', 'old_0').executeTakeFirst()).toBeUndefined();
+    expect(ipBucket('2001:db8:1:2:aaaa:bbbb:cccc:dddd')).toBe(ipBucket('2001:db8:1:2:1:2:3:4'));
+    expect(ipBucket('203.0.113.7')).toBe('203.0.113.7');
+  });
+
   it('accepts https, loopback http and private schemes; refuses the rest', async () => {
     const ok = await register({ redirect_uris: ['https://app.example.com/cb', 'http://localhost/cb', 'cursor://anysphere.cursor-retrieval/oauth'] });
     expect(ok.status).toBe(201);
@@ -64,7 +74,11 @@ describe('registration', () => {
       const r = await register({ redirect_uris: bad });
       expect(r.status, JSON.stringify(bad)).toBe(400);
     }
-    expect((await (await register({ redirect_uris: ['https://a.example.com/cb'], token_endpoint_auth_method: 'client_secret_basic' })).json()).error).toBe('invalid_client_metadata');
+    // A confidential-client request is overridden to a public client, not refused (RFC 7591 §3.2.1).
+    expect(await (await register({ redirect_uris: ['https://a.example.com/cb'], token_endpoint_auth_method: 'client_secret_basic' })).json()).toMatchObject({ token_endpoint_auth_method: 'none' });
+    for (const bad of [['search-ms:query=x'], ['ms-msdt:/id'], ['shell:startup']]) expect((await register({ redirect_uris: bad })).status).toBe(400);
+    // Bidi / zero-width characters can't disguise the name on the consent page.
+    expect((await (await register({ client_name: 'Cla\u202Eude\u200B', redirect_uris: ['https://a.example.com/cb'] })).json()).client_name).toBe('Claude');
   });
 });
 
@@ -107,6 +121,28 @@ describe('authorize + token', () => {
     expect((await (await post(handleToken, { grant_type: 'refresh_token', refresh_token: s2.body.refresh_token, client_id: s2.client.client_id, scope: 'write' })).json()).error).toBe('invalid_scope');
   });
 
+  it('two refreshes of one token at once: the sign-in dies and nothing issued in the race stays usable', async () => {
+    for (let i = 0; i < 5; i++) {
+      const { client, body } = await signIn();
+      const refresh = () => post(handleToken, { grant_type: 'refresh_token', refresh_token: body.refresh_token, client_id: client.client_id }).then((r) => r.json());
+      const results = await Promise.all([refresh(), refresh()]);
+      for (const r of results.filter((x) => x.access_token)) {
+        expect(await authenticateBearer(ctx, `Bearer ${r.access_token}`)).toBeNull();
+        expect((await (await post(handleToken, { grant_type: 'refresh_token', refresh_token: r.refresh_token, client_id: client.client_id })).json()).error).toBe('invalid_grant');
+      }
+      expect(await authenticateBearer(ctx, `Bearer ${body.access_token}`)).toBeNull();
+    }
+  });
+
+  it('a replayed code revokes what its first use bought; rotation keeps one live access token per sign-in', async () => {
+    const { client, code, verifier, body } = await signIn();
+    const r1 = await (await post(handleToken, { grant_type: 'refresh_token', refresh_token: body.refresh_token, client_id: client.client_id })).json();
+    expect(await authenticateBearer(ctx, `Bearer ${body.access_token}`)).toBeNull(); // rotated away
+    expect(await authenticateBearer(ctx, `Bearer ${r1.access_token}`)).not.toBeNull();
+    expect((await (await post(handleToken, { grant_type: 'authorization_code', code, code_verifier: verifier, client_id: client.client_id })).json()).error).toBe('invalid_grant');
+    expect(await authenticateBearer(ctx, `Bearer ${r1.access_token}`)).toBeNull();
+  });
+
   it('revoking the access token under API tokens, or turning tokens off, ends refreshing', async () => {
     const a = await signIn();
     const tok = (await listApiTokens(ctx, { userId: 'm' })).find((t) => t.name === 'MCP: Claude Code' && !t.revokedAt)!;
@@ -122,10 +158,15 @@ describe('authorize + token', () => {
     expect(await parseAuthorizeRequest(ctx, { client_id: 'nope' })).toMatchObject({ fatal: expect.stringMatching(/Unknown client/) });
     const client = await (await register({ redirect_uris: ['https://app.example.com/cb'] })).json();
     expect(await parseAuthorizeRequest(ctx, { client_id: client.client_id, redirect_uri: 'https://evil.example.com/cb' })).toMatchObject({ fatal: expect.any(String) });
-    const noPkce = await parseAuthorizeRequest(ctx, { client_id: client.client_id, response_type: 'code', state: 's' });
-    expect('redirect' in noPkce && new URL(noPkce.redirect).searchParams.get('error')).toBe('invalid_request');
-    const badResource = await parseAuthorizeRequest(ctx, { client_id: client.client_id, response_type: 'code', code_challenge: pkce().challenge, code_challenge_method: 'S256', resource: 'https://other.example.com/mcp' });
-    expect('redirect' in badResource && new URL(badResource.redirect).searchParams.get('error')).toBe('invalid_target');
+    // Request errors before consent are shown on our page, never redirected to the (self-registered) client.
+    expect(await parseAuthorizeRequest(ctx, { client_id: client.client_id, response_type: 'code', state: 's' })).toMatchObject({ fatal: expect.stringMatching(/PKCE/) });
+    expect(await parseAuthorizeRequest(ctx, { client_id: client.client_id })).toMatchObject({ fatal: expect.stringMatching(/response_type/) });
+    expect(await parseAuthorizeRequest(ctx, { client_id: client.client_id, response_type: 'code', code_challenge: pkce().challenge, code_challenge_method: 'S256', resource: 'https://other.example.com/mcp' })).toMatchObject({ fatal: expect.stringMatching(/resource/) });
+    // Loopback: any port, but no fragment or userinfo smuggled in.
+    const loop = await (await register()).json();
+    for (const uri of ['http://127.0.0.1:1/callback#x', 'http://u@127.0.0.1:1/callback', 'http://localhost:1/callback']) {
+      expect(await parseAuthorizeRequest(ctx, { client_id: loop.client_id, redirect_uri: uri })).toMatchObject({ fatal: expect.any(String) });
+    }
     // Non-loopback redirects must match exactly (no port games).
     expect(await parseAuthorizeRequest(ctx, { client_id: client.client_id, redirect_uri: 'https://app.example.com:8443/cb' })).toMatchObject({ fatal: expect.any(String) });
   });
