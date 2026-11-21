@@ -11,7 +11,7 @@ import { adminResetLink, sendVerification } from '@/auth/password-reset';
 import { requireRole, type Target } from '@/domain/access';
 import type { Ctx } from '@/domain/ctx';
 import { addEntityMember, createEntity, removeEntityMember, requireEntityAdmin, updateEntitySettings } from '@/domain/entities';
-import { DomainError, InvalidInput } from '@/domain/errors';
+import { DomainError, Forbidden, InvalidInput } from '@/domain/errors';
 import { limitsFor } from '@/ops/rate-limit';
 import { createInvite, revokeInvite } from '@/domain/invites';
 import { deleteArtifact, moveArtifact, restoreArtifact, restoreVersion, type Version } from '@/domain/artifacts';
@@ -428,15 +428,16 @@ export async function cliLoginDecision(fd: FormData) {
   'use server';
   const p = parseCliLoginParams(Object.fromEntries(fd));
   if (!p) redirect('/cli/login');
+  const back = new URLSearchParams({ port: String(p.port), state: p.state, challenge: p.challenge, name: p.name });
   const ctx = await getCtx();
-  const user = await requireUser();
+  const user = await requireUser(`/cli/login?${back}`); // an expired session comes back to the same request
   if (fd.get('decision') !== 'approve') redirect(cliCallbackUrl(p, { error: 'access_denied' }));
   let code: string;
   try {
     code = await approveCliLogin(ctx, currentActor(user), { challenge: p.challenge, name: p.name, scope: str(fd, 'scope') || 'write' });
   } catch (e) {
     if (!(e instanceof DomainError)) throw e;
-    const back = new URLSearchParams({ port: String(p.port), state: p.state, challenge: p.challenge, name: p.name, error: e.message });
+    back.set('error', e instanceof Forbidden ? 'tokens_off' : 'invalid'); // a code: the page shows fixed text only
     redirect(`/cli/login?${back}`);
   }
   redirect(cliCallbackUrl(p, { code }));

@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import { TerminalIcon } from 'lucide-react';
 import { canCreateTokens } from '@/auth/tokens';
-import { cliLoginName, parseCliLoginParams } from '@/auth/cli-login';
+import { CLI_LOGIN_ERRORS, cliConfirmCode, cliLoginName, parseCliLoginParams } from '@/auth/cli-login';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { getCtx } from '@/runtime';
@@ -27,12 +27,16 @@ export default async function CliLoginPage({ searchParams }: PageProps<'/cli/log
   }
   const ctx = await getCtx();
   const allowed = await canCreateTokens(ctx, user.userId);
-  const error = typeof sp.error === 'string' ? sp.error.slice(0, 200) : null;
+  const error = typeof sp.error === 'string' && Object.hasOwn(CLI_LOGIN_ERRORS, sp.error) ? CLI_LOGIN_ERRORS[sp.error] : null;
   return (
     <AuthCard
       title="Sign in the ag CLI?"
-      description={<>Creates an API token named <strong>{cliLoginName(p.name)}</strong> for {user.email}, valid 90 days. Approve only if you just ran <code>ag login</code> on this computer.</>}
+      description={<>Creates an API token named <strong>{cliLoginName(p.name)}</strong> for {user.email}, valid 90 days. The computer name comes from the link and isn&apos;t verified.</>}
     >
+      <div className="rounded-md border bg-muted/50 p-3 text-center">
+        <div className="text-xs text-muted-foreground">Your terminal shows this code. Approve only if it matches.</div>
+        <div className="font-mono text-2xl font-semibold tracking-widest">{cliConfirmCode(p.state)}</div>
+      </div>
       {error && <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>}
       {!allowed && <Alert variant="destructive"><AlertDescription>API tokens are turned off for your account. Ask an instance admin.</AlertDescription></Alert>}
       <form action={cliLoginDecision} className="grid gap-3">

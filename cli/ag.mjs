@@ -91,7 +91,31 @@ const SINGLE = /\.(html|htm|md|markdown|txt)$/i; // files that can be a whole ar
 class Usage extends Error {}
 class Failure extends Error {}
 
-const configFile = (env) => path.join(env.XDG_CONFIG_HOME || path.join(env.HOME || os.homedir(), '.config'), 'artifactgate', 'config.json');
+// XDG: a relative XDG_CONFIG_HOME is ignored.
+const configFile = (env) => path.join(env.XDG_CONFIG_HOME && path.isAbsolute(env.XDG_CONFIG_HOME) ? env.XDG_CONFIG_HOME : path.join(env.HOME || os.homedir(), '.config'), 'artifactgate', 'config.json');
+
+/** Same derivation as cliConfirmCode on the server: shown in the terminal and on the approval page. */
+const confirmCode = (state) => {
+  const h = crypto.createHash('sha256').update(`ag-login:${state}`).digest('hex').slice(0, 8).toUpperCase();
+  return `${h.slice(0, 4)}-${h.slice(4)}`;
+};
+const redact = (s) => String(s ?? '').replace(/ag_[A-Za-z0-9_-]+/g, 'ag_…');
+
+/** Atomic private write: a 0600 temp file next to the target (through symlinks), then rename over it. */
+async function writePrivate(file, text) {
+  let target = file;
+  try { target = await fs.realpath(file); } catch (e) { if (e.code !== 'ENOENT') throw e; }
+  await fs.mkdir(path.dirname(target), { recursive: true, mode: 0o700 });
+  const tmp = `${target}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`;
+  try {
+    await fs.writeFile(tmp, text, { mode: 0o600, flag: 'wx' }); // wx: never reuse a file someone else made
+    await fs.rename(tmp, target);
+  } catch (e) {
+    await fs.rm(tmp, { force: true });
+    throw e;
+  }
+  return target;
+}
 
 /** {default, profiles: {name: {url, token?, keychain?}}}; the old single {url, token} file is profile "default". */
 function normalizeConfig(c) {
@@ -101,13 +125,7 @@ function normalizeConfig(c) {
 }
 
 async function defaultWriteConfig(env, cfg) {
-  const file = configFile(env);
-  await fs.mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
-  const tmp = `${file}.${process.pid}.tmp`;
-  await fs.writeFile(tmp, `${JSON.stringify(cfg, null, 2)}\n`, { mode: 0o600 });
-  await fs.chmod(tmp, 0o600); // an existing umask/ACL shouldn't widen it
-  await fs.rename(tmp, file);
-  return file;
+  return writePrivate(configFile(env), `${JSON.stringify(cfg, null, 2)}\n`);
 }
 
 /** OS credential store via its own CLI: macOS `security`, Linux `secret-tool` (libsecret). Windows: not yet. */
@@ -119,10 +137,11 @@ const runner = (io) => io.exec ?? ((cmd, args, input) => new Promise((resolve, r
 function keychain(io) {
   const run = runner(io);
   const platform = io.platform ?? process.platform;
-  const fail = (what) => (e) => { throw new Failure(`keychain ${what} failed: ${e.code === 'ENOENT' ? `${platform === 'darwin' ? 'security' : 'secret-tool'} not found` : e.message}`); };
+  // Never e.message: Node puts the whole argv in it, and macOS `security -w` has the token there.
+  const fail = (what) => (e) => { throw new Failure(`keychain ${what} failed: ${e.code === 'ENOENT' ? `${platform === 'darwin' ? 'security' : 'secret-tool'} not found` : redact(String(e.stderr ?? '').trim().split('\n')[0]) || `exit ${e.code ?? '?'}`}`); };
   if (platform === 'darwin') {
     return {
-      // ponytail: `security -w <token>` puts the token on this process's argv for a moment (same-user visible).
+      // ponytail: `security -w <token>` puts the token on argv while it runs (ps shows argv to other local users).
       set: (p, token) => run('security', ['add-generic-password', '-U', '-s', SERVER, '-a', p, '-w', token]).catch(fail('write')),
       get: async (p) => (await run('security', ['find-generic-password', '-s', SERVER, '-a', p, '-w']).catch(fail('read'))).trim(),
       del: (p) => run('security', ['delete-generic-password', '-s', SERVER, '-a', p]).catch(() => {}),
@@ -254,18 +273,72 @@ const readJsonFile = async (file) => {
   try { text = await fs.readFile(file, 'utf8'); } catch (e) { if (e.code === 'ENOENT') return {}; throw e; }
   try { return JSON.parse(text); } catch { throw new Failure(`${file} is not valid JSON: fix it, or use --print and add the entry by hand`); }
 };
-const writePrivate = async (file, text) => {
-  await fs.mkdir(path.dirname(file), { recursive: true });
-  await fs.writeFile(file, text, { mode: 0o600 });
-  await fs.chmod(file, 0o600);
-};
-/** Codex config.toml without our [mcp_servers.artifactgate] table (and its sub-tables); everything else kept as is. */
+/**
+ * Codex config.toml without our [mcp_servers.artifactgate] table (and its sub-tables); every other byte kept.
+ * A small line scanner: table headers with bare/"quoted"/'literal' keys, multi-line strings skipped. If the server
+ * is defined any other way (dotted keys, inline table) it throws instead of guessing: appending would duplicate it.
+ */
+function parseKeyPath(src, i, stop) {
+  const keys = [];
+  for (;;) {
+    while (src[i] === ' ' || src[i] === '\t') i++;
+    let k;
+    if (src[i] === '"') {
+      k = '';
+      for (i++; i < src.length && src[i] !== '"'; i++) {
+        if (src[i] === '\\') { i++; k += src[i] === 'u' || src[i] === 'U' ? '?' : src[i]; } else k += src[i];
+      }
+      if (src[i] !== '"') return null;
+      i++;
+    } else if (src[i] === "'") {
+      const j = src.indexOf("'", i + 1);
+      if (j < 0) return null;
+      k = src.slice(i + 1, j);
+      i = j + 1;
+    } else {
+      const m = /^[A-Za-z0-9_-]+/.exec(src.slice(i));
+      if (!m) return null;
+      k = m[0];
+      i += k.length;
+    }
+    keys.push(k);
+    while (src[i] === ' ' || src[i] === '\t') i++;
+    if (src[i] === '.') { i++; continue; }
+    return stop.includes(src[i]) ? { keys, end: i } : null;
+  }
+}
+const ML = ['"""', "'''"];
 function withoutCodexEntry(toml) {
+  const ours = (keys) => keys[0] === 'mcp_servers' && keys[1] === SERVER;
   const out = [];
   let skipping = false;
+  let table = [];
+  let ml = null; // open multi-line string delimiter
   for (const line of toml.split('\n')) {
-    const header = /^\s*\[\[?([^\]]+)\]\]?\s*(#.*)?$/.exec(line);
-    if (header) skipping = header[1].trim() === `mcp_servers.${SERVER}` || header[1].trim().startsWith(`mcp_servers.${SERVER}.`);
+    if (ml) {
+      if (line.split(ml).length % 2 === 0) ml = null; // an odd number of delimiters closes it
+      if (!skipping) out.push(line);
+      continue;
+    }
+    const t = line.trimStart();
+    if (t.startsWith('[')) {
+      const k = parseKeyPath(t, t.startsWith('[[') ? 2 : 1, [']']);
+      if (k) {
+        table = k.keys;
+        skipping = ours(table);
+        if (!skipping) out.push(line);
+        continue;
+      }
+    }
+    const k = t && !t.startsWith('#') ? parseKeyPath(t, 0, ['=']) : null;
+    if (k) {
+      const full = [...table, ...k.keys];
+      const rest = t.slice(k.end + 1);
+      if (!skipping && (ours(full) || (full.length === 1 && full[0] === 'mcp_servers' && rest.includes(SERVER)))) {
+        throw new Failure(`${SERVER} is already defined in Codex's config.toml in a form ag can't rewrite: remove it by hand, or use --print`);
+      }
+      for (const d of ML) if (rest.split(d).length === 2) { ml = d; break; } // opens and doesn't close on this line
+    }
     if (!skipping) out.push(line);
   }
   return out.join('\n').replace(/\n*$/, '\n');
@@ -300,6 +373,9 @@ export async function main(argv, io = {}) {
       const prof = cfg.profiles[name];
       if ((o.profile || env.AG_PROFILE) && !prof) throw new Usage(`no profile "${name}": see "ag profiles", or run "ag login --profile ${name}"`);
       if (prof) {
+        const norm = (u) => String(u ?? '').replace(/\/+$/, '');
+        // A profile's token only ever goes to that profile's server.
+        if (!token && url && norm(url) !== norm(prof.url)) throw new Usage(`profile "${name}" is for ${prof.url}, not ${url}: pass --token (or AG_TOKEN), or drop --url`);
         url ??= prof.url;
         if (!token) token = prof.keychain ? await keychain(io).get(name) : prof.token;
         source ??= `profile ${name}`;
@@ -355,7 +431,7 @@ export async function main(argv, io = {}) {
       let got;
       try {
         const link = `${url}/cli/login?${new URLSearchParams({ port: String(wait.port), state, challenge, name: io.hostname ?? os.hostname() })}`;
-        stderr(`Sign in and approve in the browser${o['no-browser'] ? '' : ' (opening it now)'}:\n  ${link}\n`);
+        stderr(`Sign in and approve in the browser${o['no-browser'] ? '' : ' (opening it now)'}:\n  ${link}\nThe page must show the code ${confirmCode(state)}.\n`);
         if (!o['no-browser']) (io.openBrowser ?? openBrowser)(link);
         got = await wait.result;
       } finally {
@@ -370,6 +446,7 @@ export async function main(argv, io = {}) {
       }
       const body = await res.json().catch(() => ({}));
       if (!res.ok || typeof body.token !== 'string') throw new Failure(`sign-in failed: ${body.error ?? `HTTP ${res.status}`}`);
+      Object.assign(cfg, normalizeConfig(await readConfig())); // re-read: the browser step can take minutes
       const prev = cfg.profiles[name];
       if (o.keychain) {
         await keychain(io).set(name, body.token);
@@ -380,7 +457,10 @@ export async function main(argv, io = {}) {
       }
       cfg.default ??= name;
       const file = await writeConfig(cfg);
-      print({ profile: name, url, default: cfg.default === name, token_name: body.name, scope: body.scope, expires_at: body.expiresAt, stored: o.keychain ? 'keychain' : file });
+      print({
+        profile: name, url, default: cfg.default === name, token_name: body.name, scope: body.scope, expires_at: body.expiresAt, stored: o.keychain ? 'keychain' : file,
+        ...(prev ? { note: 'the profile\'s previous token still works until it expires: revoke it in Settings › API tokens' } : {}),
+      });
       return 0;
     },
 
@@ -430,11 +510,17 @@ export async function main(argv, io = {}) {
         return 0;
       }
       const json = JSON.stringify({ type: 'http', url: mcpUrl, headers: { Authorization: auth } });
+      // ponytail: the token is on `claude`'s argv while it runs (ps shows argv to other local users): on a shared
+      // machine use --print and add the entry yourself.
       const args = ['mcp', 'add-json', '--scope', 'user', SERVER, json];
       if (o.print) { print({ agent, command: ['claude', ...args] }); return 0; }
+      if ((io.platform ?? process.platform) === 'win32') throw new Usage('on Windows, run "ag connect claude --print" and paste the command (claude is a .cmd shim ag can\'t start without a shell)');
       const run = runner(io);
-      await run('claude', ['mcp', 'remove', '--scope', 'user', SERVER]).catch(() => {}); // replace an older entry
-      await run('claude', args).catch((e) => { throw new Failure(e.code === 'ENOENT' ? 'claude not found on PATH: install Claude Code, or use --print' : `claude mcp add-json failed: ${String(e.message).split('\n')[0].replace(/ag_[A-Za-z0-9_-]+/g, 'ag_…')}`); });
+      const removed = await run('claude', ['mcp', 'remove', '--scope', 'user', SERVER]).then(() => true, () => false); // replace an older entry
+      await run('claude', args).catch((e) => {
+        if (e.code === 'ENOENT') throw new Failure('claude not found on PATH: install Claude Code, or use --print');
+        throw new Failure(`claude mcp add-json failed (${redact(String(e.stderr ?? '').trim().split('\n')[0]) || `exit ${e.code ?? '?'}`})${removed ? '; the previous artifactgate entry was removed: run ag connect claude again' : ''}`);
+      });
       print({ connected: agent, server: SERVER, url: mcpUrl, where: 'Claude Code user config (claude mcp list)', next: 'start a new Claude Code session' });
       return 0;
     },

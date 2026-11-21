@@ -34,6 +34,22 @@ export function parseCliLoginParams(q: Record<string, unknown>): CliLoginParams 
   return { port, state, challenge, name: one(q.name).slice(0, 200) };
 }
 
+/**
+ * Short code shown both by `ag login` in the terminal and on the approval page, so the person can see the page
+ * belongs to the login they started (a link someone else made shows a code their terminal never printed).
+ * The CLI derives it the same way (cli/ag.mjs).
+ */
+export function cliConfirmCode(state: string): string {
+  const h = crypto.createHash('sha256').update(`ag-login:${state}`).digest('hex').slice(0, 8).toUpperCase();
+  return `${h.slice(0, 4)}-${h.slice(4)}`;
+}
+
+/** Errors the approval page shows: fixed texts by code, never text from the URL. */
+export const CLI_LOGIN_ERRORS: Record<string, string> = {
+  tokens_off: 'API tokens are turned off for your account. Ask an instance admin.',
+  invalid: 'This login request is not valid any more. Run ag login again.',
+};
+
 /** Where the browser goes back to: always the loopback address, never a host from the request. */
 export function cliCallbackUrl(p: CliLoginParams, result: { code: string } | { error: string }): string {
   const u = new URL(`http://127.0.0.1:${p.port}/callback`);

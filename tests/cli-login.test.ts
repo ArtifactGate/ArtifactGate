@@ -5,7 +5,8 @@ import os from 'node:os';
 import path from 'node:path';
 import type { Ctx } from '@/domain/ctx';
 import { handleMcp } from '@/mcp/http';
-import { approveCliLogin, cliCallbackUrl, exchangeCliLogin, parseCliLoginParams } from '@/auth/cli-login';
+import { approveCliLogin, cliCallbackUrl, cliConfirmCode, exchangeCliLogin, parseCliLoginParams } from '@/auth/cli-login';
+import { runGc } from '@/jobs/gc';
 import { authenticateBearer, setTokenPermission } from '@/auth/tokens';
 import { Forbidden, InvalidInput } from '@/domain/errors';
 import { main } from '../cli/ag.mjs';
@@ -63,6 +64,12 @@ describe('cli login codes', () => {
     await setTokenPermission(ctx, { userId: 'root' }, 'm', false);
     await expect(exchangeCliLogin(ctx, { code, verifier })).rejects.toBeInstanceOf(InvalidInput);
     await expect(approveCliLogin(ctx, { userId: 'm' }, { challenge, name: '', scope: 'write' })).rejects.toBeInstanceOf(Forbidden);
+  });
+
+  it('gc drops codes a day after they expired', async () => {
+    await approveCliLogin(ctx, { userId: 'm' }, { challenge: pkce().challenge, name: '', scope: 'read' });
+    await runGc(ctx, Date.now() + 2 * 86_400_000);
+    expect(await ctx.db.selectFrom('cli_logins').selectAll().execute()).toEqual([]);
   });
 
   it('login links: loopback port, state and challenge are checked; the callback is always 127.0.0.1', () => {
@@ -151,6 +158,28 @@ describe('ag login / profiles / logout', () => {
     expect((await ag(['entities'])).code).toBe(0);
   });
 
+  it('prints the confirmation code the approval page shows; a profile token never goes to another URL', async () => {
+    let shown = '';
+    const r = await ag(['login', '--url', 'http://localhost:3000'], { openBrowser: (link: string) => { shown = cliConfirmCode(new URL(link).searchParams.get('state')!); browser()(link); } } as never);
+    expect(shown).toMatch(/^[0-9A-F]{4}-[0-9A-F]{4}$/);
+    expect(r.err).toContain(`must show the code ${shown}`);
+    const other = await ag(['entities', '--url', 'https://evil.example.com']);
+    expect(other.code).toBe(2);
+    expect(other.err).toMatch(/profile "default" is for http:\/\/localhost:3000/);
+    const again = await ag(['login'], { openBrowser: browser() } as never); // URL remembered; old token mentioned
+    expect(again.json().note).toMatch(/previous token still works/);
+  });
+
+  it('macOS keychain failures never echo the token (Node puts argv in the error message)', async () => {
+    const exec = async (_cmd: string, args: string[]) => {
+      throw Object.assign(new Error(`Command failed: security ${args.join(' ')}`), { code: 51, stderr: 'security: SecKeychainItemCreateFromContent: User interaction is not allowed.\n' });
+    };
+    const r = await ag(['login', '--url', 'http://localhost:3000', '--keychain'], { openBrowser: browser(), exec, platform: 'darwin' } as never);
+    expect(r.code).toBe(1);
+    expect(r.err).toMatch(/keychain write failed: security: SecKeychainItemCreateFromContent/);
+    expect(r.err).not.toMatch(/ag_[A-Za-z0-9]/);
+  });
+
   it('--keychain keeps the token in the OS store (secret-tool on Linux), not in the file', async () => {
     const store = new Map<string, string>();
     const exec = async (cmd: string, args: string[], input?: string) => {
@@ -206,6 +235,24 @@ describe('ag connect / doctor', () => {
     const toml = await fs.readFile(file, 'utf8');
     expect(toml).toBe(`model = "o4"\n\n[mcp_servers.other]\ncommand = "x"\n\n[mcp_servers.artifactgate]\nurl = "http://localhost:3000/mcp"\nhttp_headers = { Authorization = "Bearer ${token}" }\n`);
     expect((await ag(['doctor', 'codex'], { env: env(token) })).code).toBe(0);
+  });
+
+  it('codex: quoted keys, brackets in keys and multi-line strings survive; other forms of our entry are refused', async () => {
+    const file = path.join(dir, 'home', '.codex', 'config.toml');
+    await fs.mkdir(path.dirname(file), { recursive: true });
+    const keep = '[projects."/home/me/[wip]"]\ntrust_level = "trusted"\n\n[notes]\ntext = \"\"\"\n[mcp_servers.artifactgate]\nnot a table\n\"\"\"\n';
+    await fs.writeFile(file, `[mcp_servers."artifactgate"]\r\nurl = "https://old/mcp"\r\n\n${keep}`);
+    expect((await ag(['connect', 'codex'], { env: env(token) })).code).toBe(0);
+    const toml = await fs.readFile(file, 'utf8');
+    expect(toml.startsWith(keep)).toBe(true);
+    expect(toml).not.toContain('https://old/mcp');
+    expect(toml.match(/\[mcp_servers\.artifactgate\]/g)).toHaveLength(2); // ours + the one inside the string
+    for (const other of ['mcp_servers.artifactgate.url = "x"\n', '[mcp_servers]\nartifactgate = { url = "x" }\n', 'mcp_servers = { artifactgate = { url = "x" } }\n']) {
+      await fs.writeFile(file, other);
+      const r = await ag(['connect', 'codex'], { env: env(token) });
+      expect(r.err).toMatch(/can't rewrite/);
+      expect(await fs.readFile(file, 'utf8')).toBe(other);
+    }
   });
 
   it('claude: replaces the user-scope entry through the claude CLI; doctor reports a bad token', async () => {
