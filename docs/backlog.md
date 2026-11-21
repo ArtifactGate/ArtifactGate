@@ -22,7 +22,7 @@ Priority: **P1** = needed to run it for real / users will hit it soon · **P2** 
 
 ### Agent integration
 - [x] P1 **Send feedback to the agent**: "Send to agent" on threads → dispatch queue the agent picks up (`0010_feedback_dispatches`, timed claim leases, cancel/undo, viewer inline disclosure UI, `list_dispatches` / `claim_dispatch` / `complete_dispatch` MCP tools, `ag inbox` / `claim` / `done` CLI, plus pending dispatch nudges in `get_artifact` & `list_comments`; done 2026-11-20).
-- [ ] P2 More MCP tools: ~~version list~~, diff between versions, ~~restore a version as current~~ (done 2026-11-20: `list_versions`, `restore_version`), delete artifact, get/update/delete a single comment, project create, ~~project rename~~ (done 2026-11-20 with archive/unarchive), capabilities (limits + enabled features)
+- [x] P2 More MCP tools — done 2026-11-21: `diff_versions`, `delete_artifact`, `get_comment` / `edit_comment` / `delete_comment`, `create_project`, `capabilities` (+ `ag diff`, `delete`, `thread`, `edit-comment`, `delete-comment`, `project create`, `capabilities`); earlier: `list_versions`, `restore_version`, project rename/archive
 - [x] P2 Optimistic concurrency on update (`expected_version`: refuse if someone published in between) — done 2026-11-20 (version-tools)
 - [ ] P2 Large uploads: staged upload (create → put files → commit, sha256 per file, idempotency key) instead of one JSON body (current cap is the JSON envelope)
 - [ ] P2 MCP OAuth 2.1 (protected-resource metadata, dynamic client registration) so agents log in without pasting tokens (our §11)

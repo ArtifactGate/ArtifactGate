@@ -150,6 +150,22 @@ describe('ag cli', () => {
 
   });
 
+  it('diff, thread, edit/delete comment, project create, capabilities, delete', async () => {
+    const md = path.join(dir, 'd.md');
+    await fs.writeFile(md, '# a');
+    const { artifact_id } = (await ag(['publish', md, '--entity', 'acme', '--title', 'D'])).json();
+    await fs.writeFile(md, '# b');
+    await ag(['update', artifact_id, md]);
+    expect((await ag(['diff', artifact_id, '1'])).json().files[0].diff).toContain('+# b');
+    const { comment_id } = (await ag(['comment', artifact_id, 'hey'])).json();
+    expect((await ag(['edit-comment', comment_id, 'hey there'])).code).toBe(0);
+    expect((await ag(['thread', comment_id])).json()).toMatchObject({ body: 'hey there' });
+    expect((await ag(['delete-comment', comment_id])).code).toBe(0);
+    expect((await ag(['project', 'create', 'acme', 'Side Quest'])).json()).toMatchObject({ project: 'side-quest' });
+    expect((await ag(['capabilities'])).json().kinds.file).toBeTruthy();
+    expect((await ag(['delete', artifact_id])).json()).toMatchObject({ deleted: true });
+  });
+
   it('runs the comment loop', async () => {
     const md = path.join(dir, 'p.md');
     await fs.writeFile(md, '# plan text');

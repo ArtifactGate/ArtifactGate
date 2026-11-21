@@ -17,6 +17,7 @@ Usage: ag <command> [args] [options]
   search <query> [--entity e] [--limit n]    Search titles and artifact content
   projects <entity> [--tag t]... [--any] [--archived]
                                              Projects in an entity (--archived: include archived)
+  project create <entity> <name>             Create a project (you own it)
   project rename <entity> <project> <name>   Rename a project (slug and links stay)
   project archive|unarchive <entity> <project>
                                              Archived = hidden, no new artifacts or versions
@@ -28,6 +29,8 @@ Usage: ag <command> [args] [options]
                                              Publish a new version (--expect: refuse unless
                                              vn is still the latest)
   versions <artifact_id>                     Every version, newest first
+  diff <artifact_id> <from> [to]             What changed between versions (to: latest)
+  delete <artifact_id>                       Delete (restorable for 30 days)
   restore <artifact_id> <version> [--expect n]
                                              Make an old version current (as a new version)
   get <artifact_id> [--version n]            Metadata, files and entry text
@@ -39,6 +42,9 @@ Usage: ag <command> [args] [options]
                                              Start a thread (optionally pinned to a quote)
   reply <comment_id> <body>                  Reply to a thread
   resolve <comment_id> [--reopen]            Resolve (or reopen) a thread
+  thread <comment_id>                        One thread (any comment id in it)
+  edit-comment <comment_id> <body>           Change your comment
+  delete-comment <comment_id>                Delete your comment
   inbox [--entity e] [--project p] [--artifact id] [--status s] [--limit n]
                                              Queued agent feedback dispatches
   claim [dispatch_id] [--entity e] [--project p] [--artifact id] [--lease sec]
@@ -47,6 +53,7 @@ Usage: ag <command> [args] [options]
                                              Mark a feedback dispatch completed
   tags project <slug> --entity e [tag...]    Replace a project's tags (no tags = remove all)
   tags artifact <artifact_id> [tag...]       Replace an artifact's tags (no tags = remove all)
+  capabilities                               Upload limit, kinds, rate limits, features
   tools                                      Raw MCP tool list
 
 Connection: --url/--token, else AG_URL/AG_TOKEN, else ~/.config/artifactgate/config.json
@@ -162,10 +169,14 @@ export async function main(argv, io = {}) {
       case 'projects': call = ['list_projects', { entity: need(pos[0], '<entity>'), ...tagFilter(o), ...(o.archived ? { include_archived: true } : {}) }]; break;
       case 'project': {
         const [sub, entity, project, name] = pos;
+        if (sub === 'create') {
+          call = ['create_project', { entity: need(entity, '<entity>'), name: need(project, '<name>') }];
+          break;
+        }
         const ref = { entity: need(entity, '<entity>'), project: need(project, '<project>') };
         if (sub === 'rename') call = ['rename_project', { ...ref, name: need(name, '<name>') }];
         else if (sub === 'archive' || sub === 'unarchive') call = [`${sub}_project`, ref];
-        else throw new Usage('project rename|archive|unarchive <entity> <project> [name]');
+        else throw new Usage('project create <entity> <name> | rename|archive|unarchive <entity> <project> [name]');
         break;
       }
       case 'list': call = ['list_artifacts', { entity: need(pos[0], '<entity>'), ...(o.project ? { project: o.project } : {}), ...tagFilter(o) }]; break;
@@ -195,6 +206,15 @@ export async function main(argv, io = {}) {
         break;
       }
       case 'versions': call = ['list_versions', { artifact_id: need(pos[0], '<artifact_id>') }]; break;
+      case 'diff': {
+        const pn = (v, name) => { const n = Number(v); if (!Number.isInteger(n) || n < 1) throw new Usage(`<${name}> must be a version number`); return n; };
+        const from = pn(need(pos[1], '<from>'), 'from');
+        const to = pos[2] === undefined ? undefined : pn(pos[2], 'to');
+        if (to !== undefined && from >= to) throw new Usage('<from> must be older than <to>');
+        call = ['diff_versions', { artifact_id: need(pos[0], '<artifact_id>'), from, to }];
+        break;
+      }
+      case 'delete': call = ['delete_artifact', { artifact_id: need(pos[0], '<artifact_id>') }]; break;
       case 'restore':
         call = ['restore_version', { artifact_id: need(pos[0], '<artifact_id>'), version: int(need(pos[1], '<version>'), 'version'), expected_version: int(o.expect, 'expect') }];
         break;
@@ -212,6 +232,10 @@ export async function main(argv, io = {}) {
       }
       case 'reply': call = ['reply_comment', { comment_id: need(pos[0], '<comment_id>'), body: need(pos[1], '<body>') }]; break;
       case 'resolve': call = ['resolve_comment', { comment_id: need(pos[0], '<comment_id>'), resolved: !o.reopen }]; break;
+      case 'thread': call = ['get_comment', { comment_id: need(pos[0], '<comment_id>') }]; break;
+      case 'edit-comment': call = ['edit_comment', { comment_id: need(pos[0], '<comment_id>'), body: need(pos[1], '<body>') }]; break;
+      case 'delete-comment': call = ['delete_comment', { comment_id: need(pos[0], '<comment_id>') }]; break;
+      case 'capabilities': call = ['capabilities', {}]; break;
       case 'inbox':
         if (o.status && !['pending', 'queued', 'claimed', 'done', 'canceled', 'all'].includes(o.status)) {
           throw new Usage('--status must be pending, queued, claimed, done, canceled or all');

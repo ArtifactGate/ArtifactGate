@@ -35,7 +35,7 @@ describe('mcp tools', () => {
   it('lists the fixed tool set', async () => {
     const c = await connect({ userId: 'm' });
     const names = (await c.listTools()).tools.map((t) => t.name).sort();
-    expect(names).toEqual(['add_comment', 'archive_project', 'claim_dispatch', 'complete_dispatch', 'get_artifact', 'list_artifacts', 'list_comments', 'list_dispatches', 'list_entities', 'list_projects', 'list_versions', 'publish_artifact', 'read_artifact_file', 'rename_project', 'reply_comment', 'resolve_comment', 'restore_version', 'search', 'set_tags', 'unarchive_project', 'update_artifact']);
+    expect(names).toEqual(['add_comment', 'archive_project', 'capabilities', 'claim_dispatch', 'complete_dispatch', 'create_project', 'delete_artifact', 'delete_comment', 'diff_versions', 'edit_comment', 'get_artifact', 'get_comment', 'list_artifacts', 'list_comments', 'list_dispatches', 'list_entities', 'list_projects', 'list_versions', 'publish_artifact', 'read_artifact_file', 'rename_project', 'reply_comment', 'resolve_comment', 'restore_version', 'search', 'set_tags', 'unarchive_project', 'update_artifact']);
   });
 
   it('publish then get roundtrip (auto-creates project)', async () => {
@@ -76,6 +76,72 @@ describe('mcp tools', () => {
     json(await call(c, 'update_artifact', { artifact_id: pub.artifact_id, content: '# notes', path: 'notes.md' }));
     const v2 = json(await call(c, 'get_artifact', { artifact_id: pub.artifact_id }));
     expect(v2).toMatchObject({ version: 2, files: [{ path: 'notes.md', content_type: 'text/markdown; charset=utf-8' }], entry_text: '# notes' });
+  });
+
+  it('diff_versions, delete_artifact, create_project, capabilities', async () => {
+    const c = await connect({ userId: 'm' });
+    const { artifact_id } = json(await call(c, 'publish_artifact', { entity: 'acme', title: 'Diffed', kind: 'markdown', content: '# one\nsame' }));
+    await call(c, 'update_artifact', { artifact_id, content: '# two\nsame' });
+    const d = json(await call(c, 'diff_versions', { artifact_id, from: 1 }));
+    expect(d).toMatchObject({ from: 1, to: 2, truncated: false, files: [{ path: 'index.md', status: 'changed', kind: 'text' }] });
+    expect(d.files[0].diff).toContain('-# one');
+    expect(d.files[0].diff).toContain('+# two');
+
+    const p = json(await call(c, 'create_project', { entity: 'acme', name: 'Launch Plan' }));
+    expect(p).toMatchObject({ project: 'launch-plan', name: 'Launch Plan', url: 'http://localhost:3000/e/acme/p/launch-plan' });
+
+    const caps = json(await call(c, 'capabilities', {}));
+    expect(caps).toMatchObject({ max_upload_bytes: ctx.config.maxUploadBytes, rate_limits: { publishes_per_minute_per_user: 30 } });
+    expect(Object.keys(caps.kinds)).toEqual(['html', 'markdown', 'file']);
+    expect(caps.tools).toContain('version_diff');
+
+    expect(json(await call(c, 'delete_artifact', { artifact_id }))).toEqual({ artifact_id, deleted: true, restorable_days: 30 });
+    expect((await call(c, 'get_artifact', { artifact_id })).isError).toBe(true);
+  });
+
+  it('read tokens and outsiders are refused by the new write tools (no existence leak for outsiders)', async () => {
+    const c = await connect({ userId: 'm' });
+    const { artifact_id } = json(await call(c, 'publish_artifact', { entity: 'acme', title: 'Guarded', kind: 'markdown', content: '# g' }));
+    const { comment_id } = json(await call(c, 'add_comment', { artifact_id, body: 'mine' }));
+    const ro = await connect({ userId: 'm', tokenId: 't', tokenScope: 'read' });
+    for (const [tool, args] of [['delete_artifact', { artifact_id }], ['edit_comment', { comment_id, body: 'x' }], ['delete_comment', { comment_id }], ['create_project', { entity: 'acme', name: 'Nope' }]] as const) {
+      const r = await call(ro, tool, args);
+      expect(r.isError, tool).toBe(true);
+      expect(r.content[0].text, tool).toMatch(/^forbidden:/);
+    }
+    const narrowed = await connect({ userId: 'm', tokenId: 't2', tokenScope: 'write', tokenProjectId: 'some-project' });
+    expect((await call(narrowed, 'create_project', { entity: 'acme', name: 'Nope' })).isError).toBe(true);
+    const outsider = await connect({ userId: 'stranger' });
+    for (const [tool, args] of [['delete_artifact', { artifact_id }], ['get_comment', { comment_id }], ['diff_versions', { artifact_id, from: 1 }]] as const) {
+      expect((await call(outsider, tool, args)).content[0].text, tool).toMatch(/^not_found:/);
+    }
+  });
+
+  it('a diff past the size cap flags the files it had to cut', async () => {
+    const c = await connect({ userId: 'm' });
+    // Every 5th line differs: a real line diff (not "too different"), far above the 200 000-character cap in total.
+    const big = (ch: string) => Array.from({ length: 6000 }, (_, i) => `${i % 5 === 0 ? ch : 'same'} line ${i} ${'x'.repeat(60)}`).join('\n');
+    const files = (ch: string) => [{ path: 'index.html', content: `<p>${ch}</p>`, encoding: 'utf8' }, ...['a', 'b'].map((n) => ({ path: `${n}.txt`, content: big(ch + n), encoding: 'utf8' }))];
+    const { artifact_id } = json(await call(c, 'publish_artifact', { entity: 'acme', title: 'Big', kind: 'html', files: files('1') }));
+    await call(c, 'update_artifact', { artifact_id, files: files('2') });
+    const d = json(await call(c, 'diff_versions', { artifact_id, from: 1 }));
+    expect(d.truncated).toBe(true);
+    const cut = d.files.filter((f: { diff_truncated?: boolean }) => f.diff_truncated);
+    expect(cut.length).toBeGreaterThan(0);
+    expect(d.files.reduce((n: number, f: { diff?: string }) => n + (f.diff?.length ?? 0), 0)).toBeLessThanOrEqual(200_000);
+  });
+
+  it('get_comment (by root or reply id), edit_comment, delete_comment', async () => {
+    const c = await connect({ userId: 'm' });
+    const { artifact_id } = json(await call(c, 'publish_artifact', { entity: 'acme', title: 'Talk', kind: 'markdown', content: '# t' }));
+    const { comment_id } = json(await call(c, 'add_comment', { artifact_id, body: 'first' }));
+    const reply = json(await call(c, 'reply_comment', { comment_id, body: 'second' }));
+    expect(json(await call(c, 'get_comment', { comment_id: reply.comment_id }))).toMatchObject({ comment_id, body: 'first', replies: [{ body: 'second' }] });
+    await call(c, 'edit_comment', { comment_id, body: 'first, edited' });
+    await call(c, 'delete_comment', { comment_id: reply.comment_id });
+    expect(json(await call(c, 'get_comment', { comment_id }))).toMatchObject({ body: 'first, edited', replies: [] });
+    const stranger = await connect({ userId: 'nobody' });
+    expect((await call(stranger, 'get_comment', { comment_id })).isError).toBe(true); // no access = not found
   });
 
   it('update returns version 2; read_artifact_file reads old version', async () => {

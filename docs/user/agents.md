@@ -41,6 +41,7 @@ Any other MCP client: HTTP transport, URL above, header `Authorization: Bearer a
 | `list_entities` | Entities you belong to or have content shared from |
 | `search` | Find entities, projects and artifacts by title and content (`query`, optional `entity`, `limit` ≤ 50); title matches rank first, content hits carry a snippet |
 | `list_projects` | Projects in an entity (filter: `tags`, `match` = `all`/`any`; archived ones only with `include_archived`) |
+| `create_project` | Create a project in an entity (you own it) |
 | `rename_project` | Change a project's name (owner; slug and links stay) |
 | `archive_project`, `unarchive_project` | Archive (hidden, no new artifacts or versions) or unarchive a project (owner) |
 | `list_artifacts` | Artifacts in an entity or project (same filters) |
@@ -48,14 +49,19 @@ Any other MCP client: HTTP transport, URL above, header `Authorization: Bearer a
 | `update_artifact` | New version of an existing artifact (optional `expected_version`: refused with `conflict` if someone published in between) |
 | `list_versions` | Every version, newest first (number, date, author, message, file count) |
 | `restore_version` | Make an old version current again — published as a new version "Restored from vN" (editor) |
+| `diff_versions` | What changed between two versions (`from`, `to` = latest by default): per file added/removed/changed/renamed, unified diff for text (capped at 200 KB in total), sizes and short hashes for binaries |
+| `delete_artifact` | Delete an artifact (owner); restorable from the entity's Deleted list for 30 days |
 | `get_artifact` | Metadata, file list, pending dispatch count and entry text of a version |
 | `read_artifact_file` | One file of a version (text as utf8, others base64) |
 | `set_tags` | Replace tags on a project or artifact |
 | `list_comments` | Review threads with replies, pinned quotes, resolved state and dispatch status |
 | `add_comment`, `reply_comment`, `resolve_comment` | Comment, reply, resolve/reopen |
+| `get_comment` | One thread, from any comment id in it |
+| `edit_comment`, `delete_comment` | Change or delete your own comment (owners may delete any) |
 | `list_dispatches` | Pending/historical feedback queued by reviewers (optional `entity`, `project`, `artifact_id`, `status`) |
 | `claim_dispatch` | Atomically claim a dispatch with a timed lease (`60–3600`s) and load its threads (FIFO when `dispatch_id` omitted) |
 | `complete_dispatch` | Mark a dispatch completed (optional `summary` and `resolved_version`) |
+| `capabilities` | Upload limit, artifact kinds, rate limits, enabled features and your token's scope |
 
 ## Option 2: the `ag` CLI
 
