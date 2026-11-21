@@ -6,10 +6,23 @@
 
 First match wins:
 1. `--url` / `--token` flags
-2. `AG_URL` / `AG_TOKEN` environment variables
-3. `~/.config/artifactgate/config.json` (`$XDG_CONFIG_HOME` respected): `{ "url": "…", "token": "ag_…" }`
+2. `--profile <name>`
+3. `AG_URL` / `AG_TOKEN` environment variables
+4. the profile named by `AG_PROFILE`, else the default profile, in `~/.config/artifactgate/config.json` (`$XDG_CONFIG_HOME` respected)
 
-The token is never printed. Prefer the env var or config file over `--token` (flags show up in shell history and process lists).
+`ag login` writes that file (mode 600): `{ "default": "…", "profiles": { "<name>": { "url": "…", "token": "ag_…" } } }`. With `--keychain` the token goes to the OS credential store instead (macOS Keychain via `security`, Linux via `secret-tool`/libsecret) and the profile only says `"keychain": true`. The old single `{ "url", "token" }` file still works as profile `default`. Copies of `ag` older than `ag login` can't read the new format: download the current `ag.mjs` everywhere you use that file.
+
+The token is never printed. Prefer a profile or the env var over `--token` (flags show up in shell history and process lists).
+
+## Sign-in and setup
+
+| Command | Does |
+|---|---|
+| `ag login [--url u] [--profile p] [--scope read\|write] [--keychain] [--no-browser]` | Opens `<url>/cli/login` in the browser; once you approve, the server sends a one-time code back to `ag` on `127.0.0.1` (loopback + PKCE: a code seen anywhere else is useless) and `ag` trades it for a personal API token named `ag CLI (<hostname>)`, valid 90 days. The terminal prints a code like `3F9A-07C2`: approve only if the page shows the same one. `--url` is needed the first time (https; http only for localhost). `--no-browser`: just print the link |
+| `ag logout [--profile p]` | Forgets the profile's token (and keychain entry). The token itself keeps working until it expires: revoke it in **Account settings → API tokens** |
+| `ag profiles` | Saved profiles: name, URL, default, where the token is |
+| `ag connect <claude\|codex\|cursor> [--profile p] [--print]` | Registers ArtifactGate as MCP server `artifactgate` with the current connection: `claude mcp add-json --scope user …`, `[mcp_servers.artifactgate]` in `~/.codex/config.toml` (`$CODEX_HOME` respected), or `mcpServers.artifactgate` in `~/.cursor/mcp.json`. Replaces an older entry, leaves everything else alone, writes the files mode 600. `--print` shows what it would add (including the token) and writes nothing. For Claude the token is passed to `claude mcp add-json` as an argument, which other users of the same machine can briefly see in the process list: on shared machines use `--print` and add it yourself (on Windows `--print` is required) |
+| `ag doctor [claude\|codex\|cursor] [--profile p]` | Checks the connection (config, `/healthz`, the token via `capabilities`) and, with an agent, that its `artifactgate` entry points at this server. JSON `{ok, checks}`; exit 1 if any check fails |
 
 ## Commands
 

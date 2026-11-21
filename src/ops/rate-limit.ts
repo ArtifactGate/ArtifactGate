@@ -32,7 +32,8 @@ export const LIMITS = {
   publishPerUser: { windowMs: 60_000, max: 30 }, // publish + update + restore per user (MCP and web)
   downloadPerUser: { windowMs: 60_000, max: 30 }, // version downloads per user (each may build a ZIP in memory)
   diffPerUser: { windowMs: 60_000, max: 30 }, // MCP diff_versions per user (each reads and compares files)
-  loginStartPerIp: { windowMs: 60_000, max: 20 }, // SSO sign-in starts per client IP (each writes a login attempt row)
+  loginStartPerIp: { windowMs: 60_000, max: 20 },
+  cliTokenPerIp: { windowMs: 60_000, max: 30 }, // ag login code exchanges per client IP (each burns a row) // SSO sign-in starts per client IP (each writes a login attempt row)
 } as const;
 
 type Limits = { [K in keyof typeof LIMITS]: ReturnType<typeof rateLimiter> };

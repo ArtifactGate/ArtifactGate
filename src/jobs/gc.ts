@@ -31,6 +31,8 @@ export async function runGc(ctx: Ctx, now = Date.now()): Promise<{ purgedArtifac
     if (await ctx.blobs.deleteIfStale(b.sha, now - BLOB_GRACE_MS)) deletedBlobs++;
   }
   // ponytail: loads every referenced sha into memory; switch to batched existence checks past ~millions of files.
+  // `ag login` codes live 2 minutes; keep a day of them for support, then drop.
+  await ctx.db.deleteFrom('cli_logins').where('expires_at', '<', new Date(now - 86_400_000).toISOString()).execute();
   const prunedAuditEvents = await pruneAudit(ctx, now);
   if (prunedAuditEvents) await recordAudit(ctx, { actor: SYSTEM, action: 'audit.pruned', metadata: { deleted: prunedAuditEvents, retentionDays: ctx.config.auditRetentionDays } });
   await recordAudit(ctx, { actor: SYSTEM, action: 'gc.run', metadata: { purgedArtifacts: expired.length, deletedBlobs, prunedAuditEvents } });
