@@ -16,7 +16,7 @@ import { tagEditorData, tagsFor } from '@/domain/tags';
 import { KindBadge } from '@/web/kind-icon';
 import { TagEditor, TagList } from '@/web/tags';
 import {
-  addCommentForm, cancelDispatchForm, deleteArtifactForm, deleteCommentForm, editCommentForm, enqueueDispatchForm, moveArtifactForm, NONE, openArtifactLink, replyCommentForm, resolveCommentForm, restoreVersionForm, setTagsForm,
+  addCommentForm, cancelDispatchForm, deleteArtifactForm, deleteCommentForm, editCommentForm, enqueueDispatchForm, moveArtifactForm, NONE, openArtifactLink, replyCommentForm, resolveAllForm, resolveCommentForm, restoreVersionForm, setTagsForm,
 } from '@/web/actions';
 import { CommentsProvider, CommentsToggle, ViewerBody } from '@/web/comments';
 import { ChromeProvider, CollapseToolbarButton, PresentButton, PrintButton, ViewerToolbar } from '@/web/viewer-chrome';
@@ -163,6 +163,7 @@ export default async function ArtifactPage({ params, searchParams }: PageProps<'
           edit: editCommentForm,
           remove: deleteCommentForm,
           resolve: resolveCommentForm,
+          resolveAll: resolveAllForm,
           enqueueDispatch: enqueueDispatchForm,
           cancelDispatch: cancelDispatchForm,
         }}

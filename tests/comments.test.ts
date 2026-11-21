@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Ctx } from '@/domain/ctx';
 import { deleteArtifact, publishArtifact, updateArtifact, type FileInput } from '@/domain/artifacts';
-import { addComment, deleteComment, editComment, listThreads, replyComment, setResolved } from '@/domain/comments';
+import { addComment, deleteComment, editComment, listThreads, replyComment, resolveThreads, setResolved } from '@/domain/comments';
 import { Forbidden, InvalidInput, NotFound } from '@/domain/errors';
 import { seed, testCtx } from './helpers/seed';
 
@@ -53,6 +53,30 @@ describe('point/region anchors on images', () => {
     await updateArtifact(ctx, A('own'), { artifactId: id, files: [{ ...png, path: 'other.png' }] });
     threads = await listThreads(ctx, A('view'), { artifactId: id });
     expect(threads.every((t) => t.anchorFound === false)).toBe(true);
+  });
+});
+
+describe('resolve several threads', () => {
+  it('resolves every open thread visible on the version (or the given ids), commenter+, audited per thread', async () => {
+    const t1 = await addComment(ctx, A('com'), { artifactId, body: 'one' });
+    const t2 = await addComment(ctx, A('com'), { artifactId, body: 'two' });
+    const t3 = await addComment(ctx, A('com'), { artifactId, body: 'three' });
+    await replyComment(ctx, A('com2'), { commentId: t1.id, body: 'reply' });
+    await setResolved(ctx, A('com'), { commentId: t3.id, resolved: true });
+    await expect(resolveThreads(ctx, A('view'), { artifactId })).rejects.toBeInstanceOf(Forbidden);
+    await expect(resolveThreads(ctx, A('stranger'), { artifactId })).rejects.toBeInstanceOf(NotFound);
+    // Only given ids of this artifact count.
+    expect(await resolveThreads(ctx, A('com'), { artifactId, commentIds: [t2.id, 'nope'] })).toEqual({ resolved: [t2.id] });
+    expect((await resolveThreads(ctx, A('com2'), { artifactId })).resolved).toEqual([t1.id]); // replies and resolved ones untouched
+    expect((await listThreads(ctx, A('own'), { artifactId, unresolvedOnly: true }))).toEqual([]);
+    const audits = await ctx.db.selectFrom('audit_events').select('target_id').where('action', '=', 'comment.resolved').execute();
+    expect(audits.map((a) => a.target_id).sort()).toEqual([t1.id, t2.id, t3.id].sort());
+    // A thread started on a later version isn't visible on v1, so "all on v1" leaves it.
+    await updateArtifact(ctx, A('own'), { artifactId, files: html('<p>v2</p>') });
+    const later = await addComment(ctx, A('com'), { artifactId, body: 'on v2' });
+    expect((await resolveThreads(ctx, A('com'), { artifactId, version: 1 })).resolved).toEqual([]);
+    expect((await resolveThreads(ctx, A('com'), { artifactId })).resolved).toEqual([later.id]);
+    await expect(resolveThreads(ctx, { userId: 'com', tokenId: 't', tokenScope: 'read' }, { artifactId })).rejects.toBeInstanceOf(Forbidden);
   });
 });
 

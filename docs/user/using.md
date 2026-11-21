@@ -75,7 +75,7 @@ Read the [Q4 plan](q4-plan.md) first.
 
 ## Comments
 
-Anyone with commenter access or above can comment in the viewer's Comments panel. Select text inside the artifact to pin a comment to it; clicking a pinned quote highlights it again. On an image artifact, click to drop a point or drag to mark a region instead: open threads show as numbered pins on the image, and clicking a thread's pin label highlights it. Threads carry forward to later versions (marked "on v1") and say when the quoted text no longer exists. Bodies are Markdown (no raw HTML or images). Threads can be resolved and reopened.
+Anyone with commenter access or above can comment in the viewer's Comments panel. Select text inside the artifact to pin a comment to it; clicking a pinned quote highlights it again. On an image artifact, click to drop a point or drag to mark a region instead: open threads show as numbered pins on the image, and clicking a thread's pin label highlights it. Threads carry forward to later versions (marked "on v1") and say when the quoted text no longer exists. Bodies are Markdown (no raw HTML or images). Threads can be resolved and reopened; **Resolve all** (in the panel, with two or more open threads) closes every open thread at once.
 
 An unsent comment or reply is kept in your browser: reload the page (or come back within two weeks) and it's still there; it's cleared once posted or when you sign out. While the page is open, new comments from others appear by themselves within about 20 seconds (not while you're typing). A new version isn't swapped in under you: a **vN is available · Show** button appears instead. After 30 minutes without using the page it stops checking until you're back.
 

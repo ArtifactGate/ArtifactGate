@@ -1,7 +1,7 @@
 'use client';
 
 import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
-import { BotIcon, CheckIcon, ClockIcon, DownloadIcon, FileIcon, MapPinIcon, MessageSquareIcon, QuoteIcon, SquareDashedIcon, RotateCcwIcon, SendIcon, XIcon } from 'lucide-react';
+import { BotIcon, CheckCheckIcon, CheckIcon, ClockIcon, DownloadIcon, FileIcon, MapPinIcon, MessageSquareIcon, QuoteIcon, SquareDashedIcon, RotateCcwIcon, SendIcon, XIcon } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 import { Badge } from '@/components/ui/badge';
@@ -49,6 +49,7 @@ export type CommentActions = {
   edit: ServerAction;
   remove: ServerAction;
   resolve: ServerAction;
+  resolveAll: ServerAction;
   enqueueDispatch: ServerAction;
   cancelDispatch: ServerAction;
 };
@@ -345,6 +346,19 @@ function CommentsPanel({ userId, artifactId, version, threads, dispatches, canCo
               >
                 <SendIcon aria-hidden="true" />Send open to agent
               </Button>
+            </div>
+          )}
+          {canComment && counts.open > 1 && (
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs text-muted-foreground">Done with all of them?</span>
+              <ActionForm
+                action={actions.resolveAll}
+                confirm={{ title: `Resolve all ${counts.open} open threads?`, description: 'They move to Resolved; anyone can reopen one later.', action: 'Resolve all', safe: true }}
+              >
+                <input type="hidden" name="artifactId" value={artifactId} />
+                <input type="hidden" name="version" value={version} />
+                <Button type="submit" variant="outline" size="xs"><CheckCheckIcon aria-hidden="true" />Resolve all</Button>
+              </ActionForm>
             </div>
           )}
           {batchDispatch?.note && (

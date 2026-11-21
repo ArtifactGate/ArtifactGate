@@ -61,6 +61,7 @@ When checking queued feedback or asked to address feedback:
 | `add_comment {artifact_id, body, anchor?}` | `ag comment <artifact_id> <body> [--quote text \| --region x,y,w,h] [--file path]` |
 | `reply_comment {comment_id, body}` | `ag reply <comment_id> <body>` |
 | `resolve_comment {comment_id, resolved}` | `ag resolve <comment_id> [--reopen]` |
+| `resolve_comments {artifact_id, comment_ids?, version?}` (several at once; all open if no ids) | `ag resolve <artifact_id> --all` |
 | `get_comment {comment_id}` | `ag thread <comment_id>` |
 | `edit_comment {comment_id, body}` / `delete_comment {comment_id}` | `ag edit-comment <comment_id> <body>` / `ag delete-comment <comment_id>` |
 | `list_dispatches {entity?, project?, artifact_id?, status?, limit?}` | `ag inbox [--entity e] [--project p] [--artifact id] [--status s]` |

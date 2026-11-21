@@ -164,6 +164,38 @@ export async function setResolved(ctx: Ctx, actor: Actor, input: { commentId: st
   });
 }
 
+const MAX_BULK = 500;
+
+/**
+ * Resolves several open threads at once (commenter+, like one): the given root comment ids, or every open thread
+ * visible on `version` (latest by default). One transaction, one `comment.resolved` audit event per thread.
+ */
+export async function resolveThreads(
+  ctx: Ctx, actor: Actor, input: { artifactId: string; version?: number; commentIds?: string[] },
+): Promise<{ resolved: string[] }> {
+  await requireRole(ctx, actor, { type: 'artifact', id: input.artifactId }, 'commenter');
+  const { version } = await getArtifact(ctx, actor, { artifactId: input.artifactId, version: input.version });
+  if (input.commentIds && (!Array.isArray(input.commentIds) || input.commentIds.length > MAX_BULK)) throw new InvalidInput(`at most ${MAX_BULK} threads at a time`, 'commentIds');
+  const { entity_id: entityId } = await ctx.db.selectFrom('artifacts').select('entity_id').where('id', '=', input.artifactId).executeTakeFirstOrThrow();
+  let q = ctx.db.selectFrom('comments as c').innerJoin('versions as v', 'v.id', 'c.version_id').select('c.id')
+    .where('c.artifact_id', '=', input.artifactId).where('c.parent_id', 'is', null).where('c.resolved_at', 'is', null)
+    .where('v.number', '<=', version.number);
+  if (input.commentIds) {
+    if (!input.commentIds.length) return { resolved: [] };
+    q = q.where('c.id', 'in', input.commentIds);
+  }
+  const ids = (await q.orderBy('c.created_at').limit(MAX_BULK + 1).execute()).map((r) => r.id);
+  if (ids.length > MAX_BULK) throw new InvalidInput(`more than ${MAX_BULK} open threads: resolve them in batches (pass comment ids)`, 'commentIds');
+  if (!ids.length) return { resolved: [] };
+  const now = new Date().toISOString();
+  await ctx.db.transaction().execute(async (trx) => {
+    // Only still-open ones: a thread someone resolved meanwhile keeps its resolver.
+    await trx.updateTable('comments').set({ resolved_at: now, resolved_by: actor.userId }).where('id', 'in', ids).where('resolved_at', 'is', null).execute();
+    for (const id of ids) await recordAudit(ctx, { actor, action: 'comment.resolved', targetType: 'comment', targetId: id, entityId, metadata: { bulk: true } }, trx);
+  });
+  return { resolved: ids };
+}
+
 /**
  * Threads visible on a version: every thread started on that version or an earlier one ("carry forward").
  * `anchorFound` says whether an anchored quote still appears in that file of the viewed version (region: the image is still there).
