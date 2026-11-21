@@ -10,9 +10,12 @@ pnpm test                                         # full suite on SQLite
 docker compose -f docker-compose.dev.yml up -d
 pnpm test:pg                                      # same suite on Postgres (port 55432)
 pnpm typecheck && pnpm lint
+pnpm build && pnpm e2e                            # Playwright smoke in Chromium (first time: pnpm exec playwright install chromium)
 ```
 
 Every database change must pass both suites.
+
+`pnpm e2e` (`e2e/smoke.spec.ts`, `playwright.config.ts`) starts `scripts/e2e-server.mts`: a stub OIDC provider on :4100, a fresh SQLite instance seeded through the admin CLI (admin, entity `acme`, API token), and the built app on :3100. It publishes over MCP, signs in through the browser, views the artifact in its sandboxed `v-<id>.content.localhost` frame, comments, follows a link to a sibling artifact, and checks that the main pages fit a 375 px phone screen. CI runs it after the build.
 
 ## Local sign-in with the stub provider
 

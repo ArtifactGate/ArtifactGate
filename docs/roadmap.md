@@ -43,7 +43,7 @@ Spec: [`2026-11-16-artifactgate-design.md`](specs/2026-11-16-artifactgate-design
 
 ### Next (agreed order, details in [`backlog.md`](backlog.md))
 - [x] **Helm chart** (2026-11-21, `feat/helm`): `deploy/helm/artifactgate`, rendered and linted in CI (`tests/helm.test.ts`; no helm on the dev host).
-- [ ] Phase 7c rest: Playwright e2e smoke
+- [x] **Playwright e2e smoke** (2026-11-21, `feat/e2e`): `pnpm e2e` — MCP publish → OIDC sign-in → sandboxed view → comment → sibling link, plus a 375 px layout check that found the top bar overflowing on phones (fixed). Runs in CI after the build.
 - [ ] Google groups against a real Workspace (needs one)
 - [ ] Then P3 (backlog §§ by area)
 

@@ -56,3 +56,8 @@ next-env.d.ts
 
 # bundled admin CLI (Docker build)
 /dist
+
+# Playwright
+/playwright-report/
+/test-results/
+/e2e/.state.json

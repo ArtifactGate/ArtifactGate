@@ -11,7 +11,8 @@
     "test:pg": "TEST_DB_DIALECT=postgres TEST_DATABASE_URL=postgres://artifactgate:artifactgate@localhost:55432/artifactgate_test vitest run",
     "typecheck": "next typegen && tsc --noEmit",
     "admin": "tsx scripts/admin.mts",
-    "build:admin": "esbuild scripts/admin.mts --bundle --platform=node --format=esm --target=node26 --external:better-sqlite3 --external:pg-native --outfile=dist/admin.mjs --banner:js=\"import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);\""
+    "build:admin": "esbuild scripts/admin.mts --bundle --platform=node --format=esm --target=node26 --external:better-sqlite3 --external:pg-native --outfile=dist/admin.mjs --banner:js=\"import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);\"",
+    "e2e": "playwright test"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
@@ -40,6 +41,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@playwright/test": "1.65.1",
     "@tailwindcss/postcss": "4",
     "@types/better-sqlite3": "^9.6.0",
     "@types/js-beautify": "^1.14.3",

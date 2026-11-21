@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { clearAllDrafts } from './drafts';
-import { ChevronDownIcon, LogOutIcon, SettingsIcon, ShieldIcon } from 'lucide-react';
+import { ChevronDownIcon, CircleUserIcon, LogOutIcon, SettingsIcon, ShieldIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger,
@@ -40,9 +40,11 @@ export function UserMenu({ email, name, isAdmin }: { email: string; name: string
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="sm" className="max-w-56 text-muted-foreground" aria-label={`Account menu (${email})`}>
-          <span className="truncate">{email}</span>
-          <ChevronDownIcon />
+        <Button variant="ghost" size="sm" className="min-w-0 max-w-56 text-muted-foreground" aria-label={`Account menu (${email})`}>
+          {/* Phones: an icon (the email is in the menu header); wider screens: the email. */}
+          <CircleUserIcon className="sm:hidden" aria-hidden="true" />
+          <span className="hidden truncate sm:inline">{email}</span>
+          <ChevronDownIcon className="hidden sm:block" />
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-56">
