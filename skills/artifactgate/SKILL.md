@@ -32,7 +32,7 @@ Both return the same JSON.
 ## Review loop
 
 When checking queued feedback or asked to address feedback:
-1. Check `list_dispatches` (`ag inbox`) or claim the next item via `claim_dispatch` (`ag claim [dispatch_id]`) to get a timed lease and the target threads; otherwise inspect `list_comments` with `unresolved_only: true` (`ag comments <id> --unresolved`). Each thread has `body`, `replies`, and maybe an `anchor` — `{file, quote}` for text, or `{file, region: {x, y, w, h}}` for a spot on an image (fractions 0–1 of its width/height from the top-left; `w = h = 0` is a point) — with `anchor_found` (false = the quoted text, or that image file, no longer exists in the latest version).
+1. Check `list_dispatches` (`ag inbox`) or claim the next item via `claim_dispatch` (`ag claim [dispatch_id]`) to get a timed lease and the target threads; otherwise inspect `list_comments` with `unresolved_only: true` (`ag comments <id> --unresolved`). Each thread has `body`, `replies`, and maybe an `anchor` — `{file, quote}` for text, or `{file, region: {x, y, w, h}}` for a spot on an image file artifact (fractions 0–1 of its width/height from the top-left; `w = h = 0` is a point) — with `anchor_found` (false = the quoted text, or that image file, no longer exists in the latest version).
 2. Make the changes, then `update_artifact` once with all of them.
 3. For each thread you handled: `reply_comment` saying what you changed, then `resolve_comment` with the thread's first `comment_id`. Leave threads you disagree with or couldn't handle unresolved, with a reply explaining why.
 4. If working from a claimed dispatch, call `complete_dispatch` (`ag done <dispatch_id> -m "..." --version <n>`) so reviewers see it completed.

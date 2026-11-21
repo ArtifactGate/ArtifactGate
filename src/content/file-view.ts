@@ -28,7 +28,7 @@ const embed = (v: unknown) => JSON.stringify(v).replace(/</g, '\\u003c');
  */
 function regionBridge(appOrigin: string, file: string): string {
   return `(function(){
-var O=${embed(appOrigin)},F=${embed(file)},w=document.getElementById('w'),img=w.querySelector('img'),o=document.getElementById('o'),s=null,tmp=null;
+var O=${embed(appOrigin)},F=${embed(file)},w=document.getElementById('w'),img=w.querySelector('img'),o=document.getElementById('o'),s=null,tmp=null,wait=0;
 function ready(){try{parent.postMessage({type:'ag:media-ready',file:F},O)}catch(e){}}
 if(img.complete)ready();else img.addEventListener('load',ready);
 function c(v){v=+v;return isFinite(v)?Math.min(1,Math.max(0,v)):0}
@@ -39,12 +39,16 @@ function box(r,cls,label){var d=document.createElement('div');d.className=cls+((
 w.addEventListener('pointerdown',function(e){if(e.button!==0)return;e.preventDefault();s=at(e);w.setPointerCapture(e.pointerId);tmp=box({x:s.x,y:s.y,w:0,h:0},'pend','')});
 w.addEventListener('pointermove',function(e){if(!s||!tmp)return;var p=at(e);
   tmp.className='pend r';tmp.style.left=Math.min(s.x,p.x)*100+'%';tmp.style.top=Math.min(s.y,p.y)*100+'%';tmp.style.width=Math.abs(p.x-s.x)*100+'%';tmp.style.height=Math.abs(p.y-s.y)*100+'%'});
+function drop(){if(tmp&&tmp.parentNode)tmp.parentNode.removeChild(tmp);tmp=null}
+w.addEventListener('pointercancel',function(){s=null;drop()});
 w.addEventListener('pointerup',function(e){if(!s)return;var p=at(e),x=Math.min(s.x,p.x),y=Math.min(s.y,p.y),ww=Math.abs(p.x-s.x),hh=Math.abs(p.y-s.y);s=null;
   if(ww<0.01&&hh<0.01){x=p.x;y=p.y;ww=0;hh=0}
+  // The viewer answers with ag:pins (which redraws everything); without an answer (no comments panel) the mark goes away.
+  clearTimeout(wait);wait=setTimeout(drop,1500);
   try{parent.postMessage({type:'ag:region',file:F,x:x,y:y,w:ww,h:hh},O)}catch(x){}});
 window.addEventListener('message',function(e){
   if(e.source!==parent||!e.data||e.data.type!=='ag:pins'||(e.data.file&&e.data.file!==F))return;
-  o.textContent='';tmp=null;var list=Array.isArray(e.data.pins)?e.data.pins.slice(0,500):[];
+  clearTimeout(wait);o.textContent='';tmp=null;var list=Array.isArray(e.data.pins)?e.data.pins.slice(0,500):[];
   for(var i=0;i<list.length;i++){var q=list[i]||{};var d=box(q,'pin'+(q.active?' on':''),String(Math.max(0,Math.floor(+q.n)||0)));if(q.active)d.scrollIntoView({block:'center',behavior:'smooth'})}
   if(e.data.pending)box(e.data.pending,'pend','');
 });

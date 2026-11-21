@@ -58,20 +58,22 @@ function validRegion(r: unknown): Region {
   return { x: round(x as number), y: round(y as number), w: round(Math.min(w as number, 1 - (x as number))), h: round(Math.min(h as number, 1 - (y as number))) };
 }
 
-function validAnchor(a: Anchor, files: { path: string; contentType: string }[]): Anchor {
+function validAnchor(a: Anchor, files: { path: string; contentType: string }[], kind: string): Anchor {
   const file = typeof a?.file === 'string' ? files.find((f) => f.path === a.file) : undefined;
   if (!file) throw new InvalidInput('anchor file is not in this version', 'anchor');
-  if ('region' in a && a.region !== undefined) {
-    if ('quote' in a) throw new InvalidInput('anchor has either a quote or a region, not both', 'anchor');
-    if (!isRegionImage(file.contentType)) throw new InvalidInput('region anchors are only for images (png, jpeg, gif, webp, …)', 'anchor');
-    return { file: a.file, region: validRegion(a.region) };
+  const raw = a as Partial<TextAnchor & RegionAnchor>;
+  if (raw.region !== undefined) {
+    if (raw.quote !== undefined) throw new InvalidInput('anchor has either a quote or a region, not both', 'anchor');
+    // Only a file artifact's image is shown where regions can be picked and pinned (images inside sites aren't).
+    if (kind !== 'file' || !isRegionImage(file.contentType)) throw new InvalidInput('region anchors are only for image file artifacts (png, jpeg, gif, webp, …)', 'anchor');
+    return { file: file.path, region: validRegion(raw.region) };
   }
-  if (!('quote' in a)) throw new InvalidInput('anchor needs a quote or a region', 'anchor');
-  if (typeof a.quote !== 'string' || !a.quote.trim() || a.quote.length > MAX_QUOTE) throw new InvalidInput(`anchor quote must be 1-${MAX_QUOTE} characters`, 'anchor');
+  if (raw.quote === undefined) throw new InvalidInput('anchor needs a quote or a region', 'anchor');
+  if (typeof raw.quote !== 'string' || !raw.quote.trim() || raw.quote.length > MAX_QUOTE) throw new InvalidInput(`anchor quote must be 1-${MAX_QUOTE} characters`, 'anchor');
   for (const k of ['prefix', 'suffix'] as const) {
-    if (a[k] !== undefined && (typeof a[k] !== 'string' || a[k]!.length > MAX_CONTEXT)) throw new InvalidInput(`anchor ${k} must be at most ${MAX_CONTEXT} characters`, 'anchor');
+    if (raw[k] !== undefined && (typeof raw[k] !== 'string' || raw[k]!.length > MAX_CONTEXT)) throw new InvalidInput(`anchor ${k} must be at most ${MAX_CONTEXT} characters`, 'anchor');
   }
-  return { file: a.file, quote: a.quote, ...(a.prefix && { prefix: a.prefix }), ...(a.suffix && { suffix: a.suffix }) };
+  return { file: file.path, quote: raw.quote, ...(raw.prefix && { prefix: raw.prefix }), ...(raw.suffix && { suffix: raw.suffix }) };
 }
 
 /** Loads a comment and checks the actor's role on its artifact (NotFound when no access). */
@@ -90,7 +92,7 @@ export async function addComment(
   await requireRole(ctx, actor, { type: 'artifact', id: input.artifactId }, 'commenter');
   const { artifact, version, files } = await getArtifact(ctx, actor, { artifactId: input.artifactId, version: input.version });
   const body = validBody(input.body);
-  const anchor = input.anchor ? validAnchor(input.anchor, files) : null;
+  const anchor = input.anchor ? validAnchor(input.anchor, files, artifact.kind) : null;
   const row: CommentRow = {
     id: crypto.randomUUID(), artifact_id: artifact.id, version_id: version.id, parent_id: null, author_id: actor.userId,
     body, anchor: anchor ? JSON.stringify(anchor) : null, resolved_at: null, resolved_by: null, edited_at: null, deleted_at: null,
@@ -164,7 +166,7 @@ export async function setResolved(ctx: Ctx, actor: Actor, input: { commentId: st
 
 /**
  * Threads visible on a version: every thread started on that version or an earlier one ("carry forward").
- * `anchorFound` says whether an anchored quote still appears in that file of the viewed version.
+ * `anchorFound` says whether an anchored quote still appears in that file of the viewed version (region: the image is still there).
  */
 export async function listThreads(ctx: Ctx, actor: Actor, input: { artifactId: string; version?: number; unresolvedOnly?: boolean }): Promise<Thread[]> {
   const { version, files } = await getArtifact(ctx, actor, { artifactId: input.artifactId, version: input.version });

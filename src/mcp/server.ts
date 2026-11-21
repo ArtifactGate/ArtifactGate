@@ -4,7 +4,7 @@ import { deleteArtifact, getArtifact, listArtifacts, listVersions, publishArtifa
 import { diffVersions, type FileDiff } from '@/domain/diff';
 import type { Actor, Ctx } from '@/domain/ctx';
 import { listEntities, resolveEntity } from '@/domain/entities';
-import { addComment, deleteComment, editComment, getThread, listThreads, replyComment, setResolved } from '@/domain/comments';
+import { addComment, type Anchor, deleteComment, editComment, getThread, listThreads, replyComment, setResolved } from '@/domain/comments';
 import { claimDispatch, completeDispatch, countPendingDispatches, listDispatches, pendingDispatchesForArtifact } from '@/domain/dispatch';
 import { assertCanUseTags, checkTagNames, matchesTags, setTags, tagsFor } from '@/domain/tags';
 import { DomainError, InvalidInput } from '@/domain/errors';
@@ -302,19 +302,15 @@ export function buildMcpServer(ctx: Ctx, actor: Actor): McpServer {
     return { tags: await setTags(ctx, actor, { target: { type: a.target_type, id }, names: a.tags }) };
   }));
 
-  const anchorSchema = z.union([
-    z.object({
-      file: z.string().describe('Artifact-relative file path, e.g. index.html'),
-      quote: z.string().describe('Exact text the comment refers to (1-500 chars)'),
-      prefix: z.string().optional(),
-      suffix: z.string().optional(),
-    }).strict(),
-    z.object({
-      file: z.string().describe('Path of an image file (png, jpeg, gif, webp, …) in the artifact'),
-      region: z.object({ x: z.number(), y: z.number(), w: z.number(), h: z.number() })
-        .describe('Fractions (0-1) of the image width/height from its top-left corner; w = h = 0 marks a point'),
-    }).strict(),
-  ]);
+  // One object (not a union) so a wrong combination gets the domain's plain message, and unknown keys are dropped as before.
+  const anchorSchema = z.object({
+    file: z.string().describe('Artifact-relative file path, e.g. index.html (for a region: the image of a file artifact)'),
+    quote: z.string().optional().describe('Text anchor: exact text the comment refers to (1-500 chars)'),
+    prefix: z.string().optional(),
+    suffix: z.string().optional(),
+    region: z.object({ x: z.number(), y: z.number(), w: z.number(), h: z.number() }).optional()
+      .describe('Image anchor instead of a quote: fractions (0-1) of the image width/height from its top-left corner; w = h = 0 marks a point'),
+  }).describe('Either {file, quote} or {file, region}');
 
   const serializeThread = (t: Awaited<ReturnType<typeof listThreads>>[number]) => ({
     comment_id: t.root.id, body: t.root.deleted ? '(deleted)' : t.root.bodyText, author: t.root.author.name, created_at: t.root.createdAt,
@@ -348,7 +344,7 @@ export function buildMcpServer(ctx: Ctx, actor: Actor): McpServer {
   });
 
   server.registerTool('list_comments', {
-    description: 'Review comments on an artifact: threads (with replies) visible on a version, latest by default. Threads from older versions carry forward; anchor_found tells whether the quoted text still exists in this version.',
+    description: 'Review comments on an artifact: threads (with replies) visible on a version, latest by default. Threads from older versions carry forward; anchor_found tells whether the quoted text (or, for a region anchor, that image file) still exists in this version.',
     inputSchema: { artifact_id: z.string(), version: z.number().int().positive().optional(), unresolved_only: z.boolean().optional() },
   }, run(async (a) => {
     const [threads, pending] = await Promise.all([
@@ -368,10 +364,10 @@ export function buildMcpServer(ctx: Ctx, actor: Actor): McpServer {
   }));
 
   server.registerTool('add_comment', {
-    description: 'Start a comment thread on an artifact (latest version by default). Optionally pin it to a quote from one of its files. Body is markdown.',
+    description: 'Start a comment thread on an artifact (latest version by default). Optionally pin it to a quote from one of its files, or to a point/region of an image file artifact. Body is markdown.',
     inputSchema: { artifact_id: z.string(), body: z.string(), version: z.number().int().positive().optional(), anchor: anchorSchema.optional() },
   }, run(async (a) => {
-    const c = await addComment(ctx, actor, { artifactId: a.artifact_id, version: a.version, body: a.body, anchor: a.anchor });
+    const c = await addComment(ctx, actor, { artifactId: a.artifact_id, version: a.version, body: a.body, anchor: a.anchor as Anchor | undefined });
     return { comment_id: c.id };
   }));
 

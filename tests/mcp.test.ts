@@ -248,6 +248,11 @@ describe('comment tools', () => {
     const { artifact_id } = json(await call(c, 'publish_artifact', { entity: 'acme', title: 'Shot', kind: 'file', files: [{ path: 'shot.png', content: png, encoding: 'base64' }] }));
     json(await call(c, 'add_comment', { artifact_id, body: 'this', anchor: { file: 'shot.png', region: { x: 0.25, y: 0.5, w: 0.1, h: 0.1 } } }));
     expect(json(await call(c, 'list_comments', { artifact_id }))).toEqual([expect.objectContaining({ anchor: { file: 'shot.png', region: { x: 0.25, y: 0.5, w: 0.1, h: 0.1 } }, anchor_found: true })]);
+    const both = await call(c, 'add_comment', { artifact_id, body: 'x', anchor: { file: 'shot.png', quote: 'q', region: { x: 0, y: 0, w: 0, h: 0 } } });
+    expect(JSON.stringify(both)).toMatch(/either a quote or a region/);
+    // Text anchors keep dropping unknown keys, as before regions existed.
+    const md = json(await call(c, 'publish_artifact', { entity: 'acme', title: 'Doc', kind: 'markdown', content: 'Ship Friday' }));
+    json(await call(c, 'add_comment', { artifact_id: md.artifact_id, body: 'x', anchor: { file: 'index.md', quote: 'Friday', line: 3 } }));
   });
 
   it('add, list, reply, resolve round trip', async () => {

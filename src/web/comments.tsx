@@ -249,6 +249,8 @@ function CommentsPanel({ userId, artifactId, version, threads, dispatches, canCo
   const [filter, setFilter] = useState<'open' | 'resolved'>('open');
   const shownRef = useRef(visible);
   useEffect(() => { shownRef.current = visible; }, [visible]);
+  const canCommentRef = useRef(canComment);
+  useEffect(() => { canCommentRef.current = canComment; }, [canComment]);
   const [anchor, setAnchor] = useState<Anchor | null>(null);
   const [activeId, setActiveId] = useState<string | null>(null);
   const pinsMsg = useRef('');
@@ -264,15 +266,20 @@ function CommentsPanel({ userId, artifactId, version, threads, dispatches, canCo
       const type = (e.data as { type?: unknown })?.type;
       if (type === 'ag:media-ready') { postPins(pinsMsg.current); return; }
       if (type !== 'ag:selection' && type !== 'ag:region') return;
+      // Answer every pick with the current pins (the image page drops its own mark otherwise); a changed anchor re-sends below.
+      if (type === 'ag:region') postPins(pinsMsg.current);
       if (!shownRef.current) return; // hidden by CSS (narrow, auto mode): don't keep a selection the reader never saw
+      if (!canCommentRef.current) return; // nothing to post it with
       setAnchor(type === 'ag:region' ? parseRegionMessage(e.data) : parseSelectionMessage(e.data));
     };
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
   }, []);
 
+  const [flash, setFlash] = useState(0);
   const highlight = useCallback((a: Anchor | null, threadId?: string) => {
-    if (isRegion(a)) setActiveId(threadId ?? null); // the pins effect below re-sends with this one marked
+    setActiveId(isRegion(a) ? threadId ?? null : null);
+    if (isRegion(a)) setFlash((n) => n + 1); // the pins effect below re-sends (and scrolls to it) even on a second click
     else if (a) frameWindow()?.postMessage({ type: 'ag:highlight', quote: a.quote, file: a.file }, '*'); // opaque-origin frame: '*' is the only target
   }, []);
 
@@ -286,8 +293,11 @@ function CommentsPanel({ userId, artifactId, version, threads, dispatches, canCo
     }),
     pending: isRegion(anchor) ? anchor.region : null,
     pendingFile: isRegion(anchor) ? anchor.file : null,
+    flash,
   });
   useEffect(() => { pinsMsg.current = msg; postPins(msg); }, [msg]);
+  // Closing the panel takes the pins off the image.
+  useEffect(() => () => { frameWindow()?.postMessage({ type: 'ag:pins', pins: [], pending: null }, '*'); }, []);
 
   const shown = threads.filter((t) => (filter === 'open' ? !t.root.resolvedAt : !!t.root.resolvedAt));
   const counts = { open: threads.filter((t) => !t.root.resolvedAt).length, resolved: threads.filter((t) => t.root.resolvedAt).length };

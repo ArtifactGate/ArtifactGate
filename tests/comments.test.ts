@@ -39,7 +39,12 @@ describe('point/region anchors on images', () => {
     }
     await expect(addComment(ctx, A('com'), { artifactId: id, body: 'x', anchor: { file: 'shot.png', quote: 'q', region: { x: 0, y: 0, w: 0, h: 0 } } as never })).rejects.toBeInstanceOf(InvalidInput);
     // Not on HTML text.
-    await expect(addComment(ctx, A('com'), { artifactId, body: 'x', anchor: { file: 'index.html', region: { x: 0, y: 0, w: 0, h: 0 } } })).rejects.toThrow(/only for images/);
+    await expect(addComment(ctx, A('com'), { artifactId, body: 'x', anchor: { file: 'index.html', region: { x: 0, y: 0, w: 0, h: 0 } } })).rejects.toThrow(/only for image file artifacts/);
+    // Not on SVG (a document), nor on an image inside a site (no image page to pin it on).
+    const svg = await publishArtifact(ctx, A('own'), { entityId: 'e1', projectId: 'p1', title: 'Svg', kind: 'file', files: [{ path: 'd.svg', content: '<svg xmlns="http://www.w3.org/2000/svg"/>', encoding: 'utf8' }] });
+    await expect(addComment(ctx, A('com'), { artifactId: svg.artifact.id, body: 'x', anchor: { file: 'd.svg', region: { x: 0, y: 0, w: 0, h: 0 } } })).rejects.toBeInstanceOf(InvalidInput);
+    const site = await publishArtifact(ctx, A('own'), { entityId: 'e1', projectId: 'p1', title: 'Site', kind: 'html', files: [...html('<p>x</p>'), png] });
+    await expect(addComment(ctx, A('com'), { artifactId: site.artifact.id, body: 'x', anchor: { file: 'shot.png', region: { x: 0, y: 0, w: 0, h: 0 } } })).rejects.toBeInstanceOf(InvalidInput);
     let threads = await listThreads(ctx, A('view'), { artifactId: id });
     expect(threads.map((t) => [t.root.anchor, t.anchorFound])).toEqual([
       [{ file: 'shot.png', region: { x: 0.1, y: 0.2, w: 0.3, h: 0.1235 } }, true],
