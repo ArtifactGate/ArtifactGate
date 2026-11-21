@@ -48,10 +48,20 @@ Fixed limits, kept in memory (one replica):
 | SSO sign-in starts per client IP | 20 / minute |
 | Password sign-in | 5 wrong passwords per email (and per IP) → 15-minute lock |
 | Forgot password | 3 / hour per email, 10 / hour per IP |
+| Staged uploads (`begin_upload`) | count as publishes (30 / minute per user); at most 20 unfinished uploads per user (they expire after 24 h) |
+| `ag login` code exchanges | 30 / minute per IP |
+| OAuth app registrations (MCP sign-in) | 20 / hour per IP (IPv6: per /64) and 300 / hour for the whole server, also without `CLIENT_IP_HEADER` |
+| OAuth token requests | 60 / minute per IP |
 
 Per-IP limits only apply when `CLIENT_IP_HEADER` is set ([Configuration](configuration.md)).
 
+## Reverse proxy
+
 Migrations run on startup. Put a reverse proxy with TLS in front (Caddy, nginx, Traefik), forwarding **both** the app host and the wildcard content host to the app.
+
+- **Paths:** send everything on the app host to the app. MCP clients find sign-in through `/.well-known/oauth-protected-resource` and `/.well-known/oauth-authorization-server` and then use `/oauth/*`; if your proxy answers `/.well-known/` itself (e.g. for ACME certificates), let it keep only `/.well-known/acme-challenge/`.
+- **Body size:** `/mcp` carries files as base64 inside JSON, so allow at least 4/3 × `MAX_UPLOAD_BYTES` + 1 MB (about 35 MB at the 25 MB default; nginx: `client_max_body_size 40m;`). Large artifacts can instead go through staged uploads (`PUT /api/uploads/<id>/files/<sha256>`, raw bytes, one file per request), which `ag` uses on its own above 4 MB.
+- **Framing:** app pages send `X-Frame-Options: DENY` and `frame-ancestors 'none'`; don't strip them. Content responses set their own headers.
 
 ## Content domain
 
@@ -65,10 +75,15 @@ Artifacts are untrusted HTML written by agents, so they never run on the app's o
 - **SQLite** (`DB_DIALECT=sqlite`, `DATABASE_URL=file:./data/artifactgate.db`): fine for a team on one host.
 - **Postgres** (`DB_DIALECT=postgres`, `DATABASE_URL=postgres://user:pass@host:5432/db`).
 
+## File storage
+
+- **Local folder** (`STORAGE_DRIVER=local`, the default, `STORAGE_PATH=./data/blobs`): artifact files on the app's disk.
+- **S3-compatible object storage** (`STORAGE_DRIVER=s3`): AWS S3, MinIO, Garage, Ceph RGW, Cloudflare R2, … Create the bucket first and give the key GetObject, PutObject, DeleteObject **and ListBucket** on it; set `S3_ENDPOINT`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` (and `S3_REGION`, `S3_PREFIX`, `S3_PATH_STYLE` as needed, see [Configuration](configuration.md)). `/readyz` fails when the bucket is missing or the key can't list it. No SDK is involved: plain HTTPS with AWS Signature v4.
+
 ## Background jobs
 
 Run inside the app process, so run **one replica**:
-- Daily cleanup: purges artifacts deleted more than 30 days ago, files nothing references, and audit events older than `AUDIT_RETENTION_DAYS`. By hand: `pnpm admin gc`.
+- Daily cleanup: purges artifacts deleted more than 30 days ago, files nothing references (files of unfinished staged uploads are kept until they expire), audit events older than `AUDIT_RETENTION_DAYS`, expired uploads, `ag login` and OAuth codes, dead refresh tokens, MCP apps nobody signed in with, and week-old expired `MCP:` tokens. By hand: `pnpm admin gc`.
 - Google group sync every `GROUP_SYNC_INTERVAL` minutes, if configured. By hand: `pnpm admin group-sync`.
 
 ## Built-in guides
@@ -88,7 +103,7 @@ The app reads `docs/`, `cli/ag.mjs`, `skills/artifactgate/SKILL.md` and `node_mo
 
 Back up together:
 - the database,
-- `STORAGE_PATH` (artifact files, content-addressed — safe to copy while running),
+- the stored files: `STORAGE_PATH` (content-addressed, safe to copy while running), or the S3 bucket (`admin.mjs backup` copies it into the backup; bucket versioning/replication is a good second copy),
 - your secrets: `APP_SECRET` (stored login-provider secrets are encrypted with it) and `PASSWORD_PEPPER` (without it no password can be checked).
 
 How: [Backup and restore](backup.md).
@@ -100,5 +115,6 @@ How: [Backup and restore](backup.md).
 - [ ] A sign-in provider or password login is configured, and a first admin exists.
 - [ ] `CLIENT_IP_HEADER` matches your proxy, or is unset.
 - [ ] Mail configured, or you're fine copying invite links by hand.
-- [ ] Backups of database + `STORAGE_PATH` scheduled.
+- [ ] Backups of database + stored files (`STORAGE_PATH` or the S3 bucket) scheduled.
+- [ ] The proxy allows request bodies of about 4/3 × `MAX_UPLOAD_BYTES` + 1 MB on `/mcp`, and passes `/.well-known/oauth-*` and `/oauth/*` to the app.
 - [ ] Your orchestrator probes `/readyz` (readiness) and `/healthz` (liveness).

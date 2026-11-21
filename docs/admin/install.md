@@ -26,7 +26,13 @@ The first sign-in with a verified email matching an account created by `pnpm adm
 
 ## Connect an agent
 
-Claude Code:
+Claude Code, with MCP sign-in (no token to copy: the browser opens on first use, approve it there):
+
+```sh
+claude mcp add --transport http artifactgate http://localhost:3000/mcp
+```
+
+Or with a token from **Account settings → API tokens** (or `pnpm admin create-token`):
 
 ```sh
 claude mcp add --transport http artifactgate http://localhost:3000/mcp \
