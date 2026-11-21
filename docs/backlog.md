@@ -41,7 +41,7 @@ Priority: **P1** = needed to run it for real / users will hit it soon · **P2** 
 
 ### Viewer / collaboration
 - [x] P2 Comment drafts survive reload — done 2026-11-21 (`DraftTextarea`, localStorage per artifact/thread, 14 days)
-- [x] P2 Live comment updates (polling) while the page is open — done 2026-11-21 (router.refresh every 20 s while visible and not typing)
+- [x] P2 Live comment updates (polling) while the page is open — done 2026-11-21 (pulse endpoint every 20 s while visible and active; refresh only on comment changes; new versions announced, page pinned to its version; polling never extends the session)
 - [x] P2 Per-artifact activity tab (who published/commented/resolved) — done 2026-11-21 (`/e/<entity>/a/<artifact>/activity`, `listActivity`)
 - [ ] P2 Point/region comments on images (upstream: x/y anchor); we only anchor text quotes
 - [ ] P3 Bulk clear/resolve comments

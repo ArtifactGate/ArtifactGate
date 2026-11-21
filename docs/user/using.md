@@ -77,7 +77,7 @@ Read the [Q4 plan](q4-plan.md) first.
 
 Anyone with commenter access or above can comment in the viewer's Comments panel. Select text inside the artifact to pin a comment to it; clicking a pinned quote highlights it again. Threads carry forward to later versions (marked "on v1") and say when the quoted text no longer exists. Bodies are Markdown (no raw HTML or images). Threads can be resolved and reopened.
 
-An unsent comment or reply is kept in your browser: reload the page (or come back within two weeks) and it's still there; it's cleared once posted. While the page is open, new comments and versions from others appear by themselves every 20 seconds or so (not while you're typing).
+An unsent comment or reply is kept in your browser: reload the page (or come back within two weeks) and it's still there; it's cleared once posted or when you sign out. While the page is open, new comments from others appear by themselves within about 20 seconds (not while you're typing). A new version isn't swapped in under you: a **vN is available · Show** button appears instead. After 30 minutes without using the page it stops checking until you're back.
 
 Use **Send to agent** on an open thread (or **Send open to agent** above the list) to add feedback—with an optional note—to the agent dispatch queue. Pending items show a **Queued for agent** or **Claimed by agent** badge and can be canceled before completion. Agents pick them up from the queue ([Connecting agents](agents.md#review-loop)).
 

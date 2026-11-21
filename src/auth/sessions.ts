@@ -23,14 +23,16 @@ export async function createSession(ctx: Ctx, userId: string): Promise<{ cookieV
   return { cookieValue, expiresAt };
 }
 
-export async function getSessionUser(ctx: Ctx, cookieValue: string | undefined): Promise<SessionUser | null> {
+/** `touch: false` (background polling): checks the session without counting as activity, so an unattended open tab
+ * still goes idle after 24 h. */
+export async function getSessionUser(ctx: Ctx, cookieValue: string | undefined, opts: { touch?: boolean } = {}): Promise<SessionUser | null> {
   if (!cookieValue) return null;
   const r = await ctx.db.selectFrom('sessions').innerJoin('users', 'users.id', 'sessions.user_id')
     .select(['sessions.id as sid', 'sessions.last_seen_at', 'sessions.expires_at', 'users.id as uid', 'users.email', 'users.name', 'users.status', 'users.is_instance_admin'])
     .where('sessions.token_hash', '=', hash(cookieValue)).executeTakeFirst();
   const now = Date.now();
   if (!r || r.status !== 'active' || Date.parse(r.expires_at) <= now || now - Date.parse(r.last_seen_at) > IDLE_TTL_MS) return null;
-  if (now - Date.parse(r.last_seen_at) > BUMP_AFTER_MS) {
+  if (opts.touch !== false && now - Date.parse(r.last_seen_at) > BUMP_AFTER_MS) {
     await ctx.db.updateTable('sessions').set({ last_seen_at: new Date(now).toISOString() }).where('id', '=', r.sid).execute();
   }
   return { userId: r.uid, email: r.email, name: r.name, isInstanceAdmin: Number(r.is_instance_admin) === 1, sessionId: r.sid };

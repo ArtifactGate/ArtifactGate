@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Ctx } from '@/domain/ctx';
-import { listActivity } from '@/domain/activity';
+import { artifactPulse, listActivity } from '@/domain/activity';
 import { publishArtifact, restoreVersion, updateArtifact } from '@/domain/artifacts';
-import { addComment, deleteComment, replyComment, setResolved } from '@/domain/comments';
+import { addComment, deleteComment, editComment, replyComment, setResolved } from '@/domain/comments';
+import { createSession, getSessionUser } from '@/auth/sessions';
+import { clearAllDrafts, draftKey, readDraft, writeDraft } from '@/web/drafts';
 import { NotFound } from '@/domain/errors';
 import { seed, testCtx } from './helpers/seed';
 
@@ -49,5 +51,61 @@ describe('listActivity', () => {
   it('needs view access: outsiders get NotFound', async () => {
     const { artifact } = await publishArtifact(ctx, { userId: 'own' }, { entityId: 'e1', title: 'Secret', kind: 'markdown', files: [{ path: 'index.md', content: '# s', encoding: 'utf8' }] });
     await expect(listActivity(ctx, { userId: 'stranger' }, { artifactId: artifact.id })).rejects.toBeInstanceOf(NotFound);
+  });
+});
+
+describe('artifactPulse (live poll)', () => {
+  it('changes when a comment is added, edited, resolved or reopened; reports the latest version', async () => {
+    const { artifact } = await publishArtifact(ctx, { userId: 'own' }, { entityId: 'e1', title: 'P', kind: 'markdown', files: [{ path: 'index.md', content: '# a', encoding: 'utf8' }] });
+    const own = { userId: 'own' };
+    const stamps = [(await artifactPulse(ctx, own, artifact.id)).comments];
+    const c = await addComment(ctx, own, { artifactId: artifact.id, body: 'one' });
+    stamps.push((await artifactPulse(ctx, own, artifact.id)).comments);
+    await tick();
+    await editComment(ctx, own, { commentId: c.id, body: 'one!' });
+    stamps.push((await artifactPulse(ctx, own, artifact.id)).comments);
+    await setResolved(ctx, own, { commentId: c.id, resolved: true });
+    stamps.push((await artifactPulse(ctx, own, artifact.id)).comments);
+    await setResolved(ctx, own, { commentId: c.id, resolved: false });
+    stamps.push((await artifactPulse(ctx, own, artifact.id)).comments);
+    expect(new Set(stamps).size).toBe(stamps.length);
+    await updateArtifact(ctx, own, { artifactId: artifact.id, files: [{ path: 'index.md', content: '# b', encoding: 'utf8' }] });
+    expect((await artifactPulse(ctx, own, artifact.id)).version).toBe(2);
+    await expect(artifactPulse(ctx, { userId: 'stranger' }, artifact.id)).rejects.toBeInstanceOf(NotFound);
+  });
+
+  it('a poll checks the session without extending it (idle timeout still applies)', async () => {
+    const { cookieValue } = await createSession(ctx, 'own');
+    const old = new Date(Date.now() - 2 * 3600e3).toISOString();
+    await ctx.db.updateTable('sessions').set({ last_seen_at: old }).execute();
+    expect(await getSessionUser(ctx, cookieValue, { touch: false })).not.toBeNull();
+    expect((await ctx.db.selectFrom('sessions').select('last_seen_at').executeTakeFirstOrThrow()).last_seen_at).toBe(old);
+    await getSessionUser(ctx, cookieValue);
+    expect((await ctx.db.selectFrom('sessions').select('last_seen_at').executeTakeFirstOrThrow()).last_seen_at).not.toBe(old);
+  });
+});
+
+describe('comment drafts', () => {
+  it('are kept per user and artifact, expire after 14 days, and sign-out clears them all', () => {
+    const store = new Map<string, string>();
+    const fake = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v), removeItem: (k: string) => void store.delete(k) };
+    const g = globalThis as unknown as { localStorage?: unknown };
+    const prev = g.localStorage;
+    g.localStorage = new Proxy(fake, { ownKeys: () => [...store.keys()], getOwnPropertyDescriptor: () => ({ enumerable: true, configurable: true }) });
+    try {
+      writeDraft(draftKey('u1', 'a1'), 'half a thought');
+      expect(readDraft(draftKey('u1', 'a1'))).toBe('half a thought');
+      expect(readDraft(draftKey('u2', 'a1'))).toBe(''); // another person on the same browser
+      writeDraft(draftKey('u1', 'a1', 't1'), 'reply draft');
+      store.set(draftKey('u1', 'old'), JSON.stringify({ text: 'stale', at: Date.now() - 15 * 24 * 3600e3 }));
+      expect(readDraft(draftKey('u1', 'old'))).toBe('');
+      writeDraft(draftKey('u1', 'a1'), '   '); // emptied = removed
+      expect(store.has(draftKey('u1', 'a1'))).toBe(false);
+      store.set('ag:pages-open', '1');
+      clearAllDrafts();
+      expect([...store.keys()]).toEqual(['ag:pages-open']);
+    } finally {
+      g.localStorage = prev;
+    }
   });
 });
