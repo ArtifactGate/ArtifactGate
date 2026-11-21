@@ -15,4 +15,15 @@ describe('CI and image pins', () => {
     expect(JSON.parse(read('package.json')).packageManager).toMatch(/^pnpm@\d+\.\d+\.\d+$/);
     expect(read('Dockerfile')).not.toMatch(/pnpm@\d/);
   });
+
+  it('the published image carries an SBOM and SLSA provenance, and CI checks they are attached', () => {
+    const ci = read('.github/workflows/ci.yml');
+    expect(ci).toMatch(/sbom: true/);
+    expect(ci).toMatch(/provenance: mode=max/);
+    expect(ci).toMatch(/imagetools inspect .*\.SBOM/);
+  });
+
+  it('every third-party action is pinned by commit SHA', () => {
+    for (const m of read('.github/workflows/ci.yml').matchAll(/uses:\s*(\S+)/g)) expect(m[1], m[1]).toMatch(/@[0-9a-f]{40}$/);
+  });
 });

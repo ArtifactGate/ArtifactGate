@@ -15,7 +15,12 @@ Postgres instead: set `POSTGRES_PASSWORD` in `.env`, then `docker compose -f doc
 
 The admin CLI is inside the image: `docker compose exec app node admin.mjs create-admin --email you@example.com` (same commands as [`pnpm admin`](admin-cli.md)).
 
-The repo's GitHub Actions workflow (`.github/workflows/ci.yml`) tests every push and publishes the image from `main`.
+The repo's GitHub Actions workflow (`.github/workflows/ci.yml`) tests every push and publishes the image from `main`. Each image carries an SPDX **SBOM** (every package inside, per platform) and **SLSA provenance** (which commit and workflow built it), stored with it in the registry:
+
+```sh
+docker buildx imagetools inspect ghcr.io/marvello/artifactgate:latest --format '{{ json .SBOM }}'        # packages
+docker buildx imagetools inspect ghcr.io/marvello/artifactgate:latest --format '{{ json .Provenance }}'  # source commit, builder
+```
 
 ## Kubernetes (Helm)
 

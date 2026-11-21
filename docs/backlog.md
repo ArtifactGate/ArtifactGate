@@ -14,7 +14,8 @@ Priority: **P1** = needed to run it for real / users will hit it soon · **P2** 
 - [x] P2 k8s manifests / Helm chart (homelab k3s): `deploy/helm/artifactgate` (one Recreate replica, probes, kept PVC, Secret or existingSecret, app + wildcard content Ingress, Postgres/S3 options, values schema); plain manifests via `helm template`
 - [x] P2 Playwright e2e smoke (sign-in, publish, view, comment, link): `pnpm e2e`, in CI after the build; also checks the main pages at 375 px
 - [x] P2 Backup/restore scripts (DB + STORAGE_PATH) — done 2026-11-21: `admin backup/restore`, `scripts/backup.sh` / `restore.sh` (compose scripts syntax-checked only: no Docker here)
-- [ ] P3 Signed image + SBOM + provenance (upstream)
+- [x] P3 Image SBOM (SPDX) + SLSA provenance attached by the build, checked in CI
+- [ ] P3 Signed image (cosign): keyless writes the private repo's name to the public Sigstore log, key pair needs a secret — owner to choose
 
 - Ship-basics review minors (deferred 2026-11-19; fixed 2026-11-20 on `fix/ops-bugs` except the first): ~~MCP auth check/count straddle an await~~ (in-flight lookups count once an IP has a failure; thrown lookups release); ~~pnpm version in Dockerfile + postgres CI digest not under Dependabot~~ (Dockerfile reads `packageManager`, Dependabot npm, `tests/ci.test.ts` ties CI's postgres to compose); ~~runner label ubuntu-24.04~~ (ubuntu-26.04, GA 2026-09-17); ~~rate-limited SSO start shows raw JSON~~ (redirect to `/login?error=rate_limited`); ~~/readyz has no DB timeout and doesn't log failures~~ (2 s per check, warn log); ~~pg pool has no 'error' handler~~ (logged, reconnects). Still open by design: shared NAT behind one bad-token agent blocks that IP (documented).
 
