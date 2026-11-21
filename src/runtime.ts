@@ -4,7 +4,7 @@ import { loadConfig } from '@/config';
 import { createDb } from '@/db';
 import { migrateToLatest } from '@/db/migrate';
 import type { Ctx } from '@/domain/ctx';
-import { createBlobStore } from '@/storage/local-blob-store';
+import { openBlobStore } from '@/storage';
 
 let ctxPromise: Promise<Ctx> | undefined;
 
@@ -16,7 +16,7 @@ export function getCtx(): Promise<Ctx> {
     const db = createDb(config.db, { onPoolError: (err) => log.warn({ err }, 'postgres pool: idle client error (reconnects on next query)') });
     try {
       await migrateToLatest(db);
-      const ctx: Ctx = { config, db, blobs: createBlobStore(config.storage), log };
+      const ctx: Ctx = { config, db, blobs: openBlobStore(config.storage), log };
       await bootstrapIdpFromEnv(ctx);
       return ctx;
     } catch (e) {

@@ -14,8 +14,8 @@ async function syncDir(dir: string): Promise<void> {
   }
 }
 
-// ponytail: local disk only; S3/GCS/Azure drivers are TODO behind the same BlobStore interface.
-export function createBlobStore(cfg: Config['storage']): BlobStore {
+// GCS / Azure Blob: TODO behind the same BlobStore interface (S3-compatible: s3-blob-store.ts).
+export function createBlobStore(cfg: Extract<Config['storage'], { driver: 'local' }>): BlobStore {
   const root = path.resolve(cfg.path);
   const fileFor = (sha: string) => path.join(root, sha.slice(0, 2), sha);
 

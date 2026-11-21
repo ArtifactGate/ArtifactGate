@@ -34,6 +34,8 @@ export async function readiness(
   const [database, storage] = await Promise.all([
     check('database', () => sql`select 1`.execute(ctx.db)),
     check('storage', async () => {
+      // S3: a HEAD that must answer 200/404 (403, network errors and 5xx throw).
+      if (ctx.config.storage.driver === 's3') return ctx.blobs.has('0'.repeat(64));
       const probe = path.join(ctx.config.storage.path, `.ready-${process.pid}`);
       await fs.mkdir(ctx.config.storage.path, { recursive: true });
       await fs.writeFile(probe, '');

@@ -5,6 +5,8 @@ import { promisify } from 'node:util';
 import { sql } from 'kysely';
 import type { Config } from '@/config';
 import type { Ctx } from '@/domain/ctx';
+import type { BlobStore } from '@/storage/blob-store';
+import { openBlobStore } from '@/storage';
 
 const run = promisify(execFile);
 
@@ -61,6 +63,37 @@ async function copyBlobs(from: string, to: string): Promise<number> {
   return n;
 }
 
+/** Object storage (S3): the same `storage/<aa>/<sha>` layout, read through the store. */
+async function exportBlobs(store: BlobStore, to: string): Promise<number> {
+  let n = 0;
+  for await (const { sha } of store.list()) {
+    const file = path.join(to, sha.slice(0, 2), sha);
+    n++;
+    if (await fs.access(file).then(() => true, () => false)) continue; // immutable: already copied in the first pass
+    const bytes = await store.get(sha);
+    if (!bytes) { n--; continue; } // deleted by GC since listing
+    await fs.mkdir(path.dirname(file), { recursive: true });
+    await fs.writeFile(file, bytes, { flag: 'wx' }).catch((e: NodeJS.ErrnoException) => { if (e.code !== 'EEXIST') throw e; });
+  }
+  return n;
+}
+
+async function importBlobs(from: string, store: BlobStore): Promise<number> {
+  let n = 0;
+  for (const d of await fs.readdir(from).catch(() => [] as string[])) {
+    if (!/^[0-9a-f]{2}$/.test(d)) continue;
+    for (const name of await fs.readdir(path.join(from, d))) {
+      if (!BLOB.test(name)) continue;
+      const sha = await store.put(await fs.readFile(path.join(from, d, name)));
+      if (sha !== name) throw new Error(`backup file ${d}/${name} is damaged (its content hashes to ${sha})`);
+      n++;
+    }
+  }
+  return n;
+}
+
+const saveBlobs = (ctx: Ctx, to: string) => (ctx.config.storage.driver === 'local' ? copyBlobs(ctx.config.storage.path, to) : exportBlobs(ctx.blobs, to));
+
 /**
  * A consistent backup in `outDir` (must not exist yet), safe while the app runs:
  * 1. stored files (everything the database can reference right now, including files GC may purge next),
@@ -81,7 +114,7 @@ export async function backup(ctx: Ctx, outDir: string): Promise<BackupManifest> 
 }
 
 async function writeBackup(ctx: Ctx, outDir: string): Promise<BackupManifest> {
-  await copyBlobs(ctx.config.storage.path, path.join(outDir, 'storage'));
+  await saveBlobs(ctx, path.join(outDir, 'storage'));
   let database: string;
   if (ctx.config.db.dialect === 'sqlite') {
     database = 'artifactgate.sqlite';
@@ -91,7 +124,7 @@ async function writeBackup(ctx: Ctx, outDir: string): Promise<BackupManifest> {
     await run('pg_dump', ['--format=custom', '--no-owner', '--file', path.join(outDir, database)], { env: pgEnv(ctx.config.db.url) })
       .catch((e) => { throw pgFail('pg_dump', e); });
   }
-  const files = await copyBlobs(ctx.config.storage.path, path.join(outDir, 'storage'));
+  const files = await saveBlobs(ctx, path.join(outDir, 'storage'));
   const manifest: BackupManifest = { format: 1, createdAt: new Date().toISOString(), dialect: ctx.config.db.dialect, database, files };
   await fs.writeFile(path.join(outDir, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
   return manifest;
@@ -143,6 +176,7 @@ export async function restoreBackup(config: Config, fromDir: string, opts: { for
     await run('pg_restore', ['--no-owner', '--dbname', pgEnv(config.db.url).PGDATABASE!, path.join(fromDir, manifest.database)], { env: pgEnv(config.db.url) })
       .catch((e) => { throw pgFail('pg_restore', e); });
   }
-  await copyBlobs(path.join(fromDir, 'storage'), config.storage.path);
+  if (config.storage.driver === 'local') await copyBlobs(path.join(fromDir, 'storage'), config.storage.path);
+  else await importBlobs(path.join(fromDir, 'storage'), openBlobStore(config.storage));
   return manifest;
 }

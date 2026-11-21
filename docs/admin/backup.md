@@ -32,3 +32,7 @@ pnpm admin restore --from /backups/ag-… --force     # app stopped
 ## Support bundle
 
 `pnpm admin support-bundle > support.json` collects what helps with a bug report: app and Node versions, platform, which features are configured (yes/no only), applied migrations, row counts and a quick file check. It contains no secrets, URLs, names, emails or artifact content: read it before sending it anyway.
+
+## With S3 storage
+
+With `STORAGE_DRIVER=s3` the backup reads every stored file through the bucket into the backup folder (same layout), and a restore writes them back into the configured bucket. For large stores, bucket versioning or replication on the storage side is usually the better copy of the files; the database backup is still needed either way.
