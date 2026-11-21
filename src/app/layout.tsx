@@ -37,15 +37,16 @@ export default async function RootLayout({ children }: LayoutProps<'/'>) {
       <body className="min-h-dvh">
         <TooltipProvider>
           <header className="sticky top-0 z-40 border-b bg-background/80 backdrop-blur">
-            <div className="mx-auto flex h-14 max-w-5xl items-center gap-4 px-4">
-              <Link href="/" className="flex items-center gap-2 font-semibold tracking-tight">
+            <div className="mx-auto flex h-14 max-w-5xl items-center gap-2 px-4 sm:gap-4">
+              <Link href="/" className="flex shrink-0 items-center gap-2 font-semibold tracking-tight" aria-label="ArtifactGate home">
                 <Image src="/logo.svg" alt="" width={24} height={24} className="size-6" priority />
-                ArtifactGate
+                {/* Phones: the logo alone, so the nav, search and account menu fit in 375 px. */}
+                <span className="hidden sm:inline">ArtifactGate</span>
               </Link>
               {user && (
                 <>
                   <NavLinks />
-                  <div className="ml-auto flex items-center gap-2">
+                  <div className="ml-auto flex min-w-0 items-center gap-1 sm:gap-2">
                     <OmniSearch entities={entities} isAdmin={user.isInstanceAdmin} />
                     <UserMenu email={user.email} name={user.name} isAdmin={user.isInstanceAdmin} />
                   </div>

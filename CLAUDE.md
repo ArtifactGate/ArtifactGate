@@ -16,6 +16,7 @@ Next.js (App Router) + TypeScript, Tailwind v4 + shadcn/ui (Radix base, zinc neu
 - `pnpm test` — full suite on SQLite
 - `docker compose -f docker-compose.dev.yml up -d && pnpm test:pg` — same suite on Postgres (port 55432)
 - `pnpm typecheck`, `pnpm lint`
+- `pnpm build && pnpm e2e` — Playwright smoke (`e2e/`, `scripts/e2e-server.mts`: stub IdP :4100, seeded SQLite in `.e2e-data/` wiped per run, then `.next/standalone/server.js` on :3100 with the files the Dockerfile copies in — what the image runs, not `next start`; unique titles per run, no retries); `@playwright/test` pinned to 1.65.1, whose Chromium (rev 1255) is already cached on the dev host. Runs in CI after the build.
 - SQLite: `createDb` creates the database file's folder; the blob store creates `STORAGE_PATH` on first write.
 - `pnpm tsx tests/helpers/stub-idp.ts --serve` — local stub OIDC provider on :4000 (`STUB_PORT`, `STUB_EMAIL`), auto-approves; dev/tests only
 - `pnpm admin <cmd>` — bootstrap CLI in `scripts/admin.mts` (create-admin, create-entity, create-token, migrate, gc, group-sync, seed-docs, check, support-bundle, backup, restore); runs as SYSTEM actor, never import it from HTTP code. `restore` runs before any ctx (`runRestore`): the database it replaces must not be open. `src/jobs/backup.ts`: SQLite `VACUUM INTO`, Postgres pg_dump/pg_restore with the connection in `PG*` env (`pgEnv`), never on the command line. Compose wrappers: `scripts/backup.sh`, `scripts/restore.sh`.

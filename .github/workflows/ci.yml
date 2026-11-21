@@ -39,6 +39,9 @@ jobs:
       - run: pnpm test
       - run: pnpm test:pg
       - run: pnpm build # needs no runtime config (route handlers opt out of build-time prerendering)
+      # End-to-end smoke in Chromium against the build above (stub OIDC provider, fresh SQLite): e2e/smoke.spec.ts
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm e2e
 
   image:
     # Publishes ghcr.io/<owner>/artifactgate (latest + sha-<short>) after tests pass on main. Never from PRs.
