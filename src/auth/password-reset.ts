@@ -37,10 +37,10 @@ const invalid = () => new InvalidInput('This link is not valid or has expired.',
 /** The live token's user (active only), without using it up. */
 async function peekToken(ctx: Ctx, token: string, purposes: Purpose[]) {
   const r = await ctx.db.selectFrom('auth_tokens').innerJoin('users', 'users.id', 'auth_tokens.user_id')
-    .select(['users.id', 'users.email', 'users.status', 'auth_tokens.purpose'])
+    .select(['users.id', 'users.email', 'users.status', 'users.kind', 'auth_tokens.purpose'])
     .where('auth_tokens.token_hash', '=', hash(token)).where('auth_tokens.purpose', 'in', purposes)
     .where('auth_tokens.used_at', 'is', null).where('auth_tokens.expires_at', '>', iso()).executeTakeFirst();
-  if (!r || r.status !== 'active') throw invalid();
+  if (!r || r.status !== 'active' || r.kind !== 'person') throw invalid();
   return r;
 }
 
@@ -68,8 +68,8 @@ export async function requestPasswordReset(ctx: Ctx, input: { email: string; ip:
   const okCeiling = input.ip ? perEmailCeiling.hit(email).ok : true;
   const okIp = input.ip ? perIp.hit(input.ip).ok : true;
   if (!okEmail || !okCeiling || !okIp || !ctx.config.password) return;
-  const u = await ctx.db.selectFrom('users').select(['id', 'status']).where('email', '=', email).executeTakeFirst();
-  if (!u || u.status !== 'active') return;
+  const u = await ctx.db.selectFrom('users').select(['id', 'status', 'kind']).where('email', '=', email).executeTakeFirst();
+  if (!u || u.status !== 'active' || u.kind !== 'person') return; // service accounts never get a password
   const token = await issueToken(ctx, u.id, 'reset');
   await recordAudit(ctx, { actor: SYSTEM, action: 'password.reset.requested', targetType: 'user', targetId: u.id, metadata: { email, ip: input.ip } });
   // Not awaited: the reply must not take longer for real accounts than for unknown ones.
@@ -82,8 +82,9 @@ export async function requestPasswordReset(ctx: Ctx, input: { email: string; ip:
 /** Instance admin hands a reset link to a user by hand (no SMTP needed). */
 export async function adminResetLink(ctx: Ctx, actor: Actor, userId: string): Promise<string> {
   await requireInstanceAdmin(ctx, actor);
-  const u = await ctx.db.selectFrom('users').select(['id', 'status']).where('id', '=', userId).executeTakeFirst();
+  const u = await ctx.db.selectFrom('users').select(['id', 'status', 'kind']).where('id', '=', userId).executeTakeFirst();
   if (!u || u.status !== 'active') throw new NotFound('user');
+  if (u.kind !== 'person') throw new InvalidInput('service accounts have no password', 'userId');
   const token = await issueToken(ctx, u.id, 'admin_reset');
   await recordAudit(ctx, { actor, action: 'password.reset.requested', targetType: 'user', targetId: u.id, metadata: { by: 'admin' } });
   return `${ctx.config.appUrl}/reset/${token}`;

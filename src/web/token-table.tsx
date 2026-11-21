@@ -2,13 +2,15 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import type { listApiTokens } from '@/auth/tokens';
-import { revokeTokenForm } from '@/web/actions';
+import { revokeTokenForm, rotateTokenForm } from '@/web/actions';
 import { Empty } from '@/web/page';
 import { fmtDate, isPast } from '@/web/session';
 import { ActionForm } from '@/web/ui';
 
-/** Token list with Revoke, shared by Account settings and the admin user page. */
-export function TokenTable({ tokens }: { tokens: Awaited<ReturnType<typeof listApiTokens>> }) {
+type Row = Pick<Awaited<ReturnType<typeof listApiTokens>>[number], 'id' | 'name' | 'scope' | 'projectName' | 'lastUsedAt' | 'expiresAt' | 'revokedAt' | 'createdAt'> & { entitySlug?: string | null };
+
+/** Token list with Revoke (and Rotate where `rotate`), shared by Account settings, the admin user page and service accounts. */
+export function TokenTable({ tokens, rotate = false }: { tokens: Row[]; rotate?: boolean }) {
   return tokens.length ? (
     <Table className="min-w-[54rem]">
       <TableHeader>
@@ -18,7 +20,7 @@ export function TokenTable({ tokens }: { tokens: Awaited<ReturnType<typeof listA
           <TableHead className="w-44">Limited to</TableHead>
           <TableHead className="w-36">Last used</TableHead>
           <TableHead className="w-36">Created</TableHead>
-          <TableHead className="w-28 text-right"><span className="sr-only">Actions</span></TableHead>
+          <TableHead className="w-40 text-right"><span className="sr-only">Actions</span></TableHead>
         </TableRow>
       </TableHeader>
       <TableBody>
@@ -33,10 +35,18 @@ export function TokenTable({ tokens }: { tokens: Awaited<ReturnType<typeof listA
               {t.revokedAt ? <Badge variant="destructive">revoked</Badge>
                 : isPast(t.expiresAt) ? <Badge variant="secondary">expired</Badge>
                   : (
-                    <ActionForm action={revokeTokenForm} confirm={{ title: `Revoke “${t.name}”?`, description: 'Agents using it stop working immediately.', action: 'Revoke' }}>
-                      <input type="hidden" name="tokenId" value={t.id} />
-                      <Button variant="ghost" size="sm" className="text-destructive" type="submit">Revoke</Button>
-                    </ActionForm>
+                    <div className="flex justify-end gap-1">
+                      {rotate && (
+                        <ActionForm action={rotateTokenForm} confirm={{ title: `Rotate “${t.name}”?`, description: 'You get a new token with the same settings; the old one stops working immediately.', action: 'Rotate', safe: true }}>
+                          <input type="hidden" name="tokenId" value={t.id} />
+                          <Button variant="ghost" size="sm" type="submit">Rotate</Button>
+                        </ActionForm>
+                      )}
+                      <ActionForm action={revokeTokenForm} confirm={{ title: `Revoke “${t.name}”?`, description: 'Agents using it stop working immediately.', action: 'Revoke' }}>
+                        <input type="hidden" name="tokenId" value={t.id} />
+                        <Button variant="ghost" size="sm" className="text-destructive" type="submit">Revoke</Button>
+                      </ActionForm>
+                    </div>
                   )}
             </TableCell>
           </TableRow>

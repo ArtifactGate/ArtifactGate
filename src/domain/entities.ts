@@ -58,6 +58,10 @@ export async function addEntityMember(ctx: Ctx, actor: AnyActor, entityId: strin
     const ok = !actor.tokenId && ((await isInstanceAdmin(ctx, actor.userId)) || (await isEntityMember(ctx, actor.userId, entityId)) === 'admin');
     if (!ok) throw new Forbidden('only entity or instance admins can add members');
   }
+  // A service account acts through tokens only: admin rights would go to whoever holds a token, never to a person.
+  if (role === 'admin' && (await ctx.db.selectFrom('users').select('kind').where('id', '=', userId).executeTakeFirst())?.kind === 'service') {
+    throw new InvalidInput('service accounts can\'t be entity admins');
+  }
   await ctx.db.transaction().execute(async (trx) => {
     if (role === 'member') await assertNotLastAdmin(trx, entityId, userId, 'cannot demote the last entity admin');
     await trx.insertInto('entity_members')
@@ -124,6 +128,19 @@ export async function listEntities(ctx: Ctx, actor: Actor): Promise<{ id: string
   return rows.map((r) => ({ id: r.id, slug: r.slug, name: r.name, role: r.role ?? (all ? 'admin' : 'guest') }));
 }
 
+/** Entities the user really belongs to or has shares in (instance admin powers ignored). */
+export async function ownEntities(ctx: Ctx, actor: Actor) {
+  const all = await listEntities(ctx, actor);
+  if (!(await isInstanceAdmin(ctx, actor.userId))) return all;
+  const ids = new Set([
+    ...(await ctx.db.selectFrom('entity_members').select('entity_id as id').where('user_id', '=', actor.userId).execute()).map((r) => r.id),
+    ...(await ctx.db.selectFrom('share_members as s').leftJoin('projects as p', (j) => j.onRef('p.id', '=', 's.target_id').on('s.target_type', '=', 'project'))
+      .leftJoin('artifacts as a', (j) => j.onRef('a.id', '=', 's.target_id').on('s.target_type', '=', 'artifact'))
+      .select(['p.entity_id as pe', 'a.entity_id as ae']).where('s.user_id', '=', actor.userId).execute()).flatMap((r) => [r.pe, r.ae]),
+  ]);
+  return all.filter((e) => ids.has(e.id));
+}
+
 /** Instance or entity admin only. Non-members get NotFound; tokens are refused. */
 export async function requireEntityAdmin(ctx: Ctx, actor: Actor, entityId: string): Promise<void> {
   if (actor.tokenId) throw new Forbidden('API tokens cannot manage entity members');
@@ -161,6 +178,7 @@ export async function removeEntityMember(ctx: Ctx, actor: Actor, entityId: strin
  */
 export async function refuseManagedRemoval(trx: Transaction<DB>, source: string): Promise<void> {
   if (source === 'domain') throw new InvalidInput('They joined through a linked domain. Unlink the domain, or deactivate the user.');
+  if (source === 'service') throw new InvalidInput('This is a service account: deactivate it under Service accounts instead.');
   if (!source.startsWith('group:')) return;
   const g = await trx.selectFrom('group_grants').select('group_email').where('id', '=', source.slice('group:'.length)).executeTakeFirst();
   throw new InvalidInput(`They have access through the Google group ${g?.group_email ?? '(removed)'}. Remove them from that group in Google, or remove the group here.`);

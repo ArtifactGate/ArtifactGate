@@ -71,8 +71,14 @@ async function setStatus(ctx: Ctx, actor: Actor, userId: string, status: 'active
         if (n <= 1) throw new Conflict('cannot deactivate the last instance admin');
       }
     }
-    const r = await trx.updateTable('users').set({ status }).where('id', '=', userId).returning('id').executeTakeFirst();
+    const r = await trx.updateTable('users').set({ status }).where('id', '=', userId).returning(['id', 'kind']).executeTakeFirst();
     if (!r) throw new NotFound('user');
+    if (r.kind === 'service') {
+      // An instance admin's decision on a service account binds its entity's admins: locked (and its tokens revoked)
+      // until an instance admin reactivates it.
+      await trx.updateTable('users').set({ service_locked: status === 'deactivated' ? 1 : 0 }).where('id', '=', userId).execute();
+      if (status === 'deactivated') await trx.updateTable('api_tokens').set({ revoked_at: new Date().toISOString() }).where('user_id', '=', userId).where('revoked_at', 'is', null).execute();
+    }
     await recordAudit(ctx, { actor, action, targetType: 'user', targetId: userId }, trx);
   });
 }
@@ -98,9 +104,12 @@ export async function listUsers(ctx: Ctx, actor: Actor, input: { q?: string } = 
 /** One user, for the admin user page. */
 export async function getUser(ctx: Ctx, actor: Actor, userId: string) {
   await requireInstanceAdmin(ctx, actor);
-  const u = await ctx.db.selectFrom('users').select(['id', 'email', 'name', 'status', 'is_instance_admin', 'can_create_tokens']).where('id', '=', userId).executeTakeFirst();
+  const u = await ctx.db.selectFrom('users').select(['id', 'email', 'name', 'status', 'is_instance_admin', 'can_create_tokens', 'kind', 'service_locked']).where('id', '=', userId).executeTakeFirst();
   if (!u) throw new NotFound('user');
-  return { id: u.id, email: u.email, name: u.name, status: u.status, isInstanceAdmin: Number(u.is_instance_admin) === 1, canCreateTokens: Number(u.can_create_tokens) === 1 };
+  const service = u.kind === 'service';
+  // For a service account the token switch means "its entity admins may mint tokens" (not locked).
+  return { id: u.id, email: u.email, name: u.name, status: u.status, isInstanceAdmin: Number(u.is_instance_admin) === 1, isService: service,
+    canCreateTokens: service ? Number(u.service_locked) !== 1 : Number(u.can_create_tokens) === 1 };
 }
 
 /**

@@ -3,7 +3,8 @@ import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { createIdp, updateIdp } from '@/auth/idps';
 import { revokeUserSessions, SESSION_COOKIE, type SessionUser } from '@/auth/sessions';
-import { createApiToken, revokeApiToken, setTokenPermission } from '@/auth/tokens';
+import { createApiToken, rotateApiToken, revokeApiToken, setTokenPermission } from '@/auth/tokens';
+import { createServiceAccount, createServiceToken, setServiceAccountActive } from '@/domain/service-accounts';
 import { changePassword, setPassword } from '@/auth/password-login';
 import { adminResetLink, sendVerification } from '@/auth/password-reset';
 import { requireRole, type Target } from '@/domain/access';
@@ -377,9 +378,43 @@ export function mcpSnippets(appUrl: string, token: string): { label: string; cod
 export const createTokenAction: Core<{ token: string; snippets: { label: string; code: string }[] }> = async (ctx, user, fd) => {
   const scope = str(fd, 'scope');
   if (scope !== 'read' && scope !== 'write') throw new InvalidInput('scope must be read or write', 'scope');
-  const { token } = await createApiToken(ctx, currentActor(user), { name: req(fd, 'name'), scope, entityId: optional(fd, 'entityId') });
+  // "Limit to": e:<entity id> or p:<project id> (NONE = everything the user can reach).
+  const limit = optional(fd, 'limit') ?? (optional(fd, 'entityId') ? `e:${optional(fd, 'entityId')}` : undefined);
+  const narrow = limit?.startsWith('p:') ? { projectId: limit.slice(2) } : limit?.startsWith('e:') ? { entityId: limit.slice(2) } : {};
+  const { token } = await createApiToken(ctx, currentActor(user), { name: req(fd, 'name'), scope, ...narrow });
   return { token, snippets: mcpSnippets(ctx.config.appUrl, token) };
 };
+
+/** New secret for an existing token (same settings); the old one stops working at once. */
+export const rotateTokenAction: Core<{ token: string }> = async (ctx, user, fd) => ({ token: (await rotateApiToken(ctx, currentActor(user), req(fd, 'tokenId'))).token });
+export async function rotateTokenForm(_: ActionState, fd: FormData) {
+  'use server';
+  return run(rotateTokenAction, fd, (r) => ({ ok: 'New token created; the old one no longer works.', secret: { label: 'Token', value: r.token } }));
+}
+
+export const createServiceAccountAction: Core<{ id: string; email: string }> = (ctx, user, fd) =>
+  createServiceAccount(ctx, currentActor(user), { entityId: req(fd, 'entityId'), name: req(fd, 'name') });
+export async function createServiceAccountForm(_: ActionState, fd: FormData) {
+  'use server';
+  return run(createServiceAccountAction, fd, (r) => ({ ok: `Service account created (${r.email}). Share projects with that address, then create a token.` }));
+}
+
+export const createServiceTokenAction: Core<{ token: string; snippets: { label: string; code: string }[] }> = async (ctx, user, fd) => {
+  const scope = str(fd, 'scope');
+  if (scope !== 'read' && scope !== 'write') throw new InvalidInput('scope must be read or write', 'scope');
+  const { token } = await createServiceToken(ctx, currentActor(user), { serviceId: req(fd, 'serviceId'), name: req(fd, 'name'), scope, projectId: optional(fd, 'projectId') });
+  return { token, snippets: mcpSnippets(ctx.config.appUrl, token) };
+};
+export async function createServiceTokenForm(_: ActionState, fd: FormData) {
+  'use server';
+  return run(createServiceTokenAction, fd, (r) => ({ ok: 'Token created.', secret: { label: 'Token', value: r.token }, snippets: r.snippets }));
+}
+
+export const setServiceActiveAction: Core<void> = (ctx, user, fd) => setServiceAccountActive(ctx, currentActor(user), req(fd, 'serviceId'), str(fd, 'active') === '1');
+export async function setServiceActiveForm(_: ActionState, fd: FormData) {
+  'use server';
+  return run(setServiceActiveAction, fd, () => ({ ok: str(fd, 'active') === '1' ? 'Reactivated.' : 'Deactivated; its tokens are revoked.' }));
+}
 export async function createTokenForm(_: ActionState, fd: FormData) {
   'use server';
   return run(createTokenAction, fd, (r) => ({
