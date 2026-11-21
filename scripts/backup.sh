@@ -11,6 +11,10 @@ mkdir -p backups
 
 if [[ "${1:-}" == "--postgres" ]]; then
   compose=(docker compose -f docker-compose.yml -f docker-compose.postgres.yml)
+  if "${compose[@]}" config 2>/dev/null | grep -Eq "STORAGE_DRIVER: \"?s3"; then
+    echo "STORAGE_DRIVER=s3: files live in the bucket, not /data/blobs. Use: docker compose exec app node admin.mjs backup --out /data/backups/<name> (with pg_dump available), or back up the bucket and pg_dump separately." >&2
+    exit 1
+  fi
   mkdir "$out"
   trap 'rm -rf "$out"' ERR # never leave a half-written backup behind
   # Files, then the database, then files again (see src/jobs/backup.ts): nothing a backed-up version needs is missed.

@@ -34,10 +34,11 @@ export async function readiness(
   const [database, storage] = await Promise.all([
     check('database', () => sql`select 1`.execute(ctx.db)),
     check('storage', async () => {
-      // S3: a HEAD that must answer 200/404 (403, network errors and 5xx throw).
-      if (ctx.config.storage.driver === 's3') return ctx.blobs.has('0'.repeat(64));
-      const probe = path.join(ctx.config.storage.path, `.ready-${process.pid}`);
-      await fs.mkdir(ctx.config.storage.path, { recursive: true });
+      // S3: list one key (bucket exists, credentials and ListBucket work; a timeout or any error is "not ready").
+      const st = ctx.config.storage;
+      if (st.driver !== 'local') return ctx.blobs.check?.();
+      const probe = path.join(st.path, `.ready-${process.pid}`);
+      await fs.mkdir(st.path, { recursive: true });
       await fs.writeFile(probe, '');
       await fs.rm(probe, { force: true });
     }),

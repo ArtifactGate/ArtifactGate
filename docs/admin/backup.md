@@ -35,4 +35,4 @@ pnpm admin restore --from /backups/ag-… --force     # app stopped
 
 ## With S3 storage
 
-With `STORAGE_DRIVER=s3` the backup reads every stored file through the bucket into the backup folder (same layout), and a restore writes them back into the configured bucket. For large stores, bucket versioning or replication on the storage side is usually the better copy of the files; the database backup is still needed either way.
+With `STORAGE_DRIVER=s3` the backup reads every stored file through the bucket into the backup folder (same layout), and a restore writes them back into the configured bucket. `scripts/backup.sh --postgres` / `scripts/restore.sh --postgres` copy `/data/blobs` and refuse to run with S3; use `admin.mjs backup` / `restore` instead. Restore checks that every file in the backup matches its hash before it touches the database. For large stores, bucket versioning or replication on the storage side is usually the better copy of the files; the database backup is still needed either way.

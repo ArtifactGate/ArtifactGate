@@ -17,10 +17,10 @@ Variables marked **secret** can also be read from a file: set `NAME_FILE=/path` 
 | `STORAGE_PATH` | required for `local` | Folder for artifact files, e.g. `./data/blobs`. |
 | `S3_ENDPOINT` | required for `s3` | Store URL, e.g. `https://s3.eu-west-1.amazonaws.com` or `http://minio:9000`. |
 | `S3_BUCKET` | required for `s3` | Bucket name (create it first; ArtifactGate never creates or configures buckets). |
-| `S3_REGION` | `us-east-1` | Region used in request signing (MinIO and most others accept the default). |
-| `S3_ACCESS_KEY_ID` | required for `s3` | Access key with GetObject, PutObject, DeleteObject and ListBucket on the bucket. |
+| `S3_REGION` | `us-east-1` | Region used in request signing. AWS: the bucket's region. MinIO accepts the default; Garage wants its `s3_region` (default `garage`); R2: `auto`. |
+| `S3_ACCESS_KEY_ID` | required for `s3` | Access key with GetObject, PutObject, DeleteObject **and ListBucket** on the bucket (GC and backups list it; `/readyz` checks it; without it AWS answers 403 for a missing file). |
 | `S3_SECRET_ACCESS_KEY` | required for `s3`, **secret** | Its secret key (or `S3_SECRET_ACCESS_KEY_FILE`). |
-| `S3_PREFIX` | empty | Key prefix ending in `/`, e.g. `artifactgate/`, to share a bucket. |
+| `S3_PREFIX` | empty | Key prefix of folder names each ending in `/`, e.g. `artifactgate/`, to share a bucket. |
 | `S3_PATH_STYLE` | `true` | `true`: `<endpoint>/<bucket>/<key>` (MinIO, most self-hosted). `false`: `<bucket>.<endpoint host>` (AWS virtual-hosted style). |
 | `MAX_UPLOAD_BYTES` | `26214400` (25 MB) | Total size of one artifact version. |
 | `AUDIT_RETENTION_DAYS` | `365` | Audit events older than this are deleted by the daily cleanup. |

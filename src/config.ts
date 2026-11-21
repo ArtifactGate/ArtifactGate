@@ -93,12 +93,17 @@ export function loadConfig(env: Env): Config {
     let u: URL | null = null;
     try { u = endpoint ? new URL(endpoint) : null; } catch { problems.push('S3_ENDPOINT: must be a URL, e.g. https://s3.eu-west-1.amazonaws.com or http://minio:9000'); }
     if (u && !['https:', 'http:'].includes(u.protocol)) problems.push('S3_ENDPOINT: must be http(s)');
+    if (u && (u.username || u.password)) problems.push('S3_ENDPOINT: no credentials in the URL; use S3_ACCESS_KEY_ID / S3_SECRET_ACCESS_KEY');
+    if (u && (u.search || u.hash)) problems.push('S3_ENDPOINT: no query or fragment');
     const bucket = required('S3_BUCKET');
-    if (bucket && !/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/.test(bucket)) problems.push('S3_BUCKET: 3-63 lowercase letters, digits, dots or dashes');
-    const prefix = (env.S3_PREFIX ?? '').replace(/^\/+/, '');
-    if (prefix && !/^[A-Za-z0-9._\/-]+\/$/.test(prefix)) problems.push('S3_PREFIX: letters, digits, . _ - / and ending in "/", e.g. artifactgate/');
+    if (bucket && !/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/.test(bucket)) problems.push('S3_BUCKET: 3-63 lowercase letters, digits, dots or dashes (AWS naming rules)');
+    if (u && bucket && u.pathname.split('/').includes(bucket)) problems.push('S3_ENDPOINT: should not include the bucket (set it in S3_BUCKET only)');
+    // Every segment a real name: "." / ".." would be resolved by URL parsing and move writes elsewhere (even another bucket).
+    const prefix = env.S3_PREFIX ?? '';
+    if (prefix && !/^(?:[A-Za-z0-9_-][A-Za-z0-9._-]*\/)+$/.test(prefix)) problems.push('S3_PREFIX: folder names (letters, digits, . _ -, not starting with a dot) each ending in "/", e.g. artifactgate/');
     const pathStyle = (env.S3_PATH_STYLE ?? 'true').toLowerCase();
     if (!['true', 'false'].includes(pathStyle)) problems.push('S3_PATH_STYLE: true or false');
+    if (pathStyle === 'false' && u?.protocol === 'https:' && bucket.includes('.')) problems.push('S3_BUCKET: a dotted bucket name breaks TLS with virtual-hosted style; set S3_PATH_STYLE=true');
     storage = {
       driver: 's3', endpoint, bucket, region: env.S3_REGION || 'us-east-1',
       accessKeyId: required('S3_ACCESS_KEY_ID'), secretAccessKey: required('S3_SECRET_ACCESS_KEY', true), prefix, pathStyle: pathStyle !== 'false',

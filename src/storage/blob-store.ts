@@ -7,12 +7,15 @@ export interface BlobStore {
   list(): AsyncIterable<{ sha: string; mtimeMs: number }>;
   delete(sha: string): Promise<void>;
   /**
-   * GC delete: removes the blob only if it wasn't written or re-put (mtime) after `cutoffMs`, checked atomically
-   * against a concurrent `put` of the same content. Returns whether it was deleted.
+   * GC delete: removes the blob only if it wasn't written or re-put (mtime) after `cutoffMs`. Local disk checks this
+   * atomically against a concurrent `put` of the same content; S3 can't (see s3-blob-store.ts). Returns whether it
+   * was deleted.
    */
   deleteIfStale(sha: string, cutoffMs: number): Promise<boolean>;
   /** Repairs what a crash mid-write / mid-delete left behind (run at the start of GC). */
   sweepLeftovers(cutoffMs: number): Promise<void>;
+  /** Optional readiness probe beyond `has` (S3: bucket exists and is listable). Throws when not ready. */
+  check?(): Promise<void>;
 }
 
 const SHA = /^[0-9a-f]{64}$/;

@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process';
+import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
@@ -72,22 +73,34 @@ async function exportBlobs(store: BlobStore, to: string): Promise<number> {
     if (await fs.access(file).then(() => true, () => false)) continue; // immutable: already copied in the first pass
     const bytes = await store.get(sha);
     if (!bytes) { n--; continue; } // deleted by GC since listing
+    if (crypto.createHash('sha256').update(bytes).digest('hex') !== sha) throw new Error(`stored file ${sha} is damaged (its content doesn't match its name): run admin check`);
     await fs.mkdir(path.dirname(file), { recursive: true });
     await fs.writeFile(file, bytes, { flag: 'wx' }).catch((e: NodeJS.ErrnoException) => { if (e.code !== 'EEXIST') throw e; });
   }
   return n;
 }
 
-async function importBlobs(from: string, store: BlobStore): Promise<number> {
-  let n = 0;
+async function* backupFiles(from: string): AsyncGenerator<{ sha: string; file: string }> {
   for (const d of await fs.readdir(from).catch(() => [] as string[])) {
     if (!/^[0-9a-f]{2}$/.test(d)) continue;
-    for (const name of await fs.readdir(path.join(from, d))) {
-      if (!BLOB.test(name)) continue;
-      const sha = await store.put(await fs.readFile(path.join(from, d, name)));
-      if (sha !== name) throw new Error(`backup file ${d}/${name} is damaged (its content hashes to ${sha})`);
-      n++;
-    }
+    for (const name of await fs.readdir(path.join(from, d))) if (BLOB.test(name)) yield { sha: name, file: path.join(from, d, name) };
+  }
+}
+
+/** Every file in the backup hashes to its name: checked before restore touches the database or the store. */
+async function verifyBackupFiles(from: string): Promise<void> {
+  for await (const { sha, file } of backupFiles(from)) {
+    const h = crypto.createHash('sha256');
+    for await (const chunk of (await fs.open(file)).createReadStream()) h.update(chunk as Buffer);
+    if (h.digest('hex') !== sha) throw new Error(`backup file ${sha.slice(0, 2)}/${sha} is damaged (its content doesn't match its name); nothing was restored`);
+  }
+}
+
+async function importBlobs(from: string, store: BlobStore): Promise<number> {
+  let n = 0;
+  for await (const { sha, file } of backupFiles(from)) {
+    if (!(await store.has(sha))) await store.put(await fs.readFile(file)); // content-addressed: present = same bytes
+    n++;
   }
   return n;
 }
@@ -157,6 +170,7 @@ export async function restoreBackup(config: Config, fromDir: string, opts: { for
   const manifest = JSON.parse(await fs.readFile(path.join(fromDir, 'manifest.json'), 'utf8')) as BackupManifest;
   if (manifest.format !== 1) throw new Error(`unknown backup format ${String(manifest.format)}`);
   if (manifest.dialect !== config.db.dialect) throw new Error(`backup is ${manifest.dialect}, this server uses ${config.db.dialect}`);
+  await verifyBackupFiles(path.join(fromDir, 'storage'));
   if (config.db.dialect === 'sqlite') {
     const target = path.resolve(config.db.url.replace(/^file:/, ''));
     const exists = await fs.access(target).then(() => true, () => false);

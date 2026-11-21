@@ -10,7 +10,7 @@ import { runGc } from '@/jobs/gc';
 import { backup, restoreBackup } from '@/jobs/backup';
 import { openBlobStore } from '@/storage';
 import { createS3BlobStore, type S3Config } from '@/storage/s3-blob-store';
-import { EMPTY_SHA256, signV4 } from '@/storage/sigv4';
+import { EMPTY_SHA256, sha256Hex, signV4 } from '@/storage/sigv4';
 import { fakeS3 } from './helpers/fake-s3';
 import { seed, testCtx } from './helpers/seed';
 
@@ -31,6 +31,12 @@ describe('SigV4', () => {
     const s3get = signV4({ accessKeyId: 'AKIAIOSFODNN7EXAMPLE', secretAccessKey: 'wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY', region: 'us-east-1', service: 's3' },
       { method: 'GET', url: new URL('https://examplebucket.s3.amazonaws.com/test.txt'), headers: { range: 'bytes=0-9' }, payloadHash: EMPTY_SHA256, now: new Date('2013-05-24T00:00:00Z') });
     expect(s3get.authorization).toMatch(/Signature=f0e8bdb87c964420e857bd35b5d6ed310bd44f0170aba48dd91039c6036bdb41$/);
+    const c = { accessKeyId: 'AKIAIOSFODNN7EXAMPLE', secretAccessKey: 'wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY', region: 'us-east-1', service: 's3' };
+    const now = new Date('2013-05-24T00:00:00Z');
+    expect(signV4(c, { method: 'GET', url: new URL('https://examplebucket.s3.amazonaws.com/?max-keys=2&prefix=J'), payloadHash: EMPTY_SHA256, now }).authorization)
+      .toMatch(/Signature=34b48302e7b5fa45bde8084f4b7868a86f0a534bc59db6670ed5711ef69dc6f7$/); // signed query string
+    expect(signV4(c, { method: 'PUT', url: new URL('https://examplebucket.s3.amazonaws.com/test$file.text'), headers: { date: 'Fri, 24 May 2013 00:00:00 GMT', 'x-amz-storage-class': 'REDUCED_REDUNDANCY' }, payloadHash: sha256Hex('Welcome to Amazon S3.'), now }).authorization)
+      .toMatch(/Signature=98ad721746da40c64f1a55b78f14c238d841ea1380cd77a1b5971af0ece108bd$/); // PUT with a body
   });
 });
 
@@ -64,12 +70,33 @@ describe('S3 blob store', () => {
     expect((await (async () => { s3.state.failNext = 5; return store.has(sha).catch((e: Error) => e.message); })())).toMatch(/HTTP 503/);
   });
 
+  it('a missing bucket is an error (not "missing file"); a v1-style truncated listing fails loudly; requests time out', async () => {
+    const store = createS3BlobStore({ ...cfg, bucket: 'no-such-bucket' });
+    await expect(store.check()).rejects.toThrow(/NoSuchBucket/);
+    await expect(store.get('0'.repeat(64))).rejects.toThrow(/NoSuchBucket/);
+    const ok = createS3BlobStore(cfg);
+    for (const s of ['a', 'b', 'c']) await ok.put(new TextEncoder().encode(s));
+    s3.state.listV1 = true;
+    await expect((async () => { for await (const _ of ok.list()) void _; })()).rejects.toThrow(/truncated without a NextContinuationToken/);
+    s3.state.listV1 = false;
+    s3.state.hang = true;
+    const t0 = Date.now();
+    await expect(createS3BlobStore(cfg, (u, init) => fetch(u, { ...init, signal: AbortSignal.timeout(50) })).check()).rejects.toThrow();
+    expect(Date.now() - t0).toBeLessThan(5000);
+  }, 20_000);
+
   it('config: STORAGE_DRIVER=s3 reads S3_* and checks them', () => {
     const base = { APP_URL: 'http://localhost:3000', CONTENT_DOMAIN: 'c.localhost', APP_SECRET: 'x'.repeat(32), DB_DIALECT: 'sqlite', DATABASE_URL: 'file:x.db' };
     const c = loadConfig({ ...base, STORAGE_DRIVER: 's3', S3_ENDPOINT: 'http://minio:9000/', S3_BUCKET: 'ag-files', S3_ACCESS_KEY_ID: 'k', S3_SECRET_ACCESS_KEY: 's', S3_PREFIX: 'prod/' });
     expect(c.storage).toEqual({ driver: 's3', endpoint: 'http://minio:9000', bucket: 'ag-files', region: 'us-east-1', accessKeyId: 'k', secretAccessKey: 's', prefix: 'prod/', pathStyle: true });
     expect(() => loadConfig({ ...base, STORAGE_DRIVER: 's3', S3_ENDPOINT: 'minio', S3_BUCKET: 'Bad_Bucket', S3_PREFIX: 'x' })).toThrow(/S3_ENDPOINT[\s\S]*S3_BUCKET: 3-63[\s\S]*S3_PREFIX[\s\S]*S3_ACCESS_KEY_ID: required/);
     expect(() => loadConfig({ ...base, STORAGE_DRIVER: 'gcs' })).toThrow(/use local or s3/);
+    const s3env = { ...base, STORAGE_DRIVER: 's3', S3_BUCKET: 'ag-files', S3_ACCESS_KEY_ID: 'k', S3_SECRET_ACCESS_KEY: 's' };
+    for (const prefix of ['../', './', 'a/../', 'a//', '.x/', 'a']) expect(() => loadConfig({ ...s3env, S3_ENDPOINT: 'http://minio:9000', S3_PREFIX: prefix })).toThrow(/S3_PREFIX/);
+    expect(loadConfig({ ...s3env, S3_ENDPOINT: 'http://minio:9000', S3_PREFIX: 'a/b.c/' }).storage).toMatchObject({ prefix: 'a/b.c/' });
+    expect(() => loadConfig({ ...s3env, S3_ENDPOINT: 'http://u:p@minio:9000' })).toThrow(/no credentials in the URL/);
+    expect(() => loadConfig({ ...s3env, S3_ENDPOINT: 'https://acct.r2.cloudflarestorage.com/ag-files' })).toThrow(/should not include the bucket/);
+    expect(() => loadConfig({ ...s3env, S3_BUCKET: 'a.b.c', S3_ENDPOINT: 'https://s3.amazonaws.com', S3_PATH_STYLE: 'false' })).toThrow(/dotted bucket/);
   });
 });
 
@@ -102,6 +129,19 @@ describe('the app on S3', () => {
     await restoreBackup({ ...ctx.config, db: { dialect: 'sqlite', url: `file:${path.join(fresh, 'r.db')}` } }, dir);
     expect(s3.objects.size).toBe(1);
     expect(openBlobStore(cfg)).toBeTruthy();
+  });
+
+  it.skipIf(process.env.TEST_DB_DIALECT === 'postgres')('restore checks every backup file before touching the database', async () => {
+    await publishArtifact(ctx, { userId: 'm' }, { entityId: 'e1', title: 'T', kind: 'html', files: [{ path: 'index.html', content: '<p>x</p>', encoding: 'utf8' }] });
+    const dir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'ag-s3bk-')), 'b');
+    await backup(ctx, dir);
+    const [d] = fs.readdirSync(path.join(dir, 'storage'));
+    const [f] = fs.readdirSync(path.join(dir, 'storage', d));
+    fs.writeFileSync(path.join(dir, 'storage', d, f), 'tampered');
+    const fresh = fs.mkdtempSync(path.join(os.tmpdir(), 'ag-s3rs-'));
+    const dbFile = path.join(fresh, 'r.db');
+    await expect(restoreBackup({ ...ctx.config, db: { dialect: 'sqlite', url: `file:${dbFile}` } }, dir)).rejects.toThrow(/damaged[\s\S]*nothing was restored/);
+    expect(fs.existsSync(dbFile)).toBe(false);
   });
 
   it('readiness fails when the bucket refuses us', async () => {
