@@ -17,6 +17,38 @@ The admin CLI is inside the image: `docker compose exec app node admin.mjs creat
 
 The repo's GitHub Actions workflow (`.github/workflows/ci.yml`) tests every push and publishes the image from `main`.
 
+## Kubernetes (Helm)
+
+A chart lives in the repo at `deploy/helm/artifactgate` (made for a homelab k3s; any cluster works). It runs **one replica** (with `Recreate` updates), as the image's non-root user, with `/readyz` / `/healthz` probes, a kept data volume for SQLite and local files, and one Ingress for the app host and the wildcard content host.
+
+```yaml
+# my-values.yaml
+appUrl: https://ag.example.com
+contentDomain: usercontent.example.net
+imagePullSecrets: [{ name: ghcr-pull }]       # while the GHCR package is private
+secret:
+  values:
+    APP_SECRET: "<openssl rand -base64 48>"   # or secret.existingSecret: a Secret you manage, same keys
+env:
+  OIDC_ISSUER: https://accounts.google.com
+  OIDC_CLIENT_ID: "…"
+  CLIENT_IP_HEADER: x-forwarded-for
+ingress:
+  annotations: { cert-manager.io/cluster-issuer: letsencrypt-dns }   # the *.content host needs DNS-01
+```
+
+```sh
+helm install ag deploy/helm/artifactgate -n artifactgate --create-namespace -f my-values.yaml
+kubectl -n artifactgate exec deploy/ag -- node admin.mjs create-admin --email you@example.com
+```
+
+- **Postgres and S3:** `database.dialect: postgres` with `DATABASE_URL` in the secret; `storage.driver: s3` with `storage.s3.*` and `S3_SECRET_ACCESS_KEY` in the secret. With both, set `persistence.enabled: false`: nothing is kept on the pod.
+- **Secrets** go in as environment variables from one Secret: `APP_SECRET` (required), `DATABASE_URL`, `S3_SECRET_ACCESS_KEY`, and any other variable marked **secret** in [Configuration](configuration.md) (`PASSWORD_PEPPER`, `OIDC_CLIENT_SECRET`, `SMTP_URL`, `GOOGLE_SERVICE_ACCOUNT_JSON`, …). Every other setting from [Configuration](configuration.md) goes under `env`.
+- **TLS:** two certificates: the app host and `*.<contentDomain>` (a wildcard, so cert-manager needs a DNS-01 solver). Names: `ingress.tls.appSecretName`, `ingress.tls.contentSecretName`.
+- **Body size:** set your ingress controller's request-body limit as described under Reverse proxy (Traefik on k3s has none by default; ingress-nginx: `nginx.ingress.kubernetes.io/proxy-body-size: 40m`).
+- **Backups:** `kubectl exec deploy/ag -- node admin.mjs backup --out /data/backups/<name>`, then copy it off the cluster (`kubectl cp`). The data volume survives `helm uninstall`.
+- **Plain manifests** instead of Helm: `helm template ag deploy/helm/artifactgate -f my-values.yaml > artifactgate.yaml`, then `kubectl apply -f artifactgate.yaml`.
+
 ## Without Docker
 
 Node 26 LTS and pnpm 9, from the repo root:

@@ -1,0 +1,10 @@
+ArtifactGate is starting at {{ .Values.appUrl }} (content on *.{{ .Values.contentDomain }}).
+
+First admin and entity (the admin CLI is inside the image):
+  kubectl -n {{ .Release.Namespace }} exec deploy/{{ include "ag.name" . }} -- node admin.mjs create-admin --email you@example.com
+  kubectl -n {{ .Release.Namespace }} exec deploy/{{ include "ag.name" . }} -- node admin.mjs create-entity --slug acme --name Acme --admin-email you@example.com
+
+Backup (SQLite writes into /data/backups on the same volume; copy it off the cluster):
+  kubectl -n {{ .Release.Namespace }} exec deploy/{{ include "ag.name" . }} -- node admin.mjs backup --out /data/backups/$(date +%Y%m%d)
+
+Keep it at one replica. The data volume is kept on `helm uninstall` (resource-policy: keep).

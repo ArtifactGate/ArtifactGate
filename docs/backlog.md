@@ -11,7 +11,7 @@ Priority: **P1** = needed to run it for real / users will hit it soon · **P2** 
 - [x] P1 Multi-arch Docker image — done 2026-11-19 (must include `docs/`, `cli/`, `skills/`, mermaid bundle), compose file (SQLite) + compose (Postgres)
 - [x] P1 Rate limits — done 2026-11-19 (login, MCP, downloads, `/auth/login/*` DB writes)
 - [x] P1 CI (lint, typecheck, both test suites, build) — first run green 2026-11-19 (run 44446867363: test 5.1 min, image 3.3 min; ghcr.io/marvello/artifactgate:latest + sha-28e65dc), dependency audit
-- [ ] P2 k8s manifests / Helm chart (homelab k3s)
+- [x] P2 k8s manifests / Helm chart (homelab k3s): `deploy/helm/artifactgate` (one Recreate replica, probes, kept PVC, Secret or existingSecret, app + wildcard content Ingress, Postgres/S3 options, values schema); plain manifests via `helm template`
 - [ ] P2 Playwright e2e smoke (sign-in, publish, view, comment, link)
 - [x] P2 Backup/restore scripts (DB + STORAGE_PATH) — done 2026-11-21: `admin backup/restore`, `scripts/backup.sh` / `restore.sh` (compose scripts syntax-checked only: no Docker here)
 - [ ] P3 Signed image + SBOM + provenance (upstream)
