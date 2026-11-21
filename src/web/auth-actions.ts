@@ -86,7 +86,8 @@ export async function twoFactorLoginForm(_: ActionState, fd: FormData): Promise<
   'use server';
   const ctx = await getCtx();
   const jar = await cookies();
-  const r = await attempt(ctx, () => completeChallenge(ctx, { token: jar.get(MFA_COOKIE)?.value ?? '', code: str(fd, 'code') }));
+  const clientAddr = await ip(ctx);
+  const r = await attempt(ctx, () => completeChallenge(ctx, { token: jar.get(MFA_COOKIE)?.value ?? '', code: str(fd, 'code'), ip: clientAddr }));
   if ('error' in r) return r;
   jar.delete({ name: MFA_COOKIE, path: '/login' });
   await signIn(ctx, r.value.userId);

@@ -73,6 +73,7 @@ export default async function PasswordPage() {
             <div className="grid gap-6">
               <ActionForm action={regenerateRecoveryForm} className="grid max-w-sm gap-3">
                 <p className="text-sm text-muted-foreground">New recovery codes (the old ones stop working):</p>
+                <Field label="Current password" htmlFor="tf-regen-pw"><Input id="tf-regen-pw" type="password" name="password" required autoComplete="current-password" /></Field>
                 <Field label="Code from the app" htmlFor="tf-regen-code"><Input id="tf-regen-code" name="code" required autoComplete="one-time-code" inputMode="numeric" maxLength={6} /></Field>
                 <Button type="submit" variant="outline" className="justify-self-start">Get new recovery codes</Button>
               </ActionForm>
@@ -95,8 +96,9 @@ export default async function PasswordPage() {
               </ActionForm>
             </div>
           ) : (
-            <ActionForm action={beginTwoFactorForm}>
-              <Button type="submit" variant="outline"><ShieldCheckIcon />Set up two-factor</Button>
+            <ActionForm action={beginTwoFactorForm} className="grid max-w-sm gap-3">
+              <Field label="Current password" htmlFor="tf-begin-pw"><Input id="tf-begin-pw" type="password" name="password" required autoComplete="current-password" /></Field>
+              <Button type="submit" variant="outline" className="justify-self-start"><ShieldCheckIcon />Set up two-factor</Button>
             </ActionForm>
           )}
         </Section>

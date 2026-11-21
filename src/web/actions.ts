@@ -564,24 +564,24 @@ export const confirmedPassword = (fd: FormData) => {
 // ── Two-factor ──────────────────────────────────────────────────────────────
 
 const codesSecret = (codes: string[]) => ({ label: 'Recovery codes (each works once; keep them somewhere safe)', value: codes.join('\n') });
-export const beginTwoFactorAction: Core<void> = (ctx, user) => beginTwoFactor(ctx, currentActor(user));
+export const beginTwoFactorAction: Core<void> = (ctx, user, fd) => beginTwoFactor(ctx, currentActor(user), { password: String(fd.get('password') ?? '') });
 export async function beginTwoFactorForm(_: ActionState, fd: FormData) {
   'use server';
   return run(beginTwoFactorAction, fd, () => null);
 }
 export const confirmTwoFactorAction: Core<string[]> = (ctx, user, fd) =>
-  confirmTwoFactor(ctx, currentActor(user), { password: String(fd.get('password') ?? ''), code: str(fd, 'code') });
+  confirmTwoFactor(ctx, currentActor(user), { password: String(fd.get('password') ?? ''), code: str(fd, 'code'), keepSessionId: user.sessionId });
 export async function confirmTwoFactorForm(_: ActionState, fd: FormData) {
   'use server';
-  return run(confirmTwoFactorAction, fd, (codes) => ({ ok: 'Two-factor sign-in is on.', secret: codesSecret(codes) }));
+  return run(confirmTwoFactorAction, fd, (codes) => ({ ok: 'Two-factor sign-in is on. Other browsers were signed out.', secret: codesSecret(codes) }));
 }
 export const disableTwoFactorAction: Core<void> = (ctx, user, fd) =>
-  disableTwoFactor(ctx, currentActor(user), { password: String(fd.get('password') ?? ''), code: str(fd, 'code') });
+  disableTwoFactor(ctx, currentActor(user), { password: String(fd.get('password') ?? ''), code: str(fd, 'code'), keepSessionId: user.sessionId });
 export async function disableTwoFactorForm(_: ActionState, fd: FormData) {
   'use server';
   return run(disableTwoFactorAction, fd, () => ({ ok: 'Two-factor sign-in is off.' }));
 }
-export const regenerateRecoveryAction: Core<string[]> = (ctx, user, fd) => regenerateRecoveryCodes(ctx, currentActor(user), { code: str(fd, 'code') });
+export const regenerateRecoveryAction: Core<string[]> = (ctx, user, fd) => regenerateRecoveryCodes(ctx, currentActor(user), { password: String(fd.get('password') ?? ''), code: str(fd, 'code') });
 export async function regenerateRecoveryForm(_: ActionState, fd: FormData) {
   'use server';
   return run(regenerateRecoveryAction, fd, (codes) => ({ ok: 'New recovery codes: the old ones no longer work.', secret: codesSecret(codes) }));

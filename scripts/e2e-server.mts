@@ -55,7 +55,7 @@ const { hotp, stepAt } = await import('@/auth/totp');
 const { decryptSecret } = await import('@/crypto');
 const mfaUser = await ensureUser(ctx, SYSTEM, { email: MFA_EMAIL, name: 'MFA User' });
 await ctx.db.insertInto('password_credentials').values({ user_id: mfaUser.id, ...(await hashWithCheckedPepper(ctx, MFA_PASSWORD)), updated_at: new Date().toISOString() }).execute();
-await beginTwoFactor(ctx, { userId: mfaUser.id });
+await beginTwoFactor(ctx, { userId: mfaUser.id }, { password: MFA_PASSWORD });
 const seedEnc = (await ctx.db.selectFrom('totp_credentials').select('secret_enc').where('user_id', '=', mfaUser.id).executeTakeFirstOrThrow()).secret_enc;
 const mfaSeed = decryptSecret(process.env.APP_SECRET!, seedEnc, 'totp-seed');
 await confirmTwoFactor(ctx, { userId: mfaUser.id }, { password: MFA_PASSWORD, code: hotp(Buffer.from(mfaSeed, 'base64'), stepAt(Date.now()) - 1) });

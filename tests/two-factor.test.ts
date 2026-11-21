@@ -2,6 +2,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Ctx } from '@/domain/ctx';
 import { decryptSecret } from '@/crypto';
 import { createSession, getSessionUser } from '@/auth/sessions';
+import { admitLogin } from '@/auth/admission';
+import crypto from 'node:crypto';
 import { passwordLogin, setPassword } from '@/auth/password-login';
 import { base32Decode, base32Encode, hotp, stepAt, verifyTotp } from '@/auth/totp';
 import {
@@ -53,9 +55,9 @@ describe('two-factor sign-in', () => {
   };
 
   it('set up → confirm (password + code) → recovery codes; the same code never works twice', async () => {
-    await expect(beginTwoFactor(ctx, { userId: 'nopw' })).rejects.toThrow(/set a password first/);
-    await expect(beginTwoFactor(ctx, { userId: 'u', tokenId: 't', tokenScope: 'write' })).rejects.toBeInstanceOf(Forbidden);
-    await beginTwoFactor(ctx, { userId: 'u' });
+    await expect(beginTwoFactor(ctx, { userId: 'nopw' }, { password: PW })).rejects.toThrow(/No password is set yet/);
+    await expect(beginTwoFactor(ctx, { userId: 'u', tokenId: 't', tokenScope: 'write' }, { password: PW })).rejects.toBeInstanceOf(Forbidden);
+    await beginTwoFactor(ctx, { userId: 'u' }, { password: PW });
     const st = await twoFactorStatus(ctx, { userId: 'u' }, 'u@x.com');
     expect(st).toMatchObject({ enabled: false, pending: { uri: expect.stringMatching(/^otpauth:\/\/totp\/ArtifactGate/) } });
     expect(st.pending!.qr).toMatch(/^data:image\/svg\+xml;base64,/);
@@ -67,7 +69,7 @@ describe('two-factor sign-in', () => {
     expect(codes).toHaveLength(10);
     expect(codes[0]).toMatch(/^[A-Z2-7]{5}-[A-Z2-7]{5}$/);
     expect(await hasTwoFactor(ctx, 'u')).toBe(true);
-    await expect(beginTwoFactor(ctx, { userId: 'u' })).rejects.toThrow(/already on/);
+    await expect(beginTwoFactor(ctx, { userId: 'u' }, { password: PW })).rejects.toThrow(/already on/);
 
     // Sign-in: password still right, then the code step. The confirm code is spent.
     expect(await passwordLogin(ctx, { email: 'u@x.com', password: PW, ip: null })).toEqual({ userId: 'u' });
@@ -81,7 +83,7 @@ describe('two-factor sign-in', () => {
   });
 
   it('a challenge allows 5 tries; then the password is needed again', async () => {
-    await beginTwoFactor(ctx, { userId: 'u' });
+    await beginTwoFactor(ctx, { userId: 'u' }, { password: PW });
     const codes = await confirmTwoFactor(ctx, { userId: 'u' }, { password: PW, code: await currentCode() });
     const token = await startChallenge(ctx, 'u');
     for (let i = 0; i < 5; i++) await expect(completeChallenge(ctx, { token, code: 'AAAAA-AAAAA' })).rejects.toThrow(/doesn't match/);
@@ -91,16 +93,49 @@ describe('two-factor sign-in', () => {
     await expect(completeChallenge(ctx, { token: t2, code: codes[1] })).rejects.toThrow(/expired/);
   });
 
+  it('wrong codes add up across sign-ins (10 → 15-minute lock), and right passwords alone hit the password throttle', async () => {
+    await beginTwoFactor(ctx, { userId: 'u' }, { password: PW });
+    const codes = await confirmTwoFactor(ctx, { userId: 'u' }, { password: PW, code: await currentCode() });
+    for (let round = 0; round < 2; round++) {
+      const token = await startChallenge(ctx, 'u');
+      for (let i = 0; i < 5; i++) await expect(completeChallenge(ctx, { token, code: 'AAAAA-AAAAA' })).rejects.toThrow();
+    }
+    await expect(completeChallenge(ctx, { token: await startChallenge(ctx, 'u'), code: codes[0] })).rejects.toThrow(/Too many wrong codes/);
+    // Settings checks share the lock.
+    await expect(disableTwoFactor(ctx, { userId: 'u' }, { password: PW, code: codes[0] })).rejects.toThrow(/Too many wrong codes/);
+    await ctx.db.updateTable('totp_credentials').set({ locked_until: null }).execute();
+    expect(await completeChallenge(ctx, { token: await startChallenge(ctx, 'u'), code: codes[0] })).toEqual({ userId: 'u' });
+
+    // A correct password doesn't reset the email counter for a 2FA account: "password, wrong codes" loops stop.
+    const results = [];
+    for (let i = 0; i < 6; i++) results.push(await passwordLogin(ctx, { email: 'u@x.com', password: PW, ip: null }));
+    expect(results.at(-1)).toEqual({ refused: 'locked' });
+  });
+
+  it('SSO no longer auto-binds to a 2FA account; turning it on signs out other browsers; recovery codes are HMAC-stored', async () => {
+    await ctx.db.updateTable('users').set({ email_verified_at: new Date().toISOString() }).where('id', '=', 'u').execute();
+    const keep = (await getSessionUser(ctx, (await createSession(ctx, 'u')).cookieValue))!.sessionId;
+    const other = await createSession(ctx, 'u');
+    await beginTwoFactor(ctx, { userId: 'u' }, { password: PW });
+    const codes = await confirmTwoFactor(ctx, { userId: 'u' }, { password: PW, code: await currentCode(), keepSessionId: keep });
+    expect(await getSessionUser(ctx, other.cookieValue)).toBeNull();
+    const r = await admitLogin(ctx, { idpId: 'x', claims: { iss: 'https://idp.example.com', sub: 's1', email: 'u@x.com', emailVerified: true } });
+    expect(r).not.toMatchObject({ userId: 'u' });
+    const stored = await ctx.db.selectFrom('totp_recovery_codes').select('code_hash').execute();
+    const plain = crypto.createHash('sha256').update(codes[0].replace('-', '')).digest('hex');
+    expect(stored.map((x) => x.code_hash)).not.toContain(plain);
+  });
+
   it('new recovery codes, turning it off, and an admin reset', async () => {
-    await beginTwoFactor(ctx, { userId: 'u' });
+    await beginTwoFactor(ctx, { userId: 'u' }, { password: PW });
     const old = await confirmTwoFactor(ctx, { userId: 'u' }, { password: PW, code: await currentCode() });
-    const fresh = await regenerateRecoveryCodes(ctx, { userId: 'u' }, { code: await currentCode('u', 1) }); // next step: the current one is spent
+    const fresh = await regenerateRecoveryCodes(ctx, { userId: 'u' }, { password: PW, code: await currentCode('u', 1) }); // next step: the current one is spent
     expect(fresh).not.toEqual(old);
     await expect(disableTwoFactor(ctx, { userId: 'u' }, { password: PW, code: old[0] })).rejects.toThrow(/doesn't match/); // old codes are gone
     await disableTwoFactor(ctx, { userId: 'u' }, { password: PW, code: fresh[0] });
     expect(await hasTwoFactor(ctx, 'u')).toBe(false);
 
-    await beginTwoFactor(ctx, { userId: 'u' });
+    await beginTwoFactor(ctx, { userId: 'u' }, { password: PW });
     await confirmTwoFactor(ctx, { userId: 'u' }, { password: PW, code: await currentCode('u', -1) });
     await expect(adminResetTwoFactor(ctx, { userId: 'u' }, 'u')).rejects.toBeInstanceOf(Forbidden);
     await adminResetTwoFactor(ctx, { userId: 'root' }, 'u');

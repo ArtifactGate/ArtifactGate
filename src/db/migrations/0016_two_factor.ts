@@ -7,6 +7,8 @@ export async function up(db: Kysely<unknown>): Promise<void> {
     .addColumn('secret_enc', 'text', (c) => c.notNull()) // AES-256-GCM (HKDF of APP_SECRET, purpose totp-seed)
     .addColumn('confirmed_at', 'text') // null = set up but not confirmed with a code yet (not enforced)
     .addColumn('last_step', 'integer', (c) => c.notNull().defaultTo(0)) // highest 30 s step used: each code works once
+    .addColumn('failed_count', 'integer', (c) => c.notNull().defaultTo(0)) // wrong codes in a row, across sign-ins and settings
+    .addColumn('locked_until', 'text') // 10 wrong codes → no code accepted for 15 minutes
     .addColumn('created_at', 'text', (c) => c.notNull())
     .execute();
   await db.schema.createTable('totp_recovery_codes')

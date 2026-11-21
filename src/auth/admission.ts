@@ -175,6 +175,8 @@ async function isPreProvisioned(trx: Transaction<DB>, u: { id: string; is_instan
   // Service accounts (API tokens only) are never bound to a login, whatever an IdP claims about their address.
   if ((await trx.selectFrom('users').select('kind').where('id', '=', u.id).executeTakeFirst())?.kind === 'service') return false;
   if (await trx.selectFrom('identities').select('id').where('user_id', '=', u.id).executeTakeFirst()) return false;
+  // Two-factor on: an IdP vouching for the address must not stand in for password + code (link from a session instead).
+  if ((await trx.selectFrom('totp_credentials').select('confirmed_at').where('user_id', '=', u.id).executeTakeFirst())?.confirmed_at) return false;
   // A password account binds only once its email is proven (invite, verify/reset link) — and then always.
   if (await trx.selectFrom('password_credentials').select('user_id').where('user_id', '=', u.id).executeTakeFirst()) return !!u.email_verified_at;
   if (Number(u.is_instance_admin) === 1) return true;
