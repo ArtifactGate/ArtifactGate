@@ -1,11 +1,12 @@
 import { artifactTitle } from '@/web/titles';
 import Link from 'next/link';
-import { DownloadIcon, GitCompareIcon, RotateCcwIcon, SettingsIcon, Share2Icon } from 'lucide-react';
+import { DownloadIcon, GitCompareIcon, RotateCcwIcon, SettingsIcon, Share2Icon, HistoryIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Separator } from '@/components/ui/separator';
 import { roleAtLeast } from '@/domain/access';
 import { loadViewer } from '@/content/viewer';
+import { artifactPulse } from '@/domain/activity';
 import { artifactIdBySlug, artifactPath, projectPath } from '@/domain/locate';
 import { listProjects } from '@/domain/projects';
 import { getCtx } from '@/runtime';
@@ -36,6 +37,7 @@ export default async function ArtifactPage({ params, searchParams }: PageProps<'
   const ctx = await getCtx();
   const v = await orNotFound(artifactIdBySlug(ctx, entity, slug).then((id) => loadViewer(ctx, currentActor(user), { artifactId: id, version: requested })));
   const { artifact, version, breadcrumb } = v;
+  const pulse = await artifactPulse(ctx, currentActor(user), artifact.id); // the live poll's starting point
   const self = artifactPath(breadcrumb.entity.slug, artifact.slug);
   const prev = v.versions.find((x) => x.number < version.number);
   const archivedProject = !!breadcrumb.project?.archived_at; // takes no new versions: don't offer Make current
@@ -101,6 +103,9 @@ export default async function ArtifactPage({ params, searchParams }: PageProps<'
             <Button variant="outline" size="sm" asChild>
               <a href={`${self}/download?v=${version.number}`} download><DownloadIcon />Download</a>
             </Button>
+            <Button variant="outline" size="sm" asChild>
+              <Link href={`${self}/activity`}><HistoryIcon />Activity</Link>
+            </Button>
             <CommentsToggle openCount={openThreads} />
             {tagEditor && <TagEditor type="artifact" id={artifact.id} current={tags} {...tagEditor} action={setTagsForm} triggerSize="sm" />}
             <PrintButton />
@@ -143,6 +148,8 @@ export default async function ArtifactPage({ params, searchParams }: PageProps<'
       <ViewerBody
         frameSrc={v.frameSrc}
         pages={v.pages}
+        userId={user.userId}
+        pulse={pulse}
         {...(v.file && { file: { ...v.file, downloadHref: `${self}/download?v=${version.number}` } })}
         title={artifact.title}
         artifactId={artifact.id}

@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
+import { clearAllDrafts } from './drafts';
 import { ChevronDownIcon, LogOutIcon, SettingsIcon, ShieldIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
@@ -59,7 +60,7 @@ export function UserMenu({ email, name, isAdmin }: { email: string; name: string
           </DropdownMenuItem>
         )}
         <DropdownMenuSeparator />
-        <form action="/auth/logout" method="post">
+        <form action="/auth/logout" method="post" onSubmit={clearAllDrafts /* unsent comments don't outlive the session */}>
           <DropdownMenuItem asChild>
             <button type="submit" className="w-full"><LogOutIcon />Sign out</button>
           </DropdownMenuItem>

@@ -10,6 +10,7 @@ import { Textarea } from '@/components/ui/textarea';
 import type { Anchor, CommentView, Thread } from '@/domain/comments';
 import type { ArtifactPendingDispatch } from '@/domain/dispatch';
 import { cn } from '@/lib/utils';
+import { clearDraft, draftKey, readDraft, writeDraft } from './drafts';
 import type { ActionState } from './actions';
 import { tokenExpiry } from './pages';
 import { parseOpenMessage, parseSelectionMessage } from './selection';
@@ -66,12 +67,71 @@ export function CommentsToggle({ openCount }: { openCount: number }) {
 }
 
 /** The sandboxed artifact frame plus the comments panel beside it (overlay on narrow screens). */
+/** Textarea whose text is kept in localStorage under `draftKey` while typing, and restored on mount. */
+function DraftTextarea({ draftKey: key, ...props }: { draftKey: string } & React.ComponentProps<typeof Textarea>) {
+  const ref = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    // After mount, not as defaultValue: the server render can't know the draft (no hydration mismatch).
+    const el = ref.current;
+    if (el && !el.value) el.value = readDraft(key);
+  }, [key]);
+  return <Textarea {...props} ref={ref} onInput={(e) => writeDraft(key, e.currentTarget.value)} />;
+}
+
+const LIVE_EVERY_MS = 20_000;
+const LIVE_IDLE_STOP_MS = 30 * 60_000; // nobody moved or typed for 30 min: stop polling
+/** Typing (or a dialog) in progress: don't refresh under the person's hands. */
+const busy = () => {
+  const el = document.activeElement;
+  return !!el && (el.tagName === 'TEXTAREA' || el.tagName === 'INPUT' || el.closest('[role="dialog"],[role="alertdialog"]') !== null);
+};
+
 /** A `file` artifact's single file: how to show it and where to download it. */
 export type ViewerFile = { name: string; contentType: string; size: number; view: 'media' | 'inline' | 'pdf' | 'download'; downloadHref: string };
 
-export function ViewerBody({ frameSrc, title, openLink, pages, file, ...panel }: { frameSrc: string; title: string; openLink: OpenLink; pages: string[]; file?: ViewerFile } & PanelProps) {
+export function ViewerBody({ frameSrc, title, openLink, pages, file, pulse, ...panel }: { frameSrc: string; title: string; openLink: OpenLink; pages: string[]; file?: ViewerFile; pulse: { version: number; comments: string } } & PanelProps) {
   const { open, auto } = useContext(CommentsCtx);
   const router = useRouter();
+  // Live updates: poll a small pulse (latest version + comment stamp) while the tab is visible and the person has
+  // been active in the last 30 min. New comments → refresh the page data. A new version is only announced: the page
+  // stays on the version it shows (pinned in the URL), so nothing changes under the reader.
+  const [newer, setNewer] = useState<number | null>(null);
+  useEffect(() => {
+    const u = new URL(window.location.href);
+    if (!u.searchParams.has('v')) {
+      u.searchParams.set('v', String(panel.version));
+      window.history.replaceState(window.history.state, '', u); // later refreshes render this version, not "latest"
+    }
+  }, [panel.version]);
+  useEffect(() => {
+    let lastInput = Date.now();
+    let seen = pulse.comments;
+    const active = () => { lastInput = Date.now(); };
+    const onMessage = (e: MessageEvent) => { if (e.source === frameWindow()) active(); }; // scrolling/selecting inside the frame
+    const events = ['pointerdown', 'pointermove', 'keydown', 'wheel'] as const;
+    for (const ev of events) window.addEventListener(ev, active, { passive: true });
+    window.addEventListener('message', onMessage);
+    const tick = async () => {
+      if (document.visibilityState !== 'visible' || Date.now() - lastInput > LIVE_IDLE_STOP_MS || busy()) return;
+      const res = await fetch(`/api/artifacts/${encodeURIComponent(panel.artifactId)}/pulse`, { cache: 'no-store' }).catch(() => null);
+      if (!res?.ok) return;
+      const p = (await res.json()) as { version: number; comments: string };
+      if (p.version > pulse.version) setNewer(p.version);
+      if (p.comments !== seen) {
+        seen = p.comments;
+        router.refresh();
+      }
+    };
+    const t = setInterval(tick, LIVE_EVERY_MS);
+    const onVisible = () => { if (document.visibilityState === 'visible') void tick(); };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      clearInterval(t);
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('message', onMessage);
+      for (const ev of events) window.removeEventListener(ev, active);
+    };
+  }, [router, panel.artifactId, pulse.version, pulse.comments]);
   // Every server refresh (e.g. after posting a comment) mints a new content token, so frameSrc changes. Keep the
   // first src per artifact version: a new src would reload the frame and drop the reader's page and scroll position.
   // Once a refresh brings a token 11 h newer than the frame's (tokens live 12 h), take it, or in-frame links would 404.
@@ -121,6 +181,11 @@ export function ViewerBody({ frameSrc, title, openLink, pages, file, ...panel }:
           />
         )}
         <ShowToolbarButton />
+        {newer && (
+          <a href={`?v=${newer}`} className="absolute top-3 right-3 z-10 rounded-full border bg-background/95 px-3 py-1.5 text-sm font-medium shadow-md backdrop-blur hover:bg-accent">
+            v{newer} is available · Show
+          </a>
+        )}
       </div>
       {/* Auto mode renders the panel on the server too and lets CSS hide it below 1024 px (= WIDE): no closed-then-open
           flash on wide screens after hydration. Once the user toggles, `open` alone decides. */}
@@ -149,6 +214,8 @@ function DownloadCard({ file }: { file: ViewerFile }) {
 }
 
 type PanelProps = {
+  /** The signed-in user (drafts are kept per user). */
+  userId: string;
   artifactId: string;
   version: number;
   threads: Thread[];
@@ -157,7 +224,7 @@ type PanelProps = {
   actions: CommentActions;
 };
 
-function CommentsPanel({ artifactId, version, threads, dispatches, canComment, autoHidden, shown: visible }: PanelProps & { autoHidden: boolean; shown: boolean }) {
+function CommentsPanel({ userId, artifactId, version, threads, dispatches, canComment, autoHidden, shown: visible }: PanelProps & { autoHidden: boolean; shown: boolean }) {
   const actions = useActions();
   const { setOpen } = useContext(CommentsCtx);
   const [filter, setFilter] = useState<'open' | 'resolved'>('open');
@@ -250,7 +317,7 @@ function CommentsPanel({ artifactId, version, threads, dispatches, canComment, a
       <div className="min-h-0 flex-1 overflow-y-auto">
         {canComment ? (
           <div className="border-b p-4">
-            <ActionForm key={formKey} action={actions.add} className="grid gap-2" onSuccess={() => { setAnchor(null); setFormKey((k) => k + 1); }}>
+            <ActionForm key={formKey} action={actions.add} className="grid gap-2" onSuccess={() => { clearDraft(draftKey(userId, artifactId)); setAnchor(null); setFormKey((k) => k + 1); }}>
               <input type="hidden" name="artifactId" value={artifactId} />
               <input type="hidden" name="version" value={version} />
               <input type="hidden" name="anchor" value={anchor ? JSON.stringify(anchor) : ''} />
@@ -263,7 +330,7 @@ function CommentsPanel({ artifactId, version, threads, dispatches, canComment, a
               ) : (
                 <p className="text-xs text-muted-foreground">Tip: select text in the artifact to pin your comment to it.</p>
               )}
-              <Textarea name="body" required maxLength={10000} placeholder="Add a comment (markdown)" aria-label="New comment" className="min-h-20" />
+              <DraftTextarea draftKey={draftKey(userId, artifactId)} name="body" required maxLength={10000} placeholder="Add a comment (markdown)" aria-label="New comment" className="min-h-20" />
               <div className="flex justify-end"><Button size="sm" type="submit">Comment</Button></div>
             </ActionForm>
           </div>
@@ -276,6 +343,7 @@ function CommentsPanel({ artifactId, version, threads, dispatches, canComment, a
             {shown.map((t) => (
               <ThreadItem
                 key={t.root.id}
+                userId={userId}
                 artifactId={artifactId}
                 thread={t}
                 version={version}
@@ -337,8 +405,8 @@ function DispatchComposeForm({
   );
 }
 
-function ThreadItem({ artifactId, thread: t, version, canComment, dispatch, onHighlight }: {
-  artifactId: string; thread: Thread; version: number; canComment: boolean; dispatch: ArtifactPendingDispatch | null; onHighlight: (a: Anchor | null) => void;
+function ThreadItem({ userId, artifactId, thread: t, version, canComment, dispatch, onHighlight }: {
+  userId: string; artifactId: string; thread: Thread; version: number; canComment: boolean; dispatch: ArtifactPendingDispatch | null; onHighlight: (a: Anchor | null) => void;
 }) {
   const [replying, setReplying] = useState(false);
   const [sending, setSending] = useState(false);
@@ -421,9 +489,9 @@ function ThreadItem({ artifactId, thread: t, version, canComment, dispatch, onHi
         />
       )}
       {replying && (
-        <ActionForm action={actions.reply} className="grid gap-2" onSuccess={() => setReplying(false)}>
+        <ActionForm action={actions.reply} className="grid gap-2" onSuccess={() => { clearDraft(draftKey(userId, artifactId, t.root.id)); setReplying(false); }}>
           <input type="hidden" name="commentId" value={t.root.id} />
-          <Textarea name="body" required maxLength={10000} placeholder="Reply" aria-label="Reply" className="min-h-16" autoFocus />
+          <DraftTextarea draftKey={draftKey(userId, artifactId, t.root.id)} name="body" required maxLength={10000} placeholder="Reply" aria-label="Reply" className="min-h-16" autoFocus />
           <div className="flex justify-end gap-2">
             <Button type="button" variant="ghost" size="sm" onClick={() => setReplying(false)}>Cancel</Button>
             <Button size="sm" type="submit">Reply</Button>

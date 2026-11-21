@@ -69,12 +69,15 @@ Read the [Q4 plan](q4-plan.md) first.
 - Artifacts render in a sandboxed frame from a separate domain. The toolbar has a version switcher, **Print**, **Present** (fullscreen) and a link to copy. Scrolling down tucks the toolbar into a floating button.
 - **Download** saves the version you're looking at: a single-file artifact as that file, otherwise a ZIP of all its files.
 - **Make current** (editors, on an older version) publishes that version's content as a new latest version, "Restored from vN". Nothing is deleted.
+- **Activity** lists what happened to the artifact, newest first: versions published or restored (with a robot mark when an agent published through a token), comments, replies and resolved threads. Everyone who can view the artifact sees it.
 - **Diff** compares any two versions. Files moved without changes show as renamed; images and other binary files show their size and a short hash. Side by side is the default; the diff is formatted first (HTML/CSS/JS/JSON) so changes show clearly. `?view=unified` and `?raw=1` switch.
 - **Delete** moves an artifact to the entity page's deleted list for 30 days, where it can be restored. Artifacts can be moved in and out of projects.
 
 ## Comments
 
 Anyone with commenter access or above can comment in the viewer's Comments panel. Select text inside the artifact to pin a comment to it; clicking a pinned quote highlights it again. Threads carry forward to later versions (marked "on v1") and say when the quoted text no longer exists. Bodies are Markdown (no raw HTML or images). Threads can be resolved and reopened.
+
+An unsent comment or reply is kept in your browser: reload the page (or come back within two weeks) and it's still there; it's cleared once posted or when you sign out. While the page is open, new comments from others appear by themselves within about 20 seconds (not while you're typing). A new version isn't swapped in under you: a **vN is available · Show** button appears instead. After 30 minutes without using the page it stops checking until you're back.
 
 Use **Send to agent** on an open thread (or **Send open to agent** above the list) to add feedback—with an optional note—to the agent dispatch queue. Pending items show a **Queued for agent** or **Claimed by agent** badge and can be canceled before completion. Agents pick them up from the queue ([Connecting agents](agents.md#review-loop)).
 
