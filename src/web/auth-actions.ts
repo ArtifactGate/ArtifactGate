@@ -6,6 +6,7 @@ import { createAccountFromInvite } from '@/auth/password-account';
 import { passwordLogin } from '@/auth/password-login';
 import { requestPasswordReset, resetPassword, verifyEmail } from '@/auth/password-reset';
 import { createSession, revokeSessionCookie, SESSION_COOKIE } from '@/auth/sessions';
+import { completeChallenge, hasTwoFactor, startChallenge } from '@/auth/two-factor';
 import type { Ctx } from '@/domain/ctx';
 import { DomainError } from '@/domain/errors';
 import { getCtx } from '@/runtime';
@@ -68,7 +69,28 @@ export async function passwordLoginForm(_: ActionState, fd: FormData): Promise<A
   const ctx = await getCtx();
   const r = await passwordLoginAction(ctx, fd, await ip(ctx));
   if ('error' in r) return r;
+  const returnTo = safeReturnTo(str(fd, 'returnTo') || '/');
+  if (await hasTwoFactor(ctx, r.userId)) {
+    // Password right; no session until the code is in. The challenge lives in a short, httpOnly cookie for /login.
+    const token = await startChallenge(ctx, r.userId);
+    (await cookies()).set(MFA_COOKIE, token, { httpOnly: true, sameSite: 'lax', path: '/login', maxAge: 300, secure: ctx.config.appUrl.startsWith('https://') });
+    redirect(`/login/2fa?returnTo=${encodeURIComponent(returnTo)}`);
+  }
   await signIn(ctx, r.userId);
+  redirect(returnTo);
+}
+
+export const MFA_COOKIE = 'ag_mfa';
+
+export async function twoFactorLoginForm(_: ActionState, fd: FormData): Promise<ActionState> {
+  'use server';
+  const ctx = await getCtx();
+  const jar = await cookies();
+  const clientAddr = await ip(ctx);
+  const r = await attempt(ctx, () => completeChallenge(ctx, { token: jar.get(MFA_COOKIE)?.value ?? '', code: str(fd, 'code'), ip: clientAddr }));
+  if ('error' in r) return r;
+  jar.delete({ name: MFA_COOKIE, path: '/login' });
+  await signIn(ctx, r.value.userId);
   redirect(safeReturnTo(str(fd, 'returnTo') || '/'));
 }
 

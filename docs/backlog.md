@@ -70,7 +70,7 @@ Priority: **P1** = needed to run it for real / users will hit it soon · **P2** 
 - [ ] P3 Per-view audit / view analytics
 - [ ] P3 Multi-replica: leader-locked jobs (gc, group sync, docs seed), shared rate limiter
 - [ ] P3 Per-entity custom sign-in providers
-- [ ] P3 TOTP 2FA for password accounts
+- [x] P3 TOTP 2FA for password accounts: authenticator app (QR), recovery codes, code step after the password, admin reset
 
 ## 4. Known bugs
 - [x] P1 **group-sync timestamp tie** (fixed 2026-11-19 on branch fix-group-sync-tie: start time bumped past stored rows; deterministic test): two syncs in the same millisecond → `checked_at < startedAt` misses stale rows; stale group role can survive (`src/jobs/group-sync.ts:144,148`); also the flaky test

@@ -50,6 +50,7 @@ export async function revokeSessionCookie(ctx: Ctx, cookieValue: string | undefi
 export async function revokeUserSessions(ctx: Ctx, userId: string, actor: AnyActor = SYSTEM): Promise<void> {
   await ctx.db.transaction().execute(async (trx) => {
     await trx.deleteFrom('sessions').where('user_id', '=', userId).execute();
+    await trx.deleteFrom('mfa_challenges').where('user_id', '=', userId).execute(); // a half-done sign-in ends too
     await recordAudit(ctx, { actor, action: 'session.revoked_all', targetType: 'user', targetId: userId }, trx);
   });
 }

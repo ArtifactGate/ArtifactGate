@@ -111,6 +111,7 @@ export async function resetPassword(ctx: Ctx, input: { token: string; password: 
       }
     }
     await trx.deleteFrom('sessions').where('user_id', '=', u.id).execute();
+    await trx.deleteFrom('mfa_challenges').where('user_id', '=', u.id).execute();
     await recordAudit(ctx, { actor: SYSTEM, action: 'password.reset.completed', targetType: 'user', targetId: u.id, metadata: { via: u.purpose } }, trx);
   });
   clearAttempts([`email:${u.email}`]); // a fresh password starts with a clean sign-in counter

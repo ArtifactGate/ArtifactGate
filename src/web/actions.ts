@@ -3,6 +3,7 @@ import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { createIdp, updateIdp } from '@/auth/idps';
 import { revokeUserSessions, SESSION_COOKIE, type SessionUser } from '@/auth/sessions';
+import { adminResetTwoFactor, beginTwoFactor, confirmTwoFactor, disableTwoFactor, regenerateRecoveryCodes } from '@/auth/two-factor';
 import { approveAuthorization, callbackUrl, OAuthError, parseAuthorizeRequest } from '@/auth/oauth';
 import { approveCliLogin, cliCallbackUrl, parseCliLoginParams } from '@/auth/cli-login';
 import { createApiToken, rotateApiToken, revokeApiToken, setTokenPermission } from '@/auth/tokens';
@@ -559,6 +560,37 @@ export const confirmedPassword = (fd: FormData) => {
   if (pw !== String(fd.get('confirm') ?? '')) throw new InvalidInput('Passwords do not match.', 'confirm');
   return pw;
 };
+
+// ── Two-factor ──────────────────────────────────────────────────────────────
+
+const codesSecret = (codes: string[]) => ({ label: 'Recovery codes (each works once; keep them somewhere safe)', value: codes.join('\n') });
+export const beginTwoFactorAction: Core<void> = (ctx, user, fd) => beginTwoFactor(ctx, currentActor(user), { password: String(fd.get('password') ?? '') });
+export async function beginTwoFactorForm(_: ActionState, fd: FormData) {
+  'use server';
+  return run(beginTwoFactorAction, fd, () => null);
+}
+export const confirmTwoFactorAction: Core<string[]> = (ctx, user, fd) =>
+  confirmTwoFactor(ctx, currentActor(user), { password: String(fd.get('password') ?? ''), code: str(fd, 'code'), keepSessionId: user.sessionId });
+export async function confirmTwoFactorForm(_: ActionState, fd: FormData) {
+  'use server';
+  return run(confirmTwoFactorAction, fd, (codes) => ({ ok: 'Two-factor sign-in is on. Other browsers were signed out.', secret: codesSecret(codes) }));
+}
+export const disableTwoFactorAction: Core<void> = (ctx, user, fd) =>
+  disableTwoFactor(ctx, currentActor(user), { password: String(fd.get('password') ?? ''), code: str(fd, 'code'), keepSessionId: user.sessionId });
+export async function disableTwoFactorForm(_: ActionState, fd: FormData) {
+  'use server';
+  return run(disableTwoFactorAction, fd, () => ({ ok: 'Two-factor sign-in is off.' }));
+}
+export const regenerateRecoveryAction: Core<string[]> = (ctx, user, fd) => regenerateRecoveryCodes(ctx, currentActor(user), { password: String(fd.get('password') ?? ''), code: str(fd, 'code') });
+export async function regenerateRecoveryForm(_: ActionState, fd: FormData) {
+  'use server';
+  return run(regenerateRecoveryAction, fd, (codes) => ({ ok: 'New recovery codes: the old ones no longer work.', secret: codesSecret(codes) }));
+}
+export const adminResetTwoFactorAction: Core<void> = (ctx, user, fd) => adminResetTwoFactor(ctx, currentActor(user), req(fd, 'userId'));
+export async function adminResetTwoFactorForm(_: ActionState, fd: FormData) {
+  'use server';
+  return run(adminResetTwoFactorAction, fd, () => ({ ok: 'Two-factor removed. The user signs in with the password alone until they set it up again.' }));
+}
 
 export const setPasswordAction: Core<void> = async (ctx, user, fd) =>
   setPassword(ctx, currentActor(user), { password: confirmedPassword(fd), keepSessionId: user.sessionId });

@@ -47,6 +47,9 @@ export interface OauthClientsTable { id: string; name: string; redirect_uris: st
 export interface OauthCodesTable { code_hash: string; client_id: string; user_id: string; redirect_uri: string; challenge: string; scope: 'read' | 'write'; expires_at: string; used_at: string | null; family_id: string | null }
 export interface OauthFamiliesTable { id: string; client_id: string; user_id: string; created_at: string; revoked_at: string | null }
 export interface OauthRefreshTable { token_hash: string; family_id: string; client_id: string; user_id: string; api_token_id: string; scope: 'read' | 'write'; created_at: string; expires_at: string; used_at: string | null; revoked_at: string | null }
+export interface TotpCredentialsTable { user_id: string; secret_enc: string; confirmed_at: string | null; last_step: Generated<number>; failed_count: Generated<number>; locked_until: Generated<string | null>; created_at: string }
+export interface TotpRecoveryCodesTable { code_hash: string; user_id: string; used_at: string | null; created_at: string }
+export interface MfaChallengesTable { token_hash: string; user_id: string; attempts: Generated<number>; created_at: string; expires_at: string; used_at: string | null }
 export interface UploadsTable { id: string; user_id: string; idem_key: string | null; request_hash: string; target: string; files: string; status: 'open' | 'committing' | 'committed'; result: string | null; claimed_at: string | null; created_at: string; expires_at: string }
 export interface CliLoginsTable { code_hash: string; user_id: string; challenge: string; name: string; scope: 'read' | 'write'; created_at: string; expires_at: string; used_at: string | null }
 export interface AuthTokensTable { id: string; user_id: string; purpose: 'reset' | 'admin_reset' | 'verify'; token_hash: string; expires_at: string; used_at: string | null; created_at: string }
@@ -98,6 +101,9 @@ export interface DB {
   auth_tokens: AuthTokensTable;
   cli_logins: CliLoginsTable;
   uploads: UploadsTable;
+  totp_credentials: TotpCredentialsTable;
+  totp_recovery_codes: TotpRecoveryCodesTable;
+  mfa_challenges: MfaChallengesTable;
   oauth_clients: OauthClientsTable;
   oauth_codes: OauthCodesTable;
   oauth_refresh: OauthRefreshTable;

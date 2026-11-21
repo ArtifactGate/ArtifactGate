@@ -74,13 +74,16 @@ export async function passwordLogin(ctx: Ctx, input: { email: string; password: 
 
   // This account's counter is cleared; the IP's only loses this one attempt. Clearing it would let one valid login wipe
   // an attacker's guesses at other accounts; keeping the count would lock out an office NAT after 5 good sign-ins.
-  clearAttempts([`email:${email}`]);
+  // With two-factor on, the password alone proves little: the email counter is cleared only once the code passes
+  // (completeChallenge), so "right password, wrong codes" loops still run into the password throttle.
+  const mfa = await ctx.db.selectFrom('totp_credentials').select('confirmed_at').where('user_id', '=', row.id).executeTakeFirst();
+  if (!mfa?.confirmed_at) clearAttempts([`email:${email}`]);
   if (input.ip) undoAttempt([`ip:${input.ip}`]);
   if (result.needsRehash) {
     const h = await hashWithCheckedPepper(ctx, input.password);
     await ctx.db.updateTable('password_credentials').set({ ...h, updated_at: new Date().toISOString() }).where('user_id', '=', row.id).execute();
   }
-  await recordAudit(ctx, { actor: SYSTEM, action: 'password.login.succeeded', targetType: 'user', targetId: row.id, metadata: meta });
+  await recordAudit(ctx, { actor: SYSTEM, action: mfa?.confirmed_at ? 'password.login.code_required' : 'password.login.succeeded', targetType: 'user', targetId: row.id, metadata: meta });
   return { userId: row.id };
 }
 
@@ -96,10 +99,12 @@ function policy(pw: string, email: string) {
   if (problem) throw new InvalidInput(problem, 'password');
 }
 
-const revokeOthers = (ctx: Ctx, userId: string, keepSessionId: string | null) => {
+/** Signs out every other session of the user and drops half-done (password checked, code pending) sign-ins. */
+export const revokeOthers = async (ctx: Ctx, userId: string, keepSessionId: string | null) => {
   let q = ctx.db.deleteFrom('sessions').where('user_id', '=', userId);
   if (keepSessionId) q = q.where('id', '!=', keepSessionId);
-  return q.execute();
+  await q.execute();
+  await ctx.db.deleteFrom('mfa_challenges').where('user_id', '=', userId).execute();
 };
 
 const FRESH_MS = 10 * 60e3;
@@ -143,18 +148,24 @@ export async function setPassword(ctx: Ctx, actor: Actor, input: { password: str
 }
 
 /** Change with the current password. Wrong guesses share the login throttle (per user). */
-export async function changePassword(ctx: Ctx, actor: Actor, input: { current: string; next: string; keepSessionId: string }): Promise<void> {
+/** The signed-in user's current password, for sensitive changes. Wrong guesses share one throttle per user. */
+export async function checkCurrentPassword(ctx: Ctx, actor: Actor, password: string, field = 'current'): Promise<{ id: string; email: string }> {
   const u = await sessionUser(ctx, actor);
   const keys = [`change:${u.id}`];
-  if (!tryAttempt(keys)) throw new InvalidInput('Too many attempts. Try again in 15 minutes.', 'current');
+  if (!tryAttempt(keys)) throw new InvalidInput('Too many attempts. Try again in 15 minutes.', field);
   const row = await ctx.db.selectFrom('password_credentials').select(['hash', 'pepper_version']).where('user_id', '=', u.id).executeTakeFirst();
-  if (!row) throw new InvalidInput('No password is set yet.', 'current');
+  if (!row) throw new InvalidInput('No password is set yet.', field);
   const { ok } = await pepperSafe(ctx, async () => {
     await checkPepper(ctx, Number(row.pepper_version));
-    return verifyPassword(ctx.config, input.current, row);
+    return verifyPassword(ctx.config, password, row);
   });
-  if (!ok) throw new InvalidInput('Current password is incorrect.', 'current');
+  if (!ok) throw new InvalidInput('Current password is incorrect.', field);
   clearAttempts(keys);
+  return u;
+}
+
+export async function changePassword(ctx: Ctx, actor: Actor, input: { current: string; next: string; keepSessionId: string }): Promise<void> {
+  const u = await checkCurrentPassword(ctx, actor, input.current);
   policy(input.next, u.email);
   const h = await pepperSafe(ctx, () => hashWithCheckedPepper(ctx, input.next));
   await ctx.db.transaction().execute(async (trx) => {

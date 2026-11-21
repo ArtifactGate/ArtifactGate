@@ -114,3 +114,7 @@ Every change (sign-ins, tokens, sharing, invites, publishing, comments, tags, ad
 ## Theme
 
 The app follows your system's light or dark setting. To pick one yourself: account menu (top right) → **Theme** → System, Light or Dark. The choice is remembered in this browser. Artifacts in the viewer keep their own look (they follow the system setting).
+
+## Two-factor sign-in
+
+If you sign in with a password, you can ask for a code from your phone as well: **Account settings → Password → Set up two-factor**. Enter your password, scan the QR code with an authenticator app (Aegis, 2FAS, Google Authenticator, 1Password, …), then enter your password and the 6-digit code. Other browsers signed in to your account are signed out. Ten wrong codes in a row pause codes for 15 minutes. You get 10 **recovery codes** once: keep them somewhere safe; each works once instead of a code if you lose your phone (new ones: **Get new recovery codes**). Lost both? Ask an instance admin to remove two-factor. Signing in with Google or another provider isn't affected: that provider's own two-step settings apply.
