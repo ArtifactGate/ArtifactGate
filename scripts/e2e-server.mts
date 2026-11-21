@@ -62,7 +62,7 @@ await confirmTwoFactor(ctx, { userId: mfaUser.id }, { password: MFA_PASSWORD, co
 await ctx.db.destroy();
 fs.writeFileSync(path.join(import.meta.dirname, '..', 'e2e', '.state.json'), JSON.stringify({ appUrl: process.env.APP_URL, token, email: EMAIL, mfa: { email: MFA_EMAIL, password: MFA_PASSWORD, seed: mfaSeed } }));
 
-const server = spawn(process.execPath, [path.join(standalone, 'server.js')], { stdio: 'inherit', env: { ...process.env, PORT: String(APP_PORT), HOSTNAME: '0.0.0.0' } });
+const server = spawn(process.execPath, [path.join(standalone, 'server.js')], { stdio: 'inherit', env: { ...process.env, PORT: String(APP_PORT), HOSTNAME: '0.0.0.0', NEXT_MANUAL_SIG_HANDLE: 'true' } }); // as the image runs it
 const stop = () => { server.kill('SIGTERM'); };
 process.on('SIGTERM', stop);
 process.on('SIGINT', stop);

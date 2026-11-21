@@ -20,7 +20,7 @@ RUN --mount=type=cache,id=next-cache,target=/app/.next/cache pnpm build && pnpm 
 
 FROM ${NODE_IMAGE} AS run
 ARG TARGETARCH
-ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 PORT=3000 HOSTNAME=0.0.0.0 \
+ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 NEXT_MANUAL_SIG_HANDLE=true PORT=3000 HOSTNAME=0.0.0.0 \
     DB_DIALECT=sqlite DATABASE_URL=file:/data/artifactgate.db STORAGE_PATH=/data/blobs
 WORKDIR /app
 # npm isn't used at runtime. Removing it doesn't shrink the image (it's in the base layer), but it's gone from what runs and what scanners see.

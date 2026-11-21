@@ -4,6 +4,7 @@ import QRCode from 'qrcode';
 import { decryptSecret, encryptSecret } from '@/crypto';
 import type { DB } from '@/db/types';
 import { recordAudit } from '@/domain/audit';
+import { count } from '@/ops/telemetry';
 import { SYSTEM, type Actor, type Ctx } from '@/domain/ctx';
 import { Conflict, Forbidden, InvalidInput, NotFound } from '@/domain/errors';
 import { requireInstanceAdmin } from '@/domain/users';
@@ -249,6 +250,7 @@ export async function completeChallenge(ctx: Ctx, input: { token: string; code: 
   });
   if (!r.c.ok) {
     if (!r.c.locked) await countFailure(ctx, ch.user_id);
+    count('authFailures', { kind: r.c.locked ? 'totp_locked' : 'totp' });
     await recordAudit(ctx, { actor: SYSTEM, action: 'password.2fa.failed', targetType: 'user', targetId: ch.user_id, metadata: { ...meta, locked: r.c.locked } });
     throw wrongCode(r.c);
   }

@@ -1,4 +1,5 @@
 import type { Ctx } from '@/domain/ctx';
+import { count } from './telemetry';
 
 /** Sliding-window counter. ponytail: in-memory per process (single replica); a shared store when scaled out. */
 export function rateLimiter({ windowMs, max }: { windowMs: number; max: number }) {
@@ -46,7 +47,11 @@ const byCtx = new WeakMap<Ctx, Limits>();
 export function limitsFor(ctx: Ctx): Limits {
   let l = byCtx.get(ctx);
   if (!l) {
-    l = Object.fromEntries(Object.entries(LIMITS).map(([k, v]) => [k, rateLimiter(v)])) as Limits;
+    l = Object.fromEntries(Object.entries(LIMITS).map(([k, v]) => {
+      const r = rateLimiter(v);
+      // Refusals are worth a metric (abuse, or limits set too low); keys (IPs, users) never leave the process.
+      return [k, { ...r, hit: (key: string, now?: number) => { const res = r.hit(key, now); if (!res.ok) count('rateLimited', { limit: k }); return res; } }];
+    })) as Limits;
     byCtx.set(ctx, l);
   }
   return l;

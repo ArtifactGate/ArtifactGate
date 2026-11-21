@@ -62,7 +62,7 @@ Priority: **P1** = needed to run it for real / users will hit it soon · **P2** 
 - [x] P2 S3-compatible storage driver (`STORAGE_DRIVER=s3`: plain fetch + SigV4, no SDK; MinIO, AWS, Garage, R2, …)
 - [ ] P3 GCS, Azure Blob storage drivers (our §11)
 - [x] P2 Integrity check command (every version file's blob present + hash ok), support bundle — done 2026-11-21: `admin check [--fast]`, `admin support-bundle`
-- [ ] P3 OpenTelemetry traces/metrics
+- [x] P3 OpenTelemetry traces/metrics: OTLP/HTTP when `OTEL_EXPORTER_OTLP_ENDPOINT` is set; Next/HTTP/Postgres spans, MCP tool spans, app counters; tokens and query strings scrubbed before export
 
 ## 3. Our own post-v1 list (spec §11, not in upstream)
 - [ ] P3 MySQL / MariaDB / SQL Server / Oracle adapters

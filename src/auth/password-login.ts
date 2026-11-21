@@ -1,6 +1,7 @@
 import type { Transaction } from 'kysely';
 import type { DB } from '@/db/types';
 import { recordAudit } from '@/domain/audit';
+import { count } from '@/ops/telemetry';
 import { SYSTEM, type Actor, type Ctx } from '@/domain/ctx';
 import { Conflict, Forbidden, InvalidInput, NotFound } from '@/domain/errors';
 import { checkPasswordPolicy, PepperMissingError, verifyDummy, verifyPassword } from './passwords';
@@ -53,6 +54,7 @@ export async function passwordLogin(ctx: Ctx, input: { email: string; password: 
     .where('users.email', '=', email).executeTakeFirst();
 
   const fail = async (userId?: string) => {
+    count('authFailures', { kind: 'password' });
     await recordAudit(ctx, { actor: SYSTEM, action: 'password.login.failed', ...(userId && { targetType: 'user', targetId: userId }), metadata: meta });
     ctx.log.warn({ email: JSON.stringify(email), ip: input.ip }, 'password login failed');
     return { refused: 'invalid' as const };

@@ -1,6 +1,20 @@
 // Server startup hook (Next instrumentation). Schedules daily garbage collection in the Node runtime.
 export async function register() {
   if (process.env.NEXT_RUNTIME !== 'nodejs' || process.env.NEXT_PHASE === 'phase-production-build') return;
+  // The image sets NEXT_MANUAL_SIG_HANDLE=true: Next leaves SIGTERM/SIGINT to us, so telemetry can flush before the
+  // exit (Next's own handler exits too early). Installed first and always: as PID 1 an unhandled SIGTERM is ignored.
+  let otel: { shutdown: () => Promise<void> } | null = null;
+  if (process.env.NEXT_MANUAL_SIG_HANDLE === 'true') {
+    for (const sig of ['SIGTERM', 'SIGINT'] as const) {
+      process.once(sig, () => {
+        void Promise.race([otel?.shutdown(), new Promise((r) => setTimeout(r, 5000))]).finally(() => process.exit(0));
+      });
+    }
+  }
+  // Before anything else, so Next's own spans (routes, rendering) and the HTTP/Postgres instrumentation attach to it.
+  const { startTelemetry } = await import('./ops/telemetry-start');
+  otel = await startTelemetry();
+  if (otel) console.info('OpenTelemetry export on:', process.env.OTEL_EXPORTER_OTLP_ENDPOINT);
   const { getCtx } = await import('./runtime');
   const { runGc } = await import('./jobs/gc');
   const DAY = 24 * 3600_000;
