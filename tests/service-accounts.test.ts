@@ -33,7 +33,7 @@ describe('service accounts', () => {
     await expect(createServiceAccount(ctx, { userId: 'mem' }, { entityId: 'acme', name: 'CI' })).rejects.toBeInstanceOf(Forbidden);
     await expect(createServiceAccount(ctx, { userId: 'other' }, { entityId: 'acme', name: 'CI' })).rejects.toBeInstanceOf(NotFound);
     const svc = await createServiceAccount(ctx, boss, { entityId: 'acme', name: 'CI bot' });
-    expect(svc.email).toMatch(/^svc-[0-9a-f]{12}@acme\.service\.invalid$/);
+    expect(svc.email).toMatch(/^svc-[0-9a-f]{16}@service\.invalid$/);
     const { token } = await createServiceToken(ctx, boss, { serviceId: svc.id, name: 'github', scope: 'write', projectId: 'p1' });
     const actor = (await authenticateBearer(ctx, `Bearer ${token}`))!;
     expect(actor).toMatchObject({ userId: svc.id, tokenEntityId: 'acme', tokenProjectId: 'p1', tokenScope: 'write' });
@@ -61,6 +61,34 @@ describe('service accounts', () => {
     const { addEntityMember, removeEntityMember } = await import('@/domain/entities');
     await expect(addEntityMember(ctx, boss, 'acme', svc.id, 'admin')).rejects.toThrow(/can't be entity admins/);
     await expect(removeEntityMember(ctx, boss, 'acme', svc.id)).rejects.toThrow(/service account/);
+  });
+});
+
+describe('instance admin decisions on a service account', () => {
+  it('deactivation or tokens-off by an instance admin locks out the entity admins until an instance admin undoes it', async () => {
+    const { deactivateUser, reactivateUser } = await import('@/domain/users');
+    const svc = await createServiceAccount(ctx, boss, { entityId: 'acme', name: 'Bot' });
+    const st = await createServiceToken(ctx, boss, { serviceId: svc.id, name: 't', scope: 'read' });
+    // Instance admins may rotate service tokens (not personal ones).
+    const r = await rotateApiToken(ctx, { userId: 'root' }, st.id);
+    await deactivateUser(ctx, { userId: 'root' }, svc.id);
+    expect(await authenticateBearer(ctx, `Bearer ${r.token}`)).toBeNull();
+    await expect(setServiceAccountActive(ctx, boss, svc.id, true)).rejects.toBeInstanceOf(Forbidden);
+    await reactivateUser(ctx, { userId: 'root' }, svc.id);
+    await createServiceToken(ctx, boss, { serviceId: svc.id, name: 't2', scope: 'read' });
+
+    await setTokenPermission(ctx, { userId: 'root' }, svc.id, false);
+    await expect(createServiceToken(ctx, boss, { serviceId: svc.id, name: 't3', scope: 'read' })).rejects.toBeInstanceOf(Forbidden);
+    await setTokenPermission(ctx, { userId: 'root' }, svc.id, true);
+    await createServiceToken(ctx, boss, { serviceId: svc.id, name: 't3', scope: 'read' });
+  });
+
+  it('never gets a password: no admin reset link, no forgot-password mail', async () => {
+    const { adminResetLink, requestPasswordReset } = await import('@/auth/password-reset');
+    const svc = await createServiceAccount(ctx, boss, { entityId: 'acme', name: 'Bot' });
+    await expect(adminResetLink(ctx, { userId: 'root' }, svc.id)).rejects.toBeInstanceOf(InvalidInput);
+    await requestPasswordReset(ctx, { email: svc.email, ip: null });
+    expect(await ctx.db.selectFrom('auth_tokens').select('user_id').where('user_id', '=', svc.id).execute()).toEqual([]);
   });
 });
 

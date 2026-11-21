@@ -128,6 +128,19 @@ export async function listEntities(ctx: Ctx, actor: Actor): Promise<{ id: string
   return rows.map((r) => ({ id: r.id, slug: r.slug, name: r.name, role: r.role ?? (all ? 'admin' : 'guest') }));
 }
 
+/** Entities the user really belongs to or has shares in (instance admin powers ignored). */
+export async function ownEntities(ctx: Ctx, actor: Actor) {
+  const all = await listEntities(ctx, actor);
+  if (!(await isInstanceAdmin(ctx, actor.userId))) return all;
+  const ids = new Set([
+    ...(await ctx.db.selectFrom('entity_members').select('entity_id as id').where('user_id', '=', actor.userId).execute()).map((r) => r.id),
+    ...(await ctx.db.selectFrom('share_members as s').leftJoin('projects as p', (j) => j.onRef('p.id', '=', 's.target_id').on('s.target_type', '=', 'project'))
+      .leftJoin('artifacts as a', (j) => j.onRef('a.id', '=', 's.target_id').on('s.target_type', '=', 'artifact'))
+      .select(['p.entity_id as pe', 'a.entity_id as ae']).where('s.user_id', '=', actor.userId).execute()).flatMap((r) => [r.pe, r.ae]),
+  ]);
+  return all.filter((e) => ids.has(e.id));
+}
+
 /** Instance or entity admin only. Non-members get NotFound; tokens are refused. */
 export async function requireEntityAdmin(ctx: Ctx, actor: Actor, entityId: string): Promise<void> {
   if (actor.tokenId) throw new Forbidden('API tokens cannot manage entity members');

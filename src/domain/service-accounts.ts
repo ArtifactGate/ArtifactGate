@@ -3,7 +3,7 @@ import { insertApiToken } from '@/auth/tokens';
 import { recordAudit } from './audit';
 import type { Actor, Ctx } from './ctx';
 import { requireEntityAdmin } from './entities';
-import { InvalidInput, NotFound } from './errors';
+import { Forbidden, InvalidInput, NotFound } from './errors';
 import { ensureUser } from './users';
 
 /**
@@ -26,7 +26,8 @@ export async function createServiceAccount(ctx: Ctx, actor: Actor, input: { enti
   if (!name) throw new InvalidInput('name required', 'name');
   if (name.length > NAME_MAX) throw new InvalidInput(`name must be at most ${NAME_MAX} characters`, 'name');
   const e = await ctx.db.selectFrom('entities').select('slug').where('id', '=', input.entityId).executeTakeFirstOrThrow();
-  const email = `svc-${crypto.randomBytes(6).toString('hex')}@${e.slug}.service.invalid`;
+  void e;
+  const email = `svc-${crypto.randomBytes(8).toString('hex')}@service.invalid`; // fixed domain: the address says nothing about its entity
   return ctx.db.transaction().execute(async (trx) => {
     const u = await ensureUser(ctx, actor, { email, name }, trx); // the only user-creating path
     await trx.updateTable('users').set({ kind: 'service', service_entity_id: input.entityId, can_create_tokens: 0 }).where('id', '=', u.id).execute();
@@ -38,7 +39,7 @@ export async function createServiceAccount(ctx: Ctx, actor: Actor, input: { enti
 
 /** The service account (with its entity) — NotFound unless the actor administers that entity. */
 async function loadService(ctx: Ctx, actor: Actor, serviceId: string) {
-  const u = await ctx.db.selectFrom('users').select(['id', 'name', 'email', 'status', 'kind', 'service_entity_id']).where('id', '=', serviceId).executeTakeFirst();
+  const u = await ctx.db.selectFrom('users').select(['id', 'name', 'email', 'status', 'kind', 'service_entity_id', 'service_locked']).where('id', '=', serviceId).executeTakeFirst();
   if (!u || u.kind !== 'service' || !u.service_entity_id) throw new NotFound('service account');
   await requireEntityAdmin(ctx, actor, u.service_entity_id).catch(() => { throw new NotFound('service account'); });
   return { ...u, entityId: u.service_entity_id };
@@ -66,6 +67,7 @@ export async function createServiceToken(
 ): Promise<{ id: string; token: string }> {
   const svc = await loadService(ctx, actor, input.serviceId);
   if (svc.status !== 'active') throw new InvalidInput('this service account is deactivated', 'serviceId');
+  if (Number(svc.service_locked) === 1) throw new Forbidden('an instance admin has locked this service account');
   if (!input.name.trim()) throw new InvalidInput('name required', 'name');
   if (input.scope !== 'read' && input.scope !== 'write') throw new InvalidInput('scope must be read or write', 'scope');
   if (input.expiresAt && Number.isNaN(Date.parse(input.expiresAt))) throw new InvalidInput('expiresAt must be ISO-8601', 'expiresAt');
@@ -81,6 +83,7 @@ export async function createServiceToken(
 /** Deactivate (tokens revoked, stays in history) or reactivate a service account. */
 export async function setServiceAccountActive(ctx: Ctx, actor: Actor, serviceId: string, active: boolean): Promise<void> {
   const svc = await loadService(ctx, actor, serviceId);
+  if (Number(svc.service_locked) === 1) throw new Forbidden('an instance admin has locked this service account; only they can reactivate it');
   const now = new Date().toISOString();
   await ctx.db.transaction().execute(async (trx) => {
     await trx.updateTable('users').set({ status: active ? 'active' : 'deactivated' }).where('id', '=', svc.id).execute();

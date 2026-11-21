@@ -32,11 +32,12 @@ export default async function AdminUserPage({ params }: PageProps<'/admin/users/
             {u.email}
             <Badge variant={u.status === 'active' ? 'secondary' : 'destructive'}>{u.status}</Badge>
             {u.isInstanceAdmin && <Badge>instance admin</Badge>}
+            {u.isService && <Badge variant="outline">service account</Badge>}
           </span>
         )}
       />
 
-      {ctx.config.password && u.status === 'active' && (
+      {ctx.config.password && u.status === 'active' && !u.isService && (
         <Section
           title="Password"
           description="Make a one-time link (valid 1 hour) that lets this user set a new password. Send it to them yourself. Using it signs them out everywhere."

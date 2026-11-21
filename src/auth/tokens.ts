@@ -70,13 +70,14 @@ async function canManageToken(
   if (owner.user_id === actor.userId) return true;
   // Rotating hands back a fresh secret: an instance admin may revoke anyone's token, but never get a working
   // credential for someone else's personal account that way.
-  if (mode === 'revoke' && await isInstanceAdmin(ctx, actor.userId)) return true;
+  // Service tokens are not a person's credential: instance admins may rotate those (they can create them too).
+  if ((mode === 'revoke' || owner.kind === 'service') && await isInstanceAdmin(ctx, actor.userId)) return true;
   if (owner.kind === 'service' && owner.service_entity_id) return (await isEntityMember(ctx, actor.userId, owner.service_entity_id)) === 'admin';
   return false;
 }
 
 const tokenWithOwner = (ctx: Ctx, tokenId: string) => ctx.db.selectFrom('api_tokens as t').innerJoin('users as u', 'u.id', 't.user_id')
-  .select(['t.user_id', 't.entity_id', 't.project_id', 't.name', 't.scope', 't.expires_at', 't.revoked_at', 'u.kind', 'u.service_entity_id', 'u.status'])
+  .select(['t.user_id', 't.entity_id', 't.project_id', 't.name', 't.scope', 't.expires_at', 't.revoked_at', 'u.kind', 'u.service_entity_id', 'u.status', 'u.service_locked'])
   .where('t.id', '=', tokenId).executeTakeFirst();
 
 /**
@@ -91,6 +92,7 @@ export async function rotateApiToken(ctx: Ctx, actor: AnyActor, tokenId: string)
   if (row.expires_at && Date.parse(row.expires_at) <= Date.now()) throw new InvalidInput('this token has expired: create a new one instead', 'tokenId');
   // Rotation mints a token: a person whose tokens an admin turned off can't get a fresh one this way.
   if (row.kind === 'person' && !isSystem(actor) && !(await canCreateTokens(ctx, row.user_id))) throw new Forbidden('API tokens are turned off for this account');
+  if (row.kind === 'service' && Number(row.service_locked) === 1) throw new Forbidden('an instance admin has locked this service account');
   return ctx.db.transaction().execute(async (trx) => {
     const r = await trx.updateTable('api_tokens').set({ revoked_at: new Date().toISOString() }).where('id', '=', tokenId).where('revoked_at', 'is', null).executeTakeFirst();
     if (Number(r.numUpdatedRows) !== 1) throw new InvalidInput('this token was just revoked', 'tokenId'); // a concurrent rotate/revoke won
@@ -152,8 +154,10 @@ export async function setTokenPermission(ctx: Ctx, actor: Actor, userId: string,
   await requireInstanceAdmin(ctx, actor);
   const now = new Date().toISOString();
   await ctx.db.transaction().execute(async (trx) => {
-    const r = await trx.updateTable('users').set({ can_create_tokens: allowed ? 1 : 0 }).where('id', '=', userId).executeTakeFirst();
-    if (!Number(r.numUpdatedRows)) throw new NotFound('user');
+    const u = await trx.selectFrom('users').select('kind').where('id', '=', userId).executeTakeFirst();
+    if (!u) throw new NotFound('user');
+    // Service accounts never mint tokens themselves (can_create_tokens stays 0): the switch locks out its entity admins instead.
+    await trx.updateTable('users').set(u.kind === 'service' ? { service_locked: allowed ? 0 : 1 } : { can_create_tokens: allowed ? 1 : 0 }).where('id', '=', userId).execute();
     let revoked = 0;
     if (!allowed) {
       const res = await trx.updateTable('api_tokens').set({ revoked_at: now }).where('user_id', '=', userId).where('revoked_at', 'is', null).executeTakeFirst();

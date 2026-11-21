@@ -49,7 +49,7 @@ export async function passwordLogin(ctx: Ctx, input: { email: string; password: 
     return { refused: 'locked' };
   }
   const row = await ctx.db.selectFrom('users').leftJoin('password_credentials', 'password_credentials.user_id', 'users.id')
-    .select(['users.id', 'users.status', 'password_credentials.hash', 'password_credentials.pepper_version'])
+    .select(['users.id', 'users.status', 'users.kind', 'password_credentials.hash', 'password_credentials.pepper_version'])
     .where('users.email', '=', email).executeTakeFirst();
 
   const fail = async (userId?: string) => {
@@ -57,7 +57,7 @@ export async function passwordLogin(ctx: Ctx, input: { email: string; password: 
     ctx.log.warn({ email: JSON.stringify(email), ip: input.ip }, 'password login failed');
     return { refused: 'invalid' as const };
   };
-  if (!row?.hash || row.pepper_version == null || row.status !== 'active') {
+  if (!row?.hash || row.pepper_version == null || row.status !== 'active' || row.kind !== 'person') {
     await verifyDummy(ctx.config, input.password); // same bcrypt work as a real check
     return fail(row?.id);
   }

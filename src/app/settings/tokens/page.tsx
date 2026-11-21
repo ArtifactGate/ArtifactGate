@@ -3,7 +3,7 @@ import { KeyRoundIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { canCreateTokens, listApiTokens } from '@/auth/tokens';
-import { listEntities } from '@/domain/entities';
+import { ownEntities } from '@/domain/entities';
 import { listProjects } from '@/domain/projects';
 import { getCtx } from '@/runtime';
 import { createTokenForm, NONE } from '@/web/actions';
@@ -18,13 +18,15 @@ export default async function TokensPage() {
   const user = await requireUser('/settings/tokens');
   const ctx = await getCtx();
   const actor = currentActor(user);
-  const [tokens, entities, allowed] = await Promise.all([listApiTokens(ctx, actor), listEntities(ctx, actor), canCreateTokens(ctx, user.userId)]);
+  const [tokens, entities, allowed] = await Promise.all([listApiTokens(ctx, actor), ownEntities(ctx, actor), canCreateTokens(ctx, user.userId)]);
   // "Limit to": everything, one entity, or one project the user can see (archived ones can't take new work).
   const limits = [{ value: NONE, label: 'Everything I can reach' }];
-  for (const e of entities) {
+  // Only entities the user belongs to (an instance admin's reach over every entity isn't "theirs"), loaded in parallel.
+  const projects = await Promise.all(entities.map((e) => listProjects(ctx, actor, e.id)));
+  entities.forEach((e, i) => {
     limits.push({ value: `e:${e.id}`, label: e.name });
-    for (const p of (await listProjects(ctx, actor, e.id)).filter((x) => !x.archived_at)) limits.push({ value: `p:${p.id}`, label: `${e.name} / ${p.name}` });
-  }
+    for (const p of projects[i].filter((x) => !x.archived_at)) limits.push({ value: `p:${p.id}`, label: `${e.name} / ${p.name}` });
+  });
 
   return (
     <Page>
