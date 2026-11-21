@@ -8,6 +8,6 @@ For whoever runs the ArtifactGate server (instance admins). Everyday use — sha
 - [Configuration](configuration.md): every environment variable
 - [Sign-in](sign-in.md): OIDC providers (Google, Authentik, …), email + password, mail, API tokens, `ag login`, MCP sign-in (OAuth), service accounts
 - [Google groups and linked domains](google-groups.md)
-- [Deployment](deployment.md): rate limits, reverse proxy (paths, body size), content domain, database, file storage (local or S3), background jobs, backups, the built-in guides
+- [Deployment](deployment.md): Docker, Kubernetes (Helm), rate limits, reverse proxy (paths, body size), content domain, database, file storage (local or S3), background jobs, backups, the built-in guides
 - [Backup and restore](backup.md): backups, restoring, checking stored files, support bundle
 - [Admin CLI](admin-cli.md): `pnpm admin …`

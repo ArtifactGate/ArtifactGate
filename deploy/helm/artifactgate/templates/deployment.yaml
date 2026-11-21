@@ -1,0 +1,123 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "ag.name" . }}
+  labels:
+    {{- include "ag.labels" . | nindent 4 }}
+spec:
+  replicas: 1   # one on purpose: cleanup, group sync and rate limits run in the process
+  strategy:
+    type: Recreate   # the old pod lets go of the data volume (and SQLite) before the new one starts
+  selector:
+    matchLabels:
+      {{- include "ag.selector" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "ag.selector" . | nindent 8 }}
+      annotations:
+        checksum/env: {{ toJson (dict "env" .Values.env "secret" .Values.secret "s3" .Values.storage.s3) | sha256sum | quote }}
+        {{- with .Values.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000    # the image's "node" user
+        runAsGroup: 1000
+        fsGroup: 1000      # the data volume is writable by it
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: artifactgate
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          ports:
+            - name: http
+              containerPort: 3000
+          env:
+            - name: APP_URL
+              value: {{ required "appUrl is required (e.g. https://ag.example.com)" .Values.appUrl | quote }}
+            - name: CONTENT_DOMAIN
+              value: {{ required "contentDomain is required (e.g. usercontent.example.net)" .Values.contentDomain | quote }}
+            - name: DB_DIALECT
+              value: {{ .Values.database.dialect | quote }}
+            {{- if eq .Values.database.dialect "sqlite" }}
+            - name: DATABASE_URL
+              value: file:/data/artifactgate.db
+            {{- end }}
+            - name: STORAGE_DRIVER
+              value: {{ .Values.storage.driver | quote }}
+            {{- if eq .Values.storage.driver "local" }}
+            - name: STORAGE_PATH
+              value: /data/blobs
+            {{- else }}
+            - name: S3_ENDPOINT
+              value: {{ .Values.storage.s3.endpoint | quote }}
+            - name: S3_BUCKET
+              value: {{ .Values.storage.s3.bucket | quote }}
+            - name: S3_REGION
+              value: {{ .Values.storage.s3.region | quote }}
+            - name: S3_ACCESS_KEY_ID
+              value: {{ .Values.storage.s3.accessKeyId | quote }}
+            - name: S3_PREFIX
+              value: {{ .Values.storage.s3.prefix | quote }}
+            - name: S3_PATH_STYLE
+              value: {{ .Values.storage.s3.pathStyle | quote }}
+            {{- end }}
+            {{- range $k, $v := .Values.env }}
+            - name: {{ $k }}
+              value: {{ $v | quote }}
+            {{- end }}
+          envFrom:
+            - secretRef:
+                name: {{ include "ag.secretName" . }}
+          startupProbe:   # migrations run before the server listens
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 5
+            failureThreshold: 60
+          livenessProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 30
+            timeoutSeconds: 5
+          readinessProbe:   # database + storage reachable
+            httpGet: { path: /readyz, port: http }
+            periodSeconds: 10
+            timeoutSeconds: 5
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            {{- if include "ag.needsVolume" . }}
+            - name: data
+              mountPath: /data
+            {{- end }}
+      volumes:
+        - name: tmp
+          emptyDir: {}
+        {{- if include "ag.needsVolume" . }}
+        - name: data
+          persistentVolumeClaim:
+            claimName: {{ .Values.persistence.existingClaim | default (printf "%s-data" (include "ag.name" .)) }}
+        {{- end }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}

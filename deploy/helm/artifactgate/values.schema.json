@@ -1,0 +1,26 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "required": ["appUrl", "contentDomain", "database", "storage", "persistence", "secret"],
+  "properties": {
+    "appUrl": { "type": "string", "pattern": "^(https?://[^/]+)?$" },
+    "contentDomain": { "type": "string", "pattern": "^([a-z0-9.-]+)?$" },
+    "database": { "type": "object", "properties": { "dialect": { "enum": ["sqlite", "postgres"] } } },
+    "storage": {
+      "type": "object",
+      "properties": {
+        "driver": { "enum": ["local", "s3"] },
+        "s3": { "type": "object", "properties": { "pathStyle": { "type": "boolean" } } }
+      }
+    },
+    "persistence": {
+      "type": "object",
+      "properties": { "enabled": { "type": "boolean" }, "accessMode": { "enum": ["ReadWriteOnce", "ReadWriteOncePod", "ReadWriteMany"] } }
+    },
+    "secret": {
+      "type": "object",
+      "properties": { "existingSecret": { "type": "string" }, "values": { "type": "object", "additionalProperties": { "type": "string" } } }
+    },
+    "env": { "type": "object", "additionalProperties": { "type": "string" } }
+  }
+}

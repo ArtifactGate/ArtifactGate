@@ -1,0 +1,8 @@
+apiVersion: v2
+name: artifactgate
+description: Self-hosted artifact server for coding agents (MCP). One replica, SQLite or Postgres, local volume or S3.
+type: application
+version: 0.1.0
+appVersion: "latest"
+home: https://github.com/marvello/artifactgate
+keywords: [mcp, artifacts, agents]

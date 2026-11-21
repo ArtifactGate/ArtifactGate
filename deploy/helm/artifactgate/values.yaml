@@ -1,0 +1,73 @@
+# ArtifactGate Helm chart. Required: appUrl, contentDomain, and APP_SECRET (in `secret.values` or `secret.existingSecret`).
+# Runs ONE replica on purpose: background jobs (cleanup, group sync) and rate limits live in the process.
+
+image:
+  repository: ghcr.io/marvello/artifactgate
+  tag: ""             # default: the chart's appVersion
+  pullPolicy: IfNotPresent
+imagePullSecrets: []  # the GHCR package is private while the repo is: [{ name: ghcr-pull }]
+
+# Public https URL of the app, e.g. https://ag.example.com
+appUrl: ""
+# Separate domain for artifact content with wildcard DNS + TLS, e.g. usercontent.example.net (never a subdomain of the app)
+contentDomain: ""
+
+database:
+  dialect: sqlite     # sqlite (file on the data volume) or postgres (DATABASE_URL in the secret)
+
+storage:
+  driver: local       # local (files on the data volume) or s3 (S3_* settings below, S3_SECRET_ACCESS_KEY in the secret)
+  s3:
+    endpoint: ""      # https://s3.eu-west-1.amazonaws.com, http://minio.minio:9000, …
+    bucket: ""
+    region: us-east-1
+    accessKeyId: ""
+    prefix: ""
+    pathStyle: true
+
+# /data: SQLite database and/or local files. Not needed with postgres + s3.
+persistence:
+  enabled: true
+  size: 10Gi
+  storageClass: ""    # "" = the cluster default (local-path on k3s)
+  accessMode: ReadWriteOnce
+  existingClaim: ""
+
+# Secrets, as environment variables. Either let the chart create them (values below) or name a Secret you manage
+# (sealed-secrets, external-secrets, …) with the same keys: APP_SECRET (required), DATABASE_URL (postgres),
+# S3_SECRET_ACCESS_KEY (s3), and any other variable marked secret in the Admin guide › Configuration
+# (PASSWORD_PEPPER, OIDC_CLIENT_SECRET, SMTP_URL, GOOGLE_SERVICE_ACCOUNT_JSON, …).
+secret:
+  existingSecret: ""
+  values: {}
+  #  APP_SECRET: "<openssl rand -base64 48>"
+
+# Any other setting as plain environment variables (see the Admin guide › Configuration), e.g.
+#   OIDC_ISSUER: https://accounts.google.com
+#   OIDC_CLIENT_ID: …
+#   CLIENT_IP_HEADER: x-forwarded-for
+#   MAX_UPLOAD_BYTES: "26214400"
+env: {}
+
+service:
+  type: ClusterIP
+  port: 80
+
+ingress:
+  enabled: true
+  className: ""       # "" = the cluster default (traefik on k3s)
+  annotations: {}
+  #  cert-manager.io/cluster-issuer: letsencrypt   # the wildcard content host needs a DNS-01 issuer
+  tls:
+    enabled: true
+    appSecretName: artifactgate-app-tls
+    contentSecretName: artifactgate-content-tls   # must hold a certificate for *.<contentDomain>
+
+resources:
+  requests: { cpu: 100m, memory: 256Mi }
+  limits: { memory: 1Gi }
+
+podAnnotations: {}
+nodeSelector: {}
+tolerations: []
+affinity: {}

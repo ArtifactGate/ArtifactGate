@@ -42,7 +42,8 @@ Spec: [`2026-11-16-artifactgate-design.md`](specs/2026-11-16-artifactgate-design
 - [x] **MCP OAuth 2.1** (2026-11-21, `feat/mcp-oauth`, migration `0015`): discovery metadata, dynamic client registration, consent page, PKCE code flow, rotating refresh tokens; MCP clients connect with just the URL.
 
 ### Next (agreed order, details in [`backlog.md`](backlog.md))
-- [ ] Phase 7c rest: k8s manifests / Helm chart, Playwright e2e smoke (backups are done)
+- [x] **Helm chart** (2026-11-21, `feat/helm`): `deploy/helm/artifactgate`, rendered and linted in CI (`tests/helm.test.ts`; no helm on the dev host).
+- [ ] Phase 7c rest: Playwright e2e smoke
 - [ ] Google groups against a real Workspace (needs one)
 - [ ] Then P3 (backlog §§ by area)
 
