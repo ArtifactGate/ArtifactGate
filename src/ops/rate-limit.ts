@@ -33,7 +33,10 @@ export const LIMITS = {
   downloadPerUser: { windowMs: 60_000, max: 30 }, // version downloads per user (each may build a ZIP in memory)
   diffPerUser: { windowMs: 60_000, max: 30 }, // MCP diff_versions per user (each reads and compares files)
   loginStartPerIp: { windowMs: 60_000, max: 20 },
-  cliTokenPerIp: { windowMs: 60_000, max: 30 }, // ag login code exchanges per client IP (each burns a row) // SSO sign-in starts per client IP (each writes a login attempt row)
+  cliTokenPerIp: { windowMs: 60_000, max: 30 },
+  oauthRegisterPerIp: { windowMs: 3600_000, max: 20 }, // OAuth dynamic client registrations per client IP (IPv6: per /64)
+  oauthRegisterGlobal: { windowMs: 3600_000, max: 300 }, // and for the whole server (always on, also without CLIENT_IP_HEADER)
+  oauthTokenPerIp: { windowMs: 60_000, max: 60 }, // OAuth token requests (code + refresh) per client IP // ag login code exchanges per client IP (each burns a row) // SSO sign-in starts per client IP (each writes a login attempt row)
 } as const;
 
 type Limits = { [K in keyof typeof LIMITS]: ReturnType<typeof rateLimiter> };

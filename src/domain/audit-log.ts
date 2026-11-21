@@ -32,7 +32,7 @@ const LABELS: Record<string, string> = {
   'service_account.created': 'Created a service account', 'service_account.deactivated': 'Deactivated a service account', 'service_account.reactivated': 'Reactivated a service account', 'token.rotated': 'Rotated a token',
   'user.created': 'User created', 'user.deactivated': 'Deactivated user', 'user.reactivated': 'Reactivated user',
   'user.promoted_instance_admin': 'Made instance admin', 'user.tokens_forbidden': 'Turned off API tokens', 'user.tokens_allowed': 'Allowed API tokens',
-  'token.created': 'Created API token', 'token.revoked': 'Revoked API token',
+  'token.created': 'Created API token', 'token.revoked': 'Revoked API token', 'token.oauth_client_registered': 'Registered an MCP (OAuth) client', 'token.refresh_reused': 'Reused OAuth refresh token (sign-in revoked)',
   'share.set': 'Shared', 'share.builtin': 'Shared the User guide', 'share.removed': 'Removed access', 'share.owner_downgraded': 'Downgraded an owner',
   'invite.created': 'Invited', 'invite.accepted': 'Accepted invite', 'invite.revoked': 'Revoked invite',
   'artifact.published': 'Published artifact', 'artifact.versioned': 'Published new version', 'artifact.moved': 'Moved artifact',
@@ -140,9 +140,11 @@ async function enrich(ctx: Ctx, scope: AuditScope, rows: Raw[]): Promise<AuditRo
   const tags = await inChunks(tagIds, (chunk) => ctx.db.selectFrom('tags').select(['id', 'name']).where('id', 'in', chunk).execute());
   const idpIds = ids((r) => r.target_type === 'idp', (r) => r.target_id);
   const idps = await inChunks(idpIds, (chunk) => ctx.db.selectFrom('identity_providers').select(['id', 'name']).where('id', 'in', chunk).execute());
+  const clientIds = ids((r) => r.target_type === 'oauth_client', (r) => r.target_id);
+  const clients = await inChunks(clientIds, (chunk) => ctx.db.selectFrom('oauth_clients').select(['id', 'name']).where('id', 'in', chunk).execute());
 
   const by = <T extends { id: string }>(xs: T[]) => new Map(xs.map((x) => [x.id, x]));
-  const [T, U, E, A, P, G, I, C] = [by(tokens), by(users), by(entities), by(arts), by(projs), by(tags), by(idps), by(comments)];
+  const [T, U, E, A, P, G, I, C, O] = [by(tokens), by(users), by(entities), by(arts), by(projs), by(tags), by(idps), by(comments), by(clients)];
   const instance = scope.kind === 'instance';
 
   return rows.map((r) => {
@@ -168,6 +170,7 @@ async function enrich(ctx: Ctx, scope: AuditScope, rows: Raw[]): Promise<AuditRo
         case 'token': { const t = T.get(id); target = plain(t ? `“${t.name}” of ${t.email}` : 'Deleted token'); break; }
         case 'comment': { const c = C.get(id); target = c ? plain(`On “${c.title}”`, c.deleted_at ? null : artifactPath(c.entitySlug, c.slug)) : plain('Deleted comment'); break; }
         case 'tag': target = plain(G.get(id)?.name ?? 'Deleted tag'); break;
+        case 'oauth_client': target = plain(O.get(id)?.name ? `MCP client “${O.get(id)!.name}”` : 'Removed MCP client'); break;
         case 'idp': target = plain(I.get(id)?.name ?? 'Deleted provider', instance ? '/admin/idps' : null); break;
         default: target = plain(r.target_type);
       }

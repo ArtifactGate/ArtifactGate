@@ -30,6 +30,14 @@ describe('proxy', () => {
   process.env.APP_URL = cfg.appUrl;
   process.env.CONTENT_DOMAIN = cfg.contentDomain;
 
+  it('app pages refuse framing (clickjacking on consent pages); content responses are left to serve.ts', () => {
+    const app = proxy(req('http://localhost:3000/oauth/authorize?client_id=x', 'localhost:3000'));
+    expect(app.headers.get('x-frame-options')).toBe('DENY');
+    expect(app.headers.get('content-security-policy')).toBe("frame-ancestors 'none'");
+    const content = proxy(req(`http://v-${V}.content.localhost:3000/t/TOK/index.html`, `v-${V}.content.localhost:3000`));
+    expect(content.headers.get('x-frame-options')).toBeNull();
+  });
+
   it('content host /t/<token>/<path> rewrites to the internal content route', () => {
     const res = proxy(req(`http://v-${V}.content.localhost:3000/t/TOK/assets/app.css`, `v-${V}.content.localhost:3000`));
     expect(isRewrite(res)).toBe(true);
