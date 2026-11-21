@@ -10,6 +10,7 @@ import { getCtx } from '@/runtime';
 import { OmniSearch } from '@/web/omni-search';
 import { currentActor, optionalUser } from '@/web/session';
 import { NavLinks, UserMenu } from '@/web/topbar';
+import { ThemeProvider } from '@/web/theme';
 import './globals.css';
 
 // next/font downloads these at build time and serves them from this app (no runtime Google request).
@@ -33,8 +34,9 @@ export default async function RootLayout({ children }: LayoutProps<'/'>) {
   const user = await optionalUser();
   const entities = user ? (await listEntities(await getCtx(), currentActor(user))).map(({ slug, name }) => ({ slug, name })) : [];
   return (
-    <html lang="en" className={cn('font-sans', geist.variable, geistMono.variable)}>
+    <html lang="en" className={cn('font-sans', geist.variable, geistMono.variable)} suppressHydrationWarning /* data-theme is set before hydration */>
       <body className="min-h-dvh">
+        <ThemeProvider>
         <TooltipProvider>
           <header className="sticky top-0 z-40 border-b bg-background/80 backdrop-blur">
             <div className="mx-auto flex h-14 max-w-5xl items-center gap-2 px-4 sm:gap-4">
@@ -57,6 +59,7 @@ export default async function RootLayout({ children }: LayoutProps<'/'>) {
           {children}
           <Toaster richColors position="bottom-right" />
         </TooltipProvider>
+        </ThemeProvider>
       </body>
     </html>
   );

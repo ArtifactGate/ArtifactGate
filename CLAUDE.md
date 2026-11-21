@@ -108,7 +108,7 @@ Next.js (App Router) + TypeScript, Tailwind v4 + shadcn/ui (Radix base, zinc neu
 - Download: `GET /e/<entity>/a/<artifact>/download?v=N` (session only, viewer+): one file raw, several as ZIP from `src/content/zip.ts` (Node `zlib` only, no zip64).
 
 ## UI
-- shadcn/ui components live in `src/components/ui/` (owned code; add more with `pnpm dlx shadcn@latest add <name>`). Theme tokens in `src/app/globals.css`; dark mode follows the OS (`@custom-variant dark` = `prefers-color-scheme`), no toggle.
+- shadcn/ui components live in `src/components/ui/` (owned code; add more with `pnpm dlx shadcn@latest add <name>`). Theme tokens in `src/app/globals.css`; light/dark/system from the account menu (`src/web/theme.tsx`, next-themes → `data-theme` on `<html>` before paint, localStorage); `@custom-variant dark` = `[data-theme=dark]`, falling back to `prefers-color-scheme` when no attribute is set. Artifact frames keep following the OS.
 - Page building blocks in `src/web/page.tsx` (Page, PageHeader, Section, SectionGrid, Row/RowList, Field, LinkTabs, AuthCard); client pieces in `src/web/ui.tsx` (ActionForm with toasts + confirm dialog, CopyButton, FormSelect, VersionSelect) and `src/web/topbar.tsx`.
 - Forms post to server actions. Use `FormSelect` (Radix Select with `name`) for selects; Radix can't carry an empty value, so "none/all" options use the `NONE` sentinel from `src/web/actions.ts`.
 - `cacheComponents` keeps visited pages alive in a hidden `<Activity>` and reveals them unchanged on Back: client state survives navigation. One-time secrets must be retired on hide (see `ActionForm`'s `retired`), and effects re-run on reveal, so make them idempotent.

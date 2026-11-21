@@ -89,3 +89,25 @@ test('?page= opens a page of a multi-page artifact; the menu shows page titles a
   await page.getByRole('button', { name: 'Setting up' }).click();
   await expect(page).toHaveURL(/[?&]page=setup\.md/);
 });
+
+test('theme: the account menu switches light/dark, remembered across reloads', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+  await page.emulateMedia({ colorScheme: 'light' });
+  await signIn(page);
+  const bg = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+  const light = await bg();
+  await page.getByRole('button', { name: /Account menu/ }).click();
+  await page.getByRole('menuitemradio', { name: 'Dark' }).click();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  const dark = await bg();
+  expect(dark).not.toBe(light);
+  await page.reload();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark'); // before any click: no flash back to light
+  expect(await bg()).toBe(dark);
+  await page.getByRole('button', { name: /Account menu/ }).click();
+  await page.getByRole('menuitemradio', { name: 'Light' }).click();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+  expect(await bg()).toBe(light);
+  expect(errors).toEqual([]); // e.g. React complaining about the theme script or a hydration mismatch
+});

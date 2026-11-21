@@ -110,3 +110,7 @@ Entity admins act as owner on everything in their entity. **Entity settings** (`
 ## Audit log
 
 Every change (sign-ins, tokens, sharing, invites, publishing, comments, tags, admin actions) is recorded. Instance admins read it under **Admin → Audit log**; entity admins see their entity's events under **Entity settings → Activity**. Filter by date, person (including their API tokens), action group and entity, and export the filtered view as CSV (max 50 000 rows; the export is itself logged).
+
+## Theme
+
+The app follows your system's light or dark setting. To pick one yourself: account menu (top right) → **Theme** → System, Light or Dark. The choice is remembered in this browser. Artifacts in the viewer keep their own look (they follow the system setting).
