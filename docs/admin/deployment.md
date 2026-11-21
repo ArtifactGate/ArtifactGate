@@ -25,6 +25,7 @@ A chart lives in the repo at `deploy/helm/artifactgate` (made for a homelab k3s;
 # my-values.yaml
 appUrl: https://ag.example.com
 contentDomain: usercontent.example.net
+image: { tag: sha-1a2b3c4 }                   # pin a published tag; upgrade = change it + helm upgrade
 imagePullSecrets: [{ name: ghcr-pull }]       # while the GHCR package is private
 secret:
   values:
@@ -32,7 +33,6 @@ secret:
 env:
   OIDC_ISSUER: https://accounts.google.com
   OIDC_CLIENT_ID: "…"
-  CLIENT_IP_HEADER: x-forwarded-for
 ingress:
   annotations: { cert-manager.io/cluster-issuer: letsencrypt-dns }   # the *.content host needs DNS-01
 ```
@@ -45,9 +45,13 @@ kubectl -n artifactgate exec deploy/ag -- node admin.mjs create-admin --email yo
 - **Postgres and S3:** `database.dialect: postgres` with `DATABASE_URL` in the secret; `storage.driver: s3` with `storage.s3.*` and `S3_SECRET_ACCESS_KEY` in the secret. With both, set `persistence.enabled: false`: nothing is kept on the pod.
 - **Secrets** go in as environment variables from one Secret: `APP_SECRET` (required), `DATABASE_URL`, `S3_SECRET_ACCESS_KEY`, and any other variable marked **secret** in [Configuration](configuration.md) (`PASSWORD_PEPPER`, `OIDC_CLIENT_SECRET`, `SMTP_URL`, `GOOGLE_SERVICE_ACCOUNT_JSON`, …). Every other setting from [Configuration](configuration.md) goes under `env`.
 - **TLS:** two certificates: the app host and `*.<contentDomain>` (a wildcard, so cert-manager needs a DNS-01 solver). Names: `ingress.tls.appSecretName`, `ingress.tls.contentSecretName`.
-- **Body size:** set your ingress controller's request-body limit as described under Reverse proxy (Traefik on k3s has none by default; ingress-nginx: `nginx.ingress.kubernetes.io/proxy-body-size: 40m`).
-- **Backups:** `kubectl exec deploy/ag -- node admin.mjs backup --out /data/backups/<name>`, then copy it off the cluster (`kubectl cp`). The data volume survives `helm uninstall`.
-- **Plain manifests** instead of Helm: `helm template ag deploy/helm/artifactgate -f my-values.yaml > artifactgate.yaml`, then `kubectl apply -f artifactgate.yaml`.
+- **Image updates:** with the default tag `latest` the chart pulls on every pod start (`Always`), but `helm upgrade` alone doesn't restart anything; pin `image.tag: sha-<commit>` (CI publishes one per `main` commit) and change it to upgrade. `helm rollback` after an upgrade that ran migrations starts an older app on a newer schema: restore a backup instead.
+- **Client IPs:** set `CLIENT_IP_HEADER` (under `env`) only when the ingress controller sees real client addresses. On k3s, Traefik behind ServiceLB sees the node's address unless its Service uses `externalTrafficPolicy: Local` (a `HelmChartConfig` for traefik); otherwise every client lands in one rate-limit bucket. Check a request in the audit log shows your real IP before turning it on.
+- **Body size and timeouts:** set your ingress controller's request-body limit as described under Reverse proxy (Traefik has none; ingress-nginx: `nginx.ingress.kubernetes.io/proxy-body-size: 40m`, plus larger `proxy-read-timeout` / `proxy-send-timeout` for slow uploads). Traefik's entry point read timeout can also cut off a large upload on a slow link; raise it in its `HelmChartConfig` if that happens.
+- **Changed `secret.existingSecret`:** `kubectl -n artifactgate rollout restart deploy/ag` (the chart can't see inside it; with `secret.values` a change restarts the pod by itself).
+- **Volume:** `persistence.size` and `storageClass` can't be changed later on most classes (local-path can't grow): pick them up front.
+- **Backups** (SQLite): `kubectl -n artifactgate exec deploy/ag -- node admin.mjs backup --out /data/backups/<name>` (needs room on the volume for a copy), then `kubectl -n artifactgate cp $(kubectl -n artifactgate get pod -l app.kubernetes.io/instance=ag -o name | cut -d/ -f2):/data/backups/<name> ./<name>`. Postgres: `pg_dump` from the database side (the image has no PostgreSQL tools) and back up the bucket or volume. The data volume survives `helm uninstall`.
+- **Plain manifests** instead of Helm: `helm template ag deploy/helm/artifactgate -f my-values.yaml > artifactgate.yaml`, then `kubectl apply -f artifactgate.yaml`. That file (like Helm's release record) holds `secret.values` in plain text: beyond a homelab, use `secret.existingSecret` with a Secret you manage.
 
 ## Without Docker
 

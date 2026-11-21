@@ -28,7 +28,7 @@ describe('helm chart', () => {
 
   it.runIf(hasHelm || process.env.CI)('lints, and renders one Recreate replica with probes, the data volume and both ingress hosts', () => {
     expect(hasHelm, 'helm must be installed in CI').toBe(true);
-    execFileSync('helm', ['lint', CHART, ...base], { stdio: 'pipe' });
+    execFileSync('helm', ['lint', '--strict', CHART, ...base], { stdio: 'pipe' });
     const out = render(...base);
     const dep = doc(out, 'Deployment');
     expect(dep).toMatch(/replicas: 1\b/);
@@ -43,10 +43,37 @@ describe('helm chart', () => {
     expect(ing).toContain('host: "ag.example.com"');
     expect(ing).toContain('host: "*.usercontent.example.net"');
     expect(doc(out, 'Secret')).toContain('APP_SECRET:');
+    expect(dep).toMatch(/imagePullPolicy: Always/); // "latest" would otherwise never be pulled again
+    expect(dep).toMatch(/automountServiceAccountToken: false/);
+    expect(dep).toMatch(/fsGroupChangePolicy: OnRootMismatch/);
+  });
+
+  it.runIf(hasHelm || process.env.CI)('renders every optional block (pull secrets, annotations, scheduling, env, TLS off, existing claim) and lints strict', () => {
+    const all = [...base, '--set', 'image.tag=sha-abc1234', '--set', 'imagePullSecrets[0].name=ghcr-pull', '--set', 'podAnnotations.team=platform',
+      '--set', 'nodeSelector.disk=ssd', '--set', 'tolerations[0].key=dedicated', '--set', 'tolerations[0].operator=Exists',
+      '--set', 'affinity.nodeAffinity.requiredDuringSchedulingIgnoredDuringExecution.nodeSelectorTerms[0].matchExpressions[0].key=kubernetes.io/arch',
+      '--set', 'affinity.nodeAffinity.requiredDuringSchedulingIgnoredDuringExecution.nodeSelectorTerms[0].matchExpressions[0].operator=Exists',
+      '--set', 'env.OIDC_ISSUER=https://accounts.google.com', '--set', 'env.MAX_UPLOAD_BYTES=1000', '--set', 'ingress.className=traefik',
+      '--set', 'ingress.annotations.a=b', '--set', 'ingress.tls.enabled=false', '--set', 'persistence.existingClaim=my-pvc', '--set', 'appUrl=https://ag.example.com:8443'];
+    execFileSync('helm', ['lint', '--strict', CHART, ...all], { stdio: 'pipe' });
+    const out = render(...all);
+    const dep = doc(out, 'Deployment');
+    expect(dep).toMatch(/imagePullSecrets:\n\s+- name: ghcr-pull/);
+    expect(dep).toMatch(/team: platform/);
+    expect(dep).toMatch(/nodeSelector:\n\s+disk: ssd/);
+    expect(dep).toMatch(/tolerations:\n\s+- key: dedicated/);
+    expect(dep).toMatch(/name: MAX_UPLOAD_BYTES\s+value: "1000"/);
+    expect(dep).toMatch(/claimName: my-pvc/);
+    expect(dep).toMatch(/image: "ghcr.io\/marvello\/artifactgate:sha-abc1234"\s+imagePullPolicy: IfNotPresent/);
+    expect(doc(out, 'PersistentVolumeClaim')).toBe('');
+    const ing = doc(out, 'Ingress');
+    expect(ing).toMatch(/ingressClassName: traefik/);
+    expect(ing).not.toMatch(/tls:/);
+    expect(ing).toContain('host: "ag.example.com"'); // port dropped: not valid in an Ingress host
   });
 
   it.runIf(hasHelm || process.env.CI)('postgres + s3 needs no volume; an existing secret replaces the generated one', () => {
-    const out = render(...base, '--set', 'database.dialect=postgres', '--set', 'storage.driver=s3', '--set', 'storage.s3.endpoint=http://minio:9000',
+    const out = render('--set', 'appUrl=https://ag.example.com', '--set', 'contentDomain=usercontent.example.net', '--set', 'database.dialect=postgres', '--set', 'storage.driver=s3', '--set', 'storage.s3.endpoint=http://minio:9000',
       '--set', 'storage.s3.bucket=ag-files', '--set', 'storage.s3.accessKeyId=k', '--set', 'persistence.enabled=false', '--set', 'secret.existingSecret=my-env');
     expect(doc(out, 'PersistentVolumeClaim')).toBe('');
     expect(doc(out, 'Secret')).toBe('');
@@ -57,9 +84,12 @@ describe('helm chart', () => {
   });
 
   it.runIf(hasHelm || process.env.CI)('refuses incomplete settings with a clear message', () => {
-    expect(fails('--set', 'contentDomain=usercontent.example.net', '--set', 'secret.values.APP_SECRET=x')).toMatch(/appUrl is required/);
+    expect(fails('--set', 'contentDomain=usercontent.example.net', '--set', `secret.values.APP_SECRET=${'x'.repeat(40)}`)).toMatch(/appUrl is required/);
     expect(fails('--set', 'appUrl=https://ag.example.com', '--set', 'contentDomain=c.example.net')).toMatch(/APP_SECRET/);
-    expect(fails(...base, '--set', 'storage.driver=s3')).toMatch(/storage.s3.endpoint/);
+    expect(fails(...base, '--set', 'storage.driver=s3')).toMatch(/S3_SECRET_ACCESS_KEY|storage.s3.endpoint/);
+    expect(fails(...base, '--set', 'storage.driver=s3', '--set', 'secret.values.S3_SECRET_ACCESS_KEY=s')).toMatch(/storage.s3.endpoint/);
+    expect(fails(...base, '--set', 'database.dialect=postgres')).toMatch(/DATABASE_URL/);
+    expect(fails('--set', 'appUrl=https://ag.example.com', '--set', 'contentDomain=c.example.net', '--set', 'secret.values.APP_SECRET=short')).toMatch(/32\+ random bytes/);
     expect(fails(...base, '--set', 'persistence.enabled=false')).toMatch(/enable persistence/);
     expect(fails(...base, '--set', 'database.dialect=mysql')).toMatch(/dialect/);
   });

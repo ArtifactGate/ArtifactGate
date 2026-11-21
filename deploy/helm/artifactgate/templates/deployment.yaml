@@ -16,7 +16,8 @@ spec:
       labels:
         {{- include "ag.selector" . | nindent 8 }}
       annotations:
-        checksum/env: {{ toJson (dict "env" .Values.env "secret" .Values.secret "s3" .Values.storage.s3) | sha256sum | quote }}
+        # Restart on config changes. A secret.existingSecret is outside the chart: kubectl rollout restart after changing it.
+        checksum/env: {{ toJson (dict "env" .Values.env "s3" .Values.storage.s3 "secret" (include (print $.Template.BasePath "/secret.yaml") .)) | sha256sum | quote }}
         {{- with .Values.podAnnotations }}
         {{- toYaml . | nindent 8 }}
         {{- end }}
@@ -25,18 +26,21 @@ spec:
       imagePullSecrets:
         {{- toYaml . | nindent 8 }}
       {{- end }}
+      automountServiceAccountToken: false   # the app never talks to the Kubernetes API
       securityContext:
         runAsNonRoot: true
         runAsUser: 1000    # the image's "node" user
         runAsGroup: 1000
         fsGroup: 1000      # the data volume is writable by it
+        fsGroupChangePolicy: OnRootMismatch   # no recursive chown of every stored file on each start
         seccompProfile:
           type: RuntimeDefault
       containers:
         - name: artifactgate
-          image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
-          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          image: "{{ .Values.image.repository }}:{{ include "ag.tag" . }}"
+          imagePullPolicy: {{ include "ag.pullPolicy" . }}
           securityContext:
+            # readOnlyRootFilesystem stays off until verified with the image (Next writes under /app/.next at runtime).
             allowPrivilegeEscalation: false
             capabilities:
               drop: [ALL]
@@ -75,7 +79,7 @@ spec:
             {{- end }}
             {{- range $k, $v := .Values.env }}
             - name: {{ $k }}
-              value: {{ $v | quote }}
+              value: {{ $v | toString | quote }}
             {{- end }}
           envFrom:
             - secretRef:
