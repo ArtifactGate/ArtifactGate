@@ -54,7 +54,7 @@ Any other MCP client: HTTP transport, URL above, header `Authorization: Bearer a
 | `get_artifact` | Metadata, file list, pending dispatch count and entry text of a version |
 | `read_artifact_file` | One file of a version (text as utf8, others base64) |
 | `set_tags` | Replace tags on a project or artifact |
-| `list_comments` | Review threads with replies, pinned quotes, resolved state and dispatch status |
+| `list_comments` | Review threads with replies, pinned quotes or image regions, resolved state and dispatch status |
 | `add_comment`, `reply_comment`, `resolve_comment` | Comment, reply, resolve/reopen |
 | `get_comment` | One thread, from any comment id in it |
 | `edit_comment`, `delete_comment` | Change or delete your own comment (owners may delete any) |

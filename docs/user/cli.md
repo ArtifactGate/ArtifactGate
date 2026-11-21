@@ -31,7 +31,7 @@ The token is never printed. Prefer the env var or config file over `--token` (fl
 | `ag get <artifact_id> [--version n]` | `get_artifact` |
 | `ag read <artifact_id> <path> [--version n] [--out file]` | `read_artifact_file` |
 | `ag comments <artifact_id> [--unresolved] [--version n]` | `list_comments` |
-| `ag comment <artifact_id> <body> [--quote text --file path] [--version n]` | `add_comment` |
+| `ag comment <artifact_id> <body> [--quote text \| --region x,y,w,h] [--file path] [--version n]` | `add_comment` (`--region`: fractions 0–1 of an image, `w,h = 0,0` = a point) |
 | `ag reply <comment_id> <body>` | `reply_comment` |
 | `ag resolve <comment_id> [--reopen]` | `resolve_comment` |
 | `ag thread <comment_id>` | `get_comment` |

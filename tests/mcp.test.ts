@@ -242,6 +242,14 @@ describe('tag tools', () => {
 });
 
 describe('comment tools', () => {
+  it('pins a comment to a point/region of an image', async () => {
+    const c = await connect({ userId: 'm' });
+    const png = Buffer.from([0x89, 0x50, 0x4e, 0x47]).toString('base64');
+    const { artifact_id } = json(await call(c, 'publish_artifact', { entity: 'acme', title: 'Shot', kind: 'file', files: [{ path: 'shot.png', content: png, encoding: 'base64' }] }));
+    json(await call(c, 'add_comment', { artifact_id, body: 'this', anchor: { file: 'shot.png', region: { x: 0.25, y: 0.5, w: 0.1, h: 0.1 } } }));
+    expect(json(await call(c, 'list_comments', { artifact_id }))).toEqual([expect.objectContaining({ anchor: { file: 'shot.png', region: { x: 0.25, y: 0.5, w: 0.1, h: 0.1 } }, anchor_found: true })]);
+  });
+
   it('add, list, reply, resolve round trip', async () => {
     const c = await connect({ userId: 'm' });
     const { artifact_id } = json(await call(c, 'publish_artifact', { entity: 'acme', title: 'Doc', kind: 'markdown', content: '# Plan\n\nShip it on Friday' }));

@@ -111,7 +111,7 @@ function serveSingleFile(f: { entry: boolean; path: string; contentType: string;
   const base = { 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'cache-control': 'private, max-age=300' };
   const name = f.path.slice(f.path.lastIndexOf('/') + 1);
   if (view === 'media' && f.entry) {
-    return new Response(mediaPage(f.path, f.contentType, f.title), { headers: { ...base, 'content-type': 'text/html; charset=utf-8', 'content-security-policy': sandboxCsp(f.appOrigin) } });
+    return new Response(mediaPage(f.path, f.contentType, f.title, f.appOrigin), { headers: { ...base, 'content-type': 'text/html; charset=utf-8', 'content-security-policy': sandboxCsp(f.appOrigin) } });
   }
   if (view === 'pdf') {
     return new Response(f.bytes as BodyInit, { headers: { ...base, 'content-type': 'application/pdf', 'content-disposition': contentDisposition(name, 'inline'), 'content-security-policy': `frame-ancestors ${f.appOrigin}` } });

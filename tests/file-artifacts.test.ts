@@ -58,7 +58,12 @@ describe('file artifacts', () => {
     expect(page.headers.get('content-type')).toBe('text/html; charset=utf-8');
     expect(page.headers.get('content-security-policy')).toMatch(/^sandbox /);
     const html = await page.text();
-    expect(html).toContain('<img src="./shots/screen%201.png" alt="Screen &#60;1&#62;">');
+    expect(html).toContain('<img src="./shots/screen%201.png" alt="Screen &#60;1&#62;" draggable="false">');
+    // Point/region bridge: posts only to the app origin, names its own file, and can't be broken out of by the path.
+    expect(html).toContain(`var O=${JSON.stringify(new URL(ctx.config.appUrl).origin)},F="shots/screen 1.png"`);
+    expect(html).toContain("type:'ag:region'");
+    const audio = await serve((await publish('a.mp3', 'ID3')).version.id);
+    expect(await audio.text()).not.toContain('ag:region');
     const raw = await serve(version.id, 'shots/screen 1.png');
     expect(raw.headers.get('content-type')).toBe('image/png');
     expect(Buffer.from(await raw.arrayBuffer())).toEqual(Buffer.from(PNG));

@@ -11,7 +11,14 @@ import { recordAudit } from './audit';
 import type { Actor, Ctx } from './ctx';
 import { Forbidden, InvalidInput, NotFound } from './errors';
 
-export type Anchor = { file: string; quote: string; prefix?: string; suffix?: string };
+/** Fractions of the image's natural size, 0..1; a point has w = h = 0. */
+export type Region = { x: number; y: number; w: number; h: number };
+export type TextAnchor = { file: string; quote: string; prefix?: string; suffix?: string };
+export type RegionAnchor = { file: string; region: Region };
+export type Anchor = TextAnchor | RegionAnchor;
+export const isRegionAnchor = (a: Anchor): a is RegionAnchor => 'region' in a && !!a.region;
+/** Raster images take point/region anchors (SVG is a document: text quotes). */
+export const isRegionImage = (contentType: string) => /^image\//i.test(contentType) && !/^image\/svg/i.test(contentType);
 export type CommentRow = CommentsTable;
 export type CommentView = {
   id: string;
@@ -39,8 +46,27 @@ function validBody(body: string): string {
   return b;
 }
 
-function validAnchor(a: Anchor, files: { path: string }[]): Anchor {
-  if (typeof a.file !== 'string' || !files.some((f) => f.path === a.file)) throw new InvalidInput('anchor file is not in this version', 'anchor');
+const round = (n: number) => Math.round(n * 10_000) / 10_000;
+
+function validRegion(r: unknown): Region {
+  const o = (r && typeof r === 'object' ? r : {}) as Record<string, unknown>;
+  const [x, y, w, h] = (['x', 'y', 'w', 'h'] as const).map((k) => o[k]);
+  const ok = [x, y, w, h].every((n) => typeof n === 'number' && Number.isFinite(n) && n >= 0 && n <= 1);
+  if (!ok || (x as number) + (w as number) > 1.0001 || (y as number) + (h as number) > 1.0001) {
+    throw new InvalidInput('anchor region must be x, y, w, h between 0 and 1, inside the image', 'anchor');
+  }
+  return { x: round(x as number), y: round(y as number), w: round(Math.min(w as number, 1 - (x as number))), h: round(Math.min(h as number, 1 - (y as number))) };
+}
+
+function validAnchor(a: Anchor, files: { path: string; contentType: string }[]): Anchor {
+  const file = typeof a?.file === 'string' ? files.find((f) => f.path === a.file) : undefined;
+  if (!file) throw new InvalidInput('anchor file is not in this version', 'anchor');
+  if ('region' in a && a.region !== undefined) {
+    if ('quote' in a) throw new InvalidInput('anchor has either a quote or a region, not both', 'anchor');
+    if (!isRegionImage(file.contentType)) throw new InvalidInput('region anchors are only for images (png, jpeg, gif, webp, …)', 'anchor');
+    return { file: a.file, region: validRegion(a.region) };
+  }
+  if (!('quote' in a)) throw new InvalidInput('anchor needs a quote or a region', 'anchor');
   if (typeof a.quote !== 'string' || !a.quote.trim() || a.quote.length > MAX_QUOTE) throw new InvalidInput(`anchor quote must be 1-${MAX_QUOTE} characters`, 'anchor');
   for (const k of ['prefix', 'suffix'] as const) {
     if (a[k] !== undefined && (typeof a[k] !== 'string' || a[k]!.length > MAX_CONTEXT)) throw new InvalidInput(`anchor ${k} must be at most ${MAX_CONTEXT} characters`, 'anchor');
@@ -184,8 +210,12 @@ export async function listThreads(ctx: Ctx, actor: Actor, input: { artifactId: s
     if (input.unresolvedOnly && r.resolved_at) continue;
     const root = view(r);
     const replies = rows.filter((x) => x.parent_id === r.id).map(view);
-    const text = root.anchor ? await textOf(root.anchor.file) : null;
-    threads.push({ root, replies, onVersion: Number(r.number), anchorFound: root.anchor ? !!text?.includes(collapseWs(root.anchor.quote)) : null });
+    const a = root.anchor;
+    let anchorFound: boolean | null = null;
+    // A region stays meaningful while that file is still an image in this version (its content may have changed).
+    if (a && isRegionAnchor(a)) anchorFound = files.some((f) => f.path === a.file && isRegionImage(f.contentType));
+    else if (a) anchorFound = !!(await textOf(a.file))?.includes(collapseWs(a.quote));
+    threads.push({ root, replies, onVersion: Number(r.number), anchorFound });
   }
   return threads.sort((x, y) => Number(!!x.root.resolvedAt) - Number(!!y.root.resolvedAt));
 }

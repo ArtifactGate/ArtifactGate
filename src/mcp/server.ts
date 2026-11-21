@@ -302,12 +302,19 @@ export function buildMcpServer(ctx: Ctx, actor: Actor): McpServer {
     return { tags: await setTags(ctx, actor, { target: { type: a.target_type, id }, names: a.tags }) };
   }));
 
-  const anchorSchema = z.object({
-    file: z.string().describe('Artifact-relative file path, e.g. index.html'),
-    quote: z.string().describe('Exact text the comment refers to (1-500 chars)'),
-    prefix: z.string().optional(),
-    suffix: z.string().optional(),
-  });
+  const anchorSchema = z.union([
+    z.object({
+      file: z.string().describe('Artifact-relative file path, e.g. index.html'),
+      quote: z.string().describe('Exact text the comment refers to (1-500 chars)'),
+      prefix: z.string().optional(),
+      suffix: z.string().optional(),
+    }).strict(),
+    z.object({
+      file: z.string().describe('Path of an image file (png, jpeg, gif, webp, …) in the artifact'),
+      region: z.object({ x: z.number(), y: z.number(), w: z.number(), h: z.number() })
+        .describe('Fractions (0-1) of the image width/height from its top-left corner; w = h = 0 marks a point'),
+    }).strict(),
+  ]);
 
   const serializeThread = (t: Awaited<ReturnType<typeof listThreads>>[number]) => ({
     comment_id: t.root.id, body: t.root.deleted ? '(deleted)' : t.root.bodyText, author: t.root.author.name, created_at: t.root.createdAt,
