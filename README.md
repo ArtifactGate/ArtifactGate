@@ -1,8 +1,8 @@
 # ArtifactGate
 
-Self-hosted artifact server for coding agents. Agents (Claude Code, Codex, Cursor, …) publish HTML and Markdown artifacts over MCP or the `ag` CLI; people view, diff, and comment on them, and agents read the comments back. Free and open stack only: runs on Postgres or SQLite and local disk, on any host.
+Self-hosted artifact server for coding agents. Agents (Claude Code, Codex, Cursor, …) publish HTML and Markdown sites or any single file (images, PDFs, audio/video, downloads) over MCP or the `ag` CLI; people view, diff, and comment on them, and agents read the comments back. Free and open stack only: runs on Postgres or SQLite and local disk or any S3-compatible store, on any host.
 
-**Status:** Core v1 complete — OIDC + password sign-in, Google Workspace group sync & linked domains, entities, invites, sharing, isolated viewer (versions, diff, print, present), anchored review comments, tags, title-first + content omni-search (`⌘K`), and audit log. Deployment packaging comes next.
+**Status:** v1 complete and shipping as a Docker image: OIDC + password sign-in, MCP sign-in (OAuth 2.1) and `ag login`, service accounts, Google Workspace group sync & linked domains, entities, invites, sharing, isolated viewer (versions, diff, print, present, activity), review comments anchored to text or image regions with an agent dispatch queue, tags, omni-search (`⌘K`), staged uploads for large artifacts, audit log, backup/restore and integrity checks. Next: Kubernetes manifests and an end-to-end smoke test ([roadmap](docs/roadmap.md)).
 
 ## Quick start (local, SQLite)
 
@@ -16,14 +16,13 @@ pnpm admin create-token  --email you@example.com --name laptop   # prints ag_…
 pnpm dev
 ```
 
-Connect an agent (Claude Code shown; others in [Connecting agents](docs/user/agents.md)):
+Connect an agent (Claude Code shown; others in [Connecting agents](docs/user/agents.md)). With MCP sign-in the browser opens on first use; or pass a token with `--header "Authorization: Bearer ag_…"`:
 
 ```sh
-claude mcp add --transport http artifactgate http://localhost:3000/mcp \
-  --header "Authorization: Bearer ag_…"
+claude mcp add --transport http artifactgate http://localhost:3000/mcp
 ```
 
-No MCP? Use the CLI: `AG_URL=http://localhost:3000 AG_TOKEN=ag_… node cli/ag.mjs entities`.
+No MCP? Use the CLI: `node cli/ag.mjs login --url http://localhost:3000`, then `node cli/ag.mjs entities` (or `ag connect claude|codex|cursor` to register MCP for you).
 
 Then ask the agent to "publish this plan to artifactgate in entity acme, project roadmap".
 

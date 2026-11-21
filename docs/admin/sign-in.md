@@ -60,4 +60,16 @@ Set `CLIENT_IP_HEADER` to the header your reverse proxy sets (`cf-connecting-ip`
 
 ## API tokens
 
-Agents use personal API tokens (`ag_…`), created under **Account settings → API tokens** (or `pnpm admin create-token`). A token can be read-only (`read` scope: acts as viewer everywhere) and narrowed to one entity. Instance admins can turn token creation off for a user (this also revokes their live tokens) and list or revoke any user's tokens on **Admin → Users → <user>**.
+Agents use API tokens (`ag_…`) that act as a user. Three ways to get one:
+
+- **By hand:** **Account settings → API tokens** (or `pnpm admin create-token`). A token can be read-only (`read` scope: acts as viewer everywhere) and limited to one entity or one project. **Rotate** replaces a token with a new one with the same settings.
+- **`ag login`:** the CLI opens the browser, the user approves (the page shows a code the terminal printed), and the CLI gets a 90-day token named `ag CLI (<computer>)`.
+- **MCP sign-in (OAuth 2.1):** apps that support it (Claude Code, Cursor, VS Code, …) only need the `/mcp` URL. They register themselves, the user approves on a consent page (which shows where the result is sent), and the app gets 1-hour tokens named `MCP: <app>` that renew while it is used (up to 30 days idle). Only one is live per sign-in; revoking it under API tokens disconnects the app. Apps register without signing in, but can't do anything until a user approves them; registration is rate-limited and unused apps are cleaned up.
+
+Instance admins can turn tokens off for a user (this also revokes their live tokens, ends their MCP sign-ins and blocks `ag login`) and list or revoke any user's tokens on **Admin → Users → <user>**. They can't rotate someone's personal token (that would hand them a working credential).
+
+### Service accounts
+
+For CI and team bots, entity admins create **service accounts** under the entity's settings: a non-person member of that one entity that never signs in (no password, no SSO) and acts only through tokens, always limited to its entity. Share projects or artifacts with it like with a person. Entity admins create, rotate and revoke its tokens and can deactivate it.
+
+When an **instance admin** deactivates a service account or turns its tokens off (on **Admin → Users**), it is locked: its tokens are revoked and its entity admins can't reactivate it or create tokens until an instance admin undoes it. Instance admins can also rotate service-account tokens.

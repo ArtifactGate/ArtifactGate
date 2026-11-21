@@ -29,9 +29,22 @@ Spec: [`2026-11-16-artifactgate-design.md`](specs/2026-11-16-artifactgate-design
 - [x] **Milestone 1 — Agent feedback dispatch queue** ([`2026-11-20-feedback-dispatch-plan.md`](plans/2026-11-20-feedback-dispatch-plan.md), 2026-11-20): **Send to agent** / **Send open to agent** on threads with notes + cancel, timed claim leases, `list_dispatches` / `claim_dispatch` / `complete_dispatch` MCP tools, `ag inbox` / `claim` / `done`, and pending counts in `get_artifact` + `list_comments`.
 - [x] **Project rename/archive + browse by comments** ([`2026-11-20-projects-and-browse-plan.md`](plans/2026-11-20-projects-and-browse-plan.md), design [`2026-11-20-projects-and-browse-design.md`](specs/2026-11-20-projects-and-browse-design.md), 2026-11-20): owners rename (slug kept) and archive projects (hidden from the entity list, no new artifacts/versions/moves-in, migration `0011`); entity page chips for open comments, latest-comment sort, archived; MCP `rename_project`, `archive_project`, `unarchive_project`, `list_projects include_archived`.
 
+- [x] **Bug sweep** (2026-11-20/21, branches `fix/ops-bugs`, `fix/auth-bugs`, `fix/data-bugs`, `fix/misc-bugs`, `fix/docs-review`, `fix/misc-2`, `fix/auth-2`, `fix/ui-2`): every open bug in the backlog — Postgres pool errors, readiness timeouts, logout origin check, JWKS cache, last-admin/owner row locks, token last-used throttling, slug races, atomic entity creation, blob store fsync and GC races, password flow hardening, download/ZIP fixes, archived-project guards, sidebar focus. See the backlog's bug section.
+- [x] **More file types** ([design](specs/2026-11-21-file-types-design.md), 2026-11-21): kind `file` — images, audio, video and PDFs in the viewer, other files as a download card; `ag publish <any file>`.
+- [x] **Ops tools** (2026-11-21, `feat/ops-tools`): `admin check` (integrity of stored files), `support-bundle`, `backup` / `restore` (SQLite `VACUUM INTO`, Postgres `pg_dump`), compose wrappers `scripts/backup.sh` / `restore.sh`.
+- [x] **More MCP tools** (2026-11-21, `feat/mcp-tools`): `diff_versions`, `delete_artifact`, `get_comment` / `edit_comment` / `delete_comment`, `create_project`, `capabilities`; matching `ag` commands.
+- [x] **Collaboration** (2026-11-21, `feat/collab`): artifact activity page, "vN is available" notice with version pin, per-user comment drafts (cleared on sign-out), polling stops after 30 min idle.
+- [x] **Service accounts** (2026-11-21, `feat/service-accounts`, migration `0012`): entity-owned non-person accounts for CI/bots, tokens limited to the entity, token rotation; instance admins can lock them.
+- [x] **Point/region comments on images** (2026-11-21, `feat/image-comments`): click or drag on an image artifact, numbered pins; MCP `region` anchors, `ag comment --region`.
+- [x] **CLI sign-in and setup** (2026-11-21, `feat/cli-connect`, migration `0013`): `ag login` (browser, loopback + PKCE, 90-day token, OS keychain), named profiles, `ag logout` / `profiles`, `ag connect` / `doctor` for Claude Code, Codex, Cursor.
+- [x] **S3-compatible storage** (2026-11-21, `feat/s3-storage`): `STORAGE_DRIVER=s3` over plain fetch + SigV4 (no SDK); readiness, GC and backup/restore through the bucket.
+- [x] **Staged uploads** (2026-11-21, `feat/staged-uploads`, migration `0014`): `begin_upload` → raw `PUT /api/uploads/<id>/files/<sha256>` (or `upload_file`) → `commit_upload`; only changed files are sent; `ag` uses it above 4 MB.
+- [x] **MCP OAuth 2.1** (2026-11-21, `feat/mcp-oauth`, migration `0015`): discovery metadata, dynamic client registration, consent page, PKCE code flow, rotating refresh tokens; MCP clients connect with just the URL.
+
 ### Next (agreed order, details in [`backlog.md`](backlog.md))
-- [x] More file types (2026-11-21): kind `file` — images, audio, video and PDFs in the viewer, other files as a download card; `ag publish <any file>`
-- [ ] Phase 7c (k8s/Helm, e2e, backups)
+- [ ] Phase 7c rest: k8s manifests / Helm chart, Playwright e2e smoke (backups are done)
+- [ ] Google groups against a real Workspace (needs one)
+- [ ] Then P3 (backlog §§ by area)
 
 - Full backlog (gaps vs upstream, Phase 7, bugs, deferred minors): [`backlog.md`](backlog.md) (2026-11-19).
 
@@ -233,3 +246,28 @@ Spec: [`2026-11-16-artifactgate-design.md`](specs/2026-11-16-artifactgate-design
 - 652 tests green on SQLite + Postgres (migration `0011`); typecheck/lint/build clean. Live (Chrome): rename (slug kept), archive confirm + badge + banner, entity list hides it / `?archived=1` shows it flagged, open-comments chip + latest-comment sort, `ag publish` into archived → `conflict: project is archived`.
 - Final review (fresh Opus): 0 critical, 1 important fixed (`resolveProject` now also matches the display name, so after a rename an agent using the new name neither duplicates the project nor slips past the archive guard). Promoted + fixed: built-in docs refresh skips a guide whose project is archived (was failing every startup); open-thread count matches the artifact page (a deleted root with replies stays open); artifacts of archived projects keep "in <project>" in search; artifact page hides archived move targets and Make current, notes "in an archived project".
 - Deferred minors: archive race windows on Postgres (publish check outside the txn; insertVersion reads archived_at without locking the project row — at most one write lands at archive time); Home "Shared with you", Library, omni-search and tag counts still list archived projects unflagged; `setProjectArchived` reads state outside its txn (concurrent archives → two audit rows); blobs stored before the archived refusal (GC cleans up); `commentStats` hand-rolls chunking instead of a shared `inChunks`.
+
+### Service accounts (2026-11-21, branch `feat/service-accounts`)
+- 745 tests green on SQLite, 751 on Postgres (migration `0012`); typecheck/lint clean.
+- Review (fresh Opus): 2 important fixed — service accounts could get a password through reset links (now refused everywhere), and entity admins could undo an instance admin's deactivation / tokens-off (now `service_locked`). Also: instance admins may rotate service tokens, the tokens page lists only the user's own entities, fixed `@service.invalid` addresses.
+
+### Point/region comments on images (2026-11-21, branch `feat/image-comments`)
+- 749 / 755 tests green; review: no security issue. Fixed: region anchors only on image *file* artifacts (images inside sites have no page to pin on), plain MCP anchor object (extra keys dropped as before), stuck pending marks, viewers without comment rights can't drop pins, `pointercancel`.
+
+### CLI sign-in and setup (2026-11-21, branch `feat/cli-connect`)
+- 762 / 768 tests green. Review: 3 important fixed — a failed macOS keychain write printed the token (errors now redacted), Codex `config.toml` rewrite could delete or duplicate tables (real header scanner, refuses forms it can't rewrite), profile tokens could be sent to another `--url`. Also: confirmation code on the approval page, error codes instead of URL text, rate limit + body cap on the exchange, atomic 0600 writes.
+- Known: `ag connect claude` passes the token on `claude`'s argv (visible to local users for a moment; docs say use `--print` on shared machines); a re-login leaves the previous token valid until it expires.
+
+### S3-compatible storage (2026-11-21, branch `feat/s3-storage`)
+- 770 / 775 tests green; SigV4 matches four AWS-published signatures; tested against an in-process fake S3 (no MinIO here). Review: fixed missing-bucket = "healthy", no timeouts, silent truncated listings, `S3_PREFIX` with `../` reaching another bucket, restore swapping the DB before checking files.
+- Known: a re-upload of the same bytes in the ~1 s between GC's HEAD and DELETE can lose that object (content unreferenced for 30+ days); conditional deletes would close it.
+
+### Staged uploads (2026-11-21, branch `feat/staged-uploads`)
+- 779 / 784 tests green. Review: 4 important fixed — lying sizes for existing content could exhaust memory, a late failure could publish twice (the upload is now marked committed inside the publish transaction), no caps on open uploads, and `missing` was an existence oracle across tenants (dedupe now only within the target artifact).
+
+### MCP OAuth 2.1 (2026-11-21, branch `feat/mcp-oauth`)
+- 791 / 796 tests green; `next build` lists all six new routes. Review: 4 important fixed — pre-consent errors redirected to self-registered clients (open redirect; now shown on our page), two concurrent refreshes defeated reuse detection (now one transaction under a family row lock; verified on Postgres), unauthenticated registration could fill the client table (global + per-IP/64 limits, eviction of unused clients), and the consent page could be framed (`frame-ancestors 'none'` on app pages).
+- Not yet tried against real Claude Code / Cursor clients.
+
+### CI flake (2026-11-21, `b7a686a`)
+- The service-accounts merge failed CI once on Postgres: a test slept 20 ms for an un-awaited mail. Tests now wait for the mail itself.
