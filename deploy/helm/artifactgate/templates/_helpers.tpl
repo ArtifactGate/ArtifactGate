@@ -12,7 +12,10 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- end -}}
 {{- define "ag.secretName" -}}{{ .Values.secret.existingSecret | default (printf "%s-env" (include "ag.name" .)) }}{{- end -}}
 {{- define "ag.needsVolume" -}}{{ if or (eq .Values.database.dialect "sqlite") (eq .Values.storage.driver "local") }}true{{ end }}{{- end -}}
-{{- define "ag.appHost" -}}{{ required "appUrl is required (e.g. https://ag.example.com)" .Values.appUrl | trimPrefix "https://" | trimPrefix "http://" | regexReplaceAll ":[0-9]+$" "" }}{{- end -}}
+{{- define "ag.appHost" -}}
+{{- $h := required "appUrl is required (e.g. https://ag.example.com)" .Values.appUrl | trimPrefix "https://" | trimPrefix "http://" -}}
+{{- regexReplaceAll ":[0-9]+$" $h "" -}}
+{{- end -}}
 {{- define "ag.tag" -}}{{ .Values.image.tag | default .Chart.AppVersion }}{{- end -}}
 {{- define "ag.pullPolicy" -}}{{ .Values.image.pullPolicy | default (ternary "Always" "IfNotPresent" (eq (include "ag.tag" .) "latest")) }}{{- end -}}
 {{- define "ag.validate" -}}

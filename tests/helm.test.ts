@@ -84,7 +84,7 @@ describe('helm chart', () => {
   });
 
   it.runIf(hasHelm || process.env.CI)('refuses incomplete settings with a clear message', () => {
-    expect(fails('--set', 'contentDomain=usercontent.example.net', '--set', 'secret.values.APP_SECRET=x')).toMatch(/appUrl is required/);
+    expect(fails('--set', 'contentDomain=usercontent.example.net', '--set', `secret.values.APP_SECRET=${'x'.repeat(40)}`)).toMatch(/appUrl is required/);
     expect(fails('--set', 'appUrl=https://ag.example.com', '--set', 'contentDomain=c.example.net')).toMatch(/APP_SECRET/);
     expect(fails(...base, '--set', 'storage.driver=s3')).toMatch(/S3_SECRET_ACCESS_KEY|storage.s3.endpoint/);
     expect(fails(...base, '--set', 'storage.driver=s3', '--set', 'secret.values.S3_SECRET_ACCESS_KEY=s')).toMatch(/storage.s3.endpoint/);
