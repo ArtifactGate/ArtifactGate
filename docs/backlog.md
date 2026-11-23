@@ -37,8 +37,8 @@ Priority: **P1** = needed to run it for real / users will hit it soon · **P2** 
 - [x] P2 Download a version (single file raw, multi-file as ZIP) — done 2026-11-20 (version-tools)
 - [x] P2 Restore an old version as current ("Make current" = new version with old content) — done 2026-11-20 (version-tools)
 - [x] P2 File-level diff for multi-file versions: added / removed / renamed / changed, binary size + hash — done 2026-11-20 (version-tools)
-- [ ] P1 **Data files readable by artifact JS** (needed for daily reports: HTML + JS that loads a data file updated each day): content runs sandboxed with an opaque `null` origin and `src/content/serve.ts` sends no CORS header, so `fetch('data.json')` is blocked; only `<script src="data.js">` works today. Add `access-control-allow-origin: *` on non-HTML content responses (the URL already carries the access token) + test; document the data-file pattern in `docs/user/` and the skill.
-- [ ] P1 **Partial update** (same daily-report case): `update_artifact` / `ag update` / `begin_upload` replace the whole file set, so a daily job must declare every file each time and keep a full local copy (staged uploads already skip contents the server has, but `ag` only stages over 4 MB). Add a mode that lists only changed files (and deletions) and carries the rest over from the current version's blobs, still through `insertVersion` with `expected_version`. Update MCP tools (`update_artifact`, `begin_upload`), `ag`, `tests/cli.test.ts`, `docs/user/cli.md`, `docs/user/agents.md`, `skills/artifactgate/SKILL.md`.
+- [ ] P1 **`fetch()` of data files** (daily reports): sandboxed content can't `fetch('data.json')` — no CORS header. Add `access-control-allow-origin: *` on non-HTML content.
+- [ ] P1 **Partial update** (daily reports): updates must resend every file. Allow sending only changed files; keep the rest.
 - [ ] P3 Manifest hardening: reject case- and Unicode-normalisation path collisions
 - [ ] P3 Linked local files (watch a local file, capture as version) — local installs only
 
