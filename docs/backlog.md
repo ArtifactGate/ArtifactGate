@@ -1,6 +1,6 @@
 # ArtifactGate — backlog
 
-Open items, prioritised. Details and history: [roadmap.md](roadmap.md) and git. Tick items in the same commit as the work.
+Open items, prioritised. Done list: [roadmap.md](roadmap.md). Tick items in the same commit as the work.
 
 **P1** = needed soon · **P2** = clear value · **P3** = nice to have. Vendor-locked ideas are excluded (free/open stack rule).
 
@@ -42,7 +42,7 @@ Agents: send feedback to agent, more MCP tools, `expected_version`, staged uploa
 Artifacts: file types (image/PDF/media), version download, restore, file-level diff.
 Viewer: comment drafts, live comments, activity tab, image region comments, resolve all, theme toggle, pages menu + deep links.
 Sharing: per-artifact shares, project rename/archive, comment filters, service accounts, TOTP 2FA, S3 storage, integrity check.
-Bugs and review minors from 2026-11-19/20: all fixed (see roadmap).
+Bugs and review minors from 2026-11-19/20: fixed (old notes: `git show e416514:docs/roadmap.md`).
 
 ## Won't copy (vendor-locked)
 WorkOS · Cloudflare (Workers/D1/R2, git mirror, Access) · Pulumi stacks · Claude Code Channels bridge
