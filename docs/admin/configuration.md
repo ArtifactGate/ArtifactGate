@@ -11,8 +11,34 @@ Variables marked **secret** can also be read from a file: set `NAME_FILE=/path` 
 | `APP_URL` | required | Public URL of the app, e.g. `https://ag.example.com`. Used in links, OIDC callbacks and the MCP URL. |
 | `CONTENT_DOMAIN` | required | Domain artifacts are served from (`v-<id>.<CONTENT_DOMAIN>`). Must not be a subdomain of the app. See [Deployment](deployment.md#content-domain). |
 | `APP_SECRET` | required, **secret** | 32+ random bytes (`openssl rand -base64 48`); the `.env.example` value is refused in production. Signs content links and encrypts stored provider secrets. Changing it breaks stored login-provider secrets. |
+| `MAX_UPLOAD_BYTES` | `26214400` (25 MB) | Total size of one artifact version. |
+| `AUDIT_RETENTION_DAYS` | `365` | Audit events older than this are deleted by the daily cleanup. |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | off | OpenTelemetry collector base URL (OTLP over HTTP), e.g. `http://otel-collector:4318`. Set = traces and metrics are exported (see [Deployment](deployment.md#observability)). The other standard `OTEL_*` variables apply too (`OTEL_EXPORTER_OTLP_HEADERS` for auth, a **secret**; `OTEL_EXPORTER_OTLP_PROTOCOL`, `OTEL_TRACES_SAMPLER`, …). |
+| `OTEL_METRIC_EXPORT_INTERVAL` | `60000` | Milliseconds between metric exports. |
+| `OTEL_SERVICE_NAME` | `artifactgate` | Service name on the exported traces and metrics. |
+| `LOG_LEVEL` | `info` | pino level (`debug`, `info`, `warn`, `error`). |
+
+## Database
+
+Holds everything except file contents: users, sign-in, entities, projects, artifact and version records, comments, tags, audit log.
+
+- **SQLite**: one file, nothing to run. Fine for a team on one host.
+- **Postgres**: when you already run Postgres or want managed backups.
+
+| Variable | Default | Meaning |
+|---|---|---|
 | `DB_DIALECT` | required | `sqlite` or `postgres`. |
 | `DATABASE_URL` | required, **secret** | `file:./data/artifactgate.db` (SQLite) or `postgres://user:pass@host:5432/db`. |
+
+## Storage
+
+Holds the artifact files themselves. Files are stored by their SHA-256, never changed, and shared between versions, so an unchanged file costs nothing on a new version. Back up storage together with the database ([Backup and restore](backup.md)).
+
+- **`local`**: a folder on the app's disk. Simplest.
+- **`s3`**: any S3-compatible store (AWS S3, MinIO, Garage, Ceph RGW, Cloudflare R2, …). Use it when the app's disk is small or temporary (e.g. Kubernetes without a volume).
+
+| Variable | Default | Meaning |
+|---|---|---|
 | `STORAGE_DRIVER` | `local` | `local` (a folder) or `s3` (any S3-compatible object store: AWS S3, MinIO, Garage, Ceph RGW, Cloudflare R2, …). |
 | `STORAGE_PATH` | required for `local` | Folder for artifact files, e.g. `./data/blobs`. |
 | `S3_ENDPOINT` | required for `s3` | Store URL, e.g. `https://s3.eu-west-1.amazonaws.com` or `http://minio:9000`. |
@@ -22,12 +48,6 @@ Variables marked **secret** can also be read from a file: set `NAME_FILE=/path` 
 | `S3_SECRET_ACCESS_KEY` | required for `s3`, **secret** | Its secret key (or `S3_SECRET_ACCESS_KEY_FILE`). |
 | `S3_PREFIX` | empty | Key prefix of folder names each ending in `/`, e.g. `artifactgate/`, to share a bucket. |
 | `S3_PATH_STYLE` | `true` | `true`: `<endpoint>/<bucket>/<key>` (MinIO, most self-hosted). `false`: `<bucket>.<endpoint host>` (AWS virtual-hosted style). |
-| `MAX_UPLOAD_BYTES` | `26214400` (25 MB) | Total size of one artifact version. |
-| `AUDIT_RETENTION_DAYS` | `365` | Audit events older than this are deleted by the daily cleanup. |
-| `OTEL_EXPORTER_OTLP_ENDPOINT` | off | OpenTelemetry collector base URL (OTLP over HTTP), e.g. `http://otel-collector:4318`. Set = traces and metrics are exported (see [Deployment](deployment.md#observability)). The other standard `OTEL_*` variables apply too (`OTEL_EXPORTER_OTLP_HEADERS` for auth, a **secret**; `OTEL_EXPORTER_OTLP_PROTOCOL`, `OTEL_TRACES_SAMPLER`, …). |
-| `OTEL_METRIC_EXPORT_INTERVAL` | `60000` | Milliseconds between metric exports. |
-| `OTEL_SERVICE_NAME` | `artifactgate` | Service name on the exported traces and metrics. |
-| `LOG_LEVEL` | `info` | pino level (`debug`, `info`, `warn`, `error`). |
 
 ## Sign-in
 
