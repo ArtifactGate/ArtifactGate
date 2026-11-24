@@ -7,6 +7,7 @@ import { contentDisposition } from './disposition';
 import { renderMarkdownPage } from './markdown';
 import { mermaidAsset } from './vendor';
 import { verifyContentToken } from './token';
+import { publicContentAllowed, PUBLIC_PRINCIPAL } from '@/domain/public-links';
 
 const NOT_FOUND = () => new Response('Not found', { status: 404, headers: { 'content-type': 'text/plain; charset=utf-8', 'x-content-type-options': 'nosniff' } });
 
@@ -46,7 +47,11 @@ export async function serveContentFile(ctx: Ctx, input: { versionId: string; tok
     .select(['v.artifact_id', 'a.kind', 'a.title']).where('v.id', '=', input.versionId).executeTakeFirst();
   if (!v) return NOT_FOUND();
   // Re-checked on every request so revoked access stops working immediately, not when the token expires.
-  if (!(await effectiveRole(ctx, { userId: auth.userId }, { type: 'artifact', id: v.artifact_id }))) return NOT_FOUND();
+  // A public link's frame (principal `pub:<linkId>`): only while the link is live and only its current version.
+  const allowed = auth.userId.startsWith(PUBLIC_PRINCIPAL)
+    ? await publicContentAllowed(ctx, auth.userId.slice(PUBLIC_PRINCIPAL.length), input.versionId)
+    : !!(await effectiveRole(ctx, { userId: auth.userId }, { type: 'artifact', id: v.artifact_id }));
+  if (!allowed) return NOT_FOUND();
 
   const entry = v.kind === 'file' ? await fileEntry(ctx, input.versionId) : entryPath(v.kind, []);
   let requested: string;

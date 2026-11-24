@@ -34,5 +34,11 @@ export function proxy(req: NextRequest) {
   const res = NextResponse.next();
   res.headers.set('x-frame-options', 'DENY');
   res.headers.set('content-security-policy', "frame-ancestors 'none'");
+  // Public links: never indexed, and the token in the address never leaks through a Referer.
+  if (path.startsWith('/pub/')) {
+    res.headers.set('x-robots-tag', 'noindex, nofollow');
+    res.headers.set('referrer-policy', 'no-referrer');
+    res.headers.set('cache-control', 'no-store');
+  }
   return res;
 }

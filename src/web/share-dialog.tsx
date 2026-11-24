@@ -13,6 +13,7 @@ import { SourceBadge } from './group-grants';
 import { fmtDate, isPast, currentActor, orNotFound } from './session';
 import { AutoRoleSelect, CopyLinkButton, Reveal, ShareDialogFrame } from './share-dialog-client';
 import { initials, loadShare, memberEditable, type ShareTarget } from './share-data';
+import { PublicLinkControls } from './public-link';
 import { ActionForm, FormSelect } from './ui';
 
 const ROLES = ['viewer', 'commenter', 'editor', 'owner'];
@@ -140,6 +141,12 @@ export async function ShareDialog({ target, user, link }: { target: ShareTarget;
               <Button type="submit" variant="outline">Add group</Button>
             </ActionForm>
           </Reveal>
+        </>
+      )}
+      {d.publicLink && (d.publicLink.allowed || d.publicLink.link) && (
+        <>
+          <Heading>Public link</Heading>
+          <PublicLinkControls artifactId={target.id} state={d.publicLink} />
         </>
       )}
     </ShareDialogFrame>

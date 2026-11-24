@@ -8,9 +8,9 @@ Order (from the owner): presence → public read-only links → multi-replica �
 - [x] Viewer: avatar stack at the frame's bottom-right, popover with the list; refreshed by the existing live poll (pulse returns `agents`). GC drops rows older than a day.
 
 ## 2. Public read-only links
-- [ ] Entity setting `allow_public_links` (default off, entity admins). Artifact owners create one link per artifact (a new one replaces the old) or turn it off; audited.
-- [ ] `/pub/<token>`: no sign-in; the latest version in the sandboxed frame, title only. Content token for principal `pub:<linkId>`, re-checked per request. `noindex`, `no-referrer`, token scrubbed from telemetry, per-IP rate limit.
-- [ ] Share dialog section for owners; entity settings toggle; docs.
+- [x] Entity setting `allow_public_links` (default off, entity admins). Artifact owners create one link per artifact (a new one replaces the old) or turn it off; audited.
+- [x] `/pub/<token>`: no sign-in; the latest version in the sandboxed frame, title only. Content token for principal `pub:<linkId>`, re-checked per request. `noindex`, `no-referrer`, token scrubbed from telemetry, per-IP rate limit.
+- [x] Share dialog section for owners; entity settings toggle; docs.
 
 ## 3. Multi-replica
 - [ ] Background jobs run under a DB lease (`job_leases`): one replica runs each job per interval.

@@ -37,6 +37,7 @@ export const LIMITS = {
   cliTokenPerIp: { windowMs: 60_000, max: 30 },
   oauthRegisterPerIp: { windowMs: 3600_000, max: 20 }, // OAuth dynamic client registrations per client IP (IPv6: per /64)
   oauthRegisterGlobal: { windowMs: 3600_000, max: 300 }, // and for the whole server (always on, also without CLIENT_IP_HEADER)
+  publicViewPerIp: { windowMs: 60_000, max: 60 }, // public link page loads per client IP (only with CLIENT_IP_HEADER)
   oauthTokenPerIp: { windowMs: 60_000, max: 60 }, // OAuth token requests (code + refresh) per client IP // ag login code exchanges per client IP (each burns a row) // SSO sign-in starts per client IP (each writes a login attempt row)
 } as const;
 

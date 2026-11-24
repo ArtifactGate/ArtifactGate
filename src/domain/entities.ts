@@ -87,12 +87,12 @@ async function assertNotLastAdmin(trx: Transaction<DB>, entityId: string, userId
  * role: the actor's entity role ('guest' = only has shares inside it; instance admins who aren't members count as 'admin').
  */
 export async function resolveEntity(ctx: Ctx, actor: Actor, slug: string): Promise<{
-  id: string; slug: string; name: string; allowExternalSharing: boolean; role: 'admin' | 'member' | 'guest';
+  id: string; slug: string; name: string; allowExternalSharing: boolean; allowPublicLinks: boolean; role: 'admin' | 'member' | 'guest';
 }> {
-  const row = await ctx.db.selectFrom('entities').select(['id', 'slug', 'name', 'allow_external_sharing']).where('slug', '=', slug).executeTakeFirst();
+  const row = await ctx.db.selectFrom('entities').select(['id', 'slug', 'name', 'allow_external_sharing', 'allow_public_links']).where('slug', '=', slug).executeTakeFirst();
   if (!row) throw new NotFound('entity');
   if (actor.tokenEntityId && actor.tokenEntityId !== row.id) throw new NotFound('entity');
-  const e = { id: row.id, slug: row.slug, name: row.name, allowExternalSharing: Number(row.allow_external_sharing) === 1 };
+  const e = { id: row.id, slug: row.slug, name: row.name, allowExternalSharing: Number(row.allow_external_sharing) === 1, allowPublicLinks: Number(row.allow_public_links) === 1 };
   const m = await isEntityMember(ctx, actor.userId, e.id);
   if (m) return { ...e, role: m };
   if (await isInstanceAdmin(ctx, actor.userId)) return { ...e, role: 'admin' };

@@ -6,6 +6,7 @@ import { listInvites } from '@/domain/invites';
 import { artifactPathById, projectPath } from '@/domain/locate';
 import { getProject } from '@/domain/projects';
 import { listShareMembers } from '@/domain/sharing';
+import { publicLinkState } from '@/domain/public-links';
 
 export type ShareTarget = { type: 'project' | 'artifact'; id: string };
 
@@ -29,6 +30,10 @@ export async function loadShare(ctx: Ctx, actor: Actor, target: ShareTarget) {
   });
   const canManage = invites !== null;
   const groups = canManage && ctx.config.google ? await listGroupGrants(ctx, actor, { scope: target.type, id: target.id }) : null;
+  // Artifact owners (not project-level managers): the artifact's public link, if the entity allows them.
+  const publicLink = target.type === 'artifact' && canManage
+    ? await publicLinkState(ctx, actor, target.id).catch((e) => { if (e instanceof Forbidden || e?.code === 'not_found') return null; throw e; })
+    : null;
   return {
     title,
     backPath,
@@ -37,6 +42,7 @@ export async function loadShare(ctx: Ctx, actor: Actor, target: ShareTarget) {
     pending: invites?.filter((i) => !i.accepted_at) ?? [],
     canManage,
     groups,
+    publicLink,
   };
 }
 

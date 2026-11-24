@@ -62,6 +62,33 @@ test('publish over MCP → sign in → view in the sandbox → comment → follo
   await expect(page.frameLocator('iframe').first().getByText('You followed the link.')).toBeVisible();
 });
 
+test('public link: allowed in entity settings, created in the Share dialog, opened without signing in', async ({ page, browser }) => {
+  const art = await mcp('publish_artifact', { entity: 'acme', project: 'demo', title: `Public report ${run}`, kind: 'html', files: [
+    { path: 'index.html', content: '<h1>Report</h1><p id="n">loading</p><script>fetch("data.json").then((r) => r.json()).then((d) => { document.getElementById("n").textContent = `Total: ${d.total}`; })</script>', encoding: 'utf8' },
+    { path: 'data.json', content: '{"total":42}', encoding: 'utf8' },
+  ] });
+  await signIn(page);
+  await page.goto('/e/acme/settings');
+  const allow = page.getByLabel(/Allow public links/);
+  if (!(await allow.isChecked())) await allow.check();
+  await page.getByRole('button', { name: 'Save settings' }).click();
+  await expect(page.getByText('Settings saved.')).toBeVisible();
+
+  await page.goto(`${new URL(art.url).pathname}/share`);
+  await page.getByRole('button', { name: 'Create public link' }).click();
+  const link = await page.getByLabel(/Public link/).locator('code').textContent();
+  expect(link).toMatch(/\/pub\/agp_/);
+
+  // A visitor with no session: the title and the latest version, with its own data file loaded by the page's script.
+  const visitor = await browser.newContext();
+  const anon = await visitor.newPage();
+  await anon.goto(link!);
+  await expect(anon.getByRole('heading', { name: `Public report ${run}` })).toBeVisible();
+  await expect(anon.frameLocator('iframe').first().getByText('Total: 42')).toBeVisible();
+  await expect(anon.getByRole('button', { name: /Comments/ })).toHaveCount(0);
+  await visitor.close();
+});
+
 test('phone width (375 px): main pages fit without sideways scrolling', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 740 });
   const art = await mcp('publish_artifact', { entity: 'acme', project: 'demo', title: `Phone check ${run}`, kind: 'markdown', content: '# Phone check\n\nSome text.' });

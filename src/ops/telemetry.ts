@@ -48,7 +48,7 @@ export async function inSpan<T>(name: string, attrs: Attributes, fn: () => Promi
  * - URL-like attributes lose their query string; `*query*` attributes are replaced whole (they hold it without `?`)
  * - who sent it stays home: client address, peer address/port, user agent are dropped
  */
-const TOKEN_SEGMENT = /\/(t|reset|verify|invite|content\/[^/?#\s]+)\/[A-Za-z0-9_.~-]{8,}(?=[/?#\s"]|$)/g;
+const TOKEN_SEGMENT = /\/(t|reset|verify|invite|pub|content\/[^/?#\s]+)\/[A-Za-z0-9_.~-]{8,}(?=[/?#\s"]|$)/g;
 const DROP = new Set(['client.address', 'client.port', 'network.peer.address', 'network.peer.port', 'user_agent.original', 'http.user_agent', 'http.client_ip', 'net.peer.ip', 'net.peer.port']);
 export const scrubText = (s: string) => s.replace(TOKEN_SEGMENT, (_, p: string) => `/${p}/[redacted]`);
 export function scrubAttributes(attrs: Record<string, unknown>): void {

@@ -29,6 +29,7 @@ import { deactivateUser, findUserIdByEmail, normalizeEmail, reactivateUser } fro
 import { resolveArtifactLink } from '@/domain/links';
 import { getCtx } from '@/runtime';
 import { currentActor, requireUser } from './session';
+import { createPublicLink, removePublicLink, setPublicLinksAllowed } from '@/domain/public-links';
 
 /*
  * Each action is a testable core `(ctx, user, formData)` that throws domain errors, plus a server function
@@ -300,6 +301,17 @@ export const shareAction: Core<{ inviteUrl?: string; emailed?: boolean }> = asyn
   }
   return invited(await createInvite(ctx, currentActor(user), { email, scope: t.type, targetId: t.id, role }));
 };
+export const createPublicLinkAction: Core<{ url: string }> = (ctx, user, fd) => createPublicLink(ctx, currentActor(user), req(fd, 'artifactId'));
+export async function createPublicLinkForm(_: ActionState, fd: FormData) {
+  'use server';
+  return run(createPublicLinkAction, fd, (r) => ({ ok: 'Public link created.', secret: { label: 'Public link (anyone with it can view the latest version)', value: r.url } }));
+}
+export const removePublicLinkAction: Core<void> = (ctx, user, fd) => removePublicLink(ctx, currentActor(user), req(fd, 'artifactId'));
+export async function removePublicLinkForm(_: ActionState, fd: FormData) {
+  'use server';
+  return run(removePublicLinkAction, fd, () => ({ ok: 'Public link turned off.' }));
+}
+
 export async function shareForm(_: ActionState, fd: FormData) {
   'use server';
   return run(shareAction, fd, (r) => r.inviteUrl
@@ -364,8 +376,11 @@ export async function inviteMemberForm(_: ActionState, fd: FormData) {
     : { ok: 'Member added.' });
 }
 
-export const updateEntityAction: Core<void> = (ctx, user, fd) =>
-  updateEntitySettings(ctx, currentActor(user), req(fd, 'entityId'), { name: req(fd, 'name'), allowExternalSharing: fd.get('allowExternalSharing') === 'on' });
+export const updateEntityAction: Core<void> = async (ctx, user, fd) => {
+  const entityId = req(fd, 'entityId');
+  await updateEntitySettings(ctx, currentActor(user), entityId, { name: req(fd, 'name'), allowExternalSharing: fd.get('allowExternalSharing') === 'on' });
+  await setPublicLinksAllowed(ctx, currentActor(user), entityId, fd.get('allowPublicLinks') === 'on');
+};
 export async function updateEntityForm(_: ActionState, fd: FormData) {
   'use server';
   return run(updateEntityAction, fd, () => ({ ok: 'Settings saved.' }));

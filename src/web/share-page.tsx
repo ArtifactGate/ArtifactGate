@@ -11,6 +11,7 @@ import type { SessionUser } from '@/auth/sessions';
 import { currentActor, fmtDate, isPast, orNotFound } from '@/web/session';
 import { ActionForm, FormSelect } from '@/web/ui';
 import { GroupGrantsSection, SourceBadge } from '@/web/group-grants';
+import { PublicLinkControls } from '@/web/public-link';
 
 const ROLES = ['viewer', 'commenter', 'editor', 'owner'].map((r) => ({ value: r, label: r[0].toUpperCase() + r.slice(1) }));
 
@@ -18,7 +19,7 @@ const ROLES = ['viewer', 'commenter', 'editor', 'owner'].map((r) => ({ value: r,
 export async function SharePage({ type, id, user }: { type: 'project' | 'artifact'; id: string; user: SessionUser }) {
   const ctx = await getCtx();
   const actor = currentActor(user);
-  const { title, backPath: back, scopeNote, members, pending, canManage } = await orNotFound(loadShare(ctx, actor, { type, id }));
+  const { title, backPath: back, scopeNote, members, pending, canManage, publicLink } = await orNotFound(loadShare(ctx, actor, { type, id }));
   const hidden = <><input type="hidden" name="type" value={type} /><input type="hidden" name="id" value={id} /></>;
 
   return (
@@ -107,6 +108,11 @@ export async function SharePage({ type, id, user }: { type: 'project' | 'artifac
           </SectionGrid>
 
           {ctx.config.google && <GroupGrantsSection ctx={ctx} actor={actor} scope={type} targetId={id} />}
+          {publicLink && (publicLink.allowed || publicLink.link) && (
+            <Section title="Public link" description="Anyone with the link can view the latest version, without signing in.">
+              <PublicLinkControls artifactId={id} state={publicLink} />
+            </Section>
+          )}
         </>
       )}
     </Page>

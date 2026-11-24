@@ -12,7 +12,6 @@ Open items, prioritised. Done list: [roadmap.md](roadmap.md). Tick items in the 
 - [ ] P3 WebMCP tools in the viewer
 
 ### Sharing / auth
-- [ ] P3 Public read-only links (spec said skip; only if wanted)
 - [ ] P3 Per-entity sign-in providers
 
 ### Ops
@@ -31,7 +30,7 @@ Ship: health/ready, multi-arch image, rate limits, CI, Helm chart, e2e smoke, ba
 Agents: presence in the viewer, queued-feedback hint in every tool reply, send feedback to agent, more MCP tools, `expected_version`, staged uploads, MCP OAuth, `ag login`/`connect`.
 Artifacts: file types (image/PDF/media), version download, restore, file-level diff, `fetch()` of data files, partial update, lower-case paths, linked local files (`ag watch`), git export (`ag export`).
 Viewer: comment drafts, live comments, activity tab, image region comments, resolve all, theme toggle, pages menu + deep links, toolbar collapsed by default.
-Sharing: single-user mode, per-artifact shares, project rename/archive, comment filters, service accounts, TOTP 2FA, S3 storage, integrity check.
+Sharing: public read-only links, single-user mode, per-artifact shares, project rename/archive, comment filters, service accounts, TOTP 2FA, S3 storage, integrity check.
 Bugs and review minors from 2026-11-19/20: fixed (old notes: `git show e416514:docs/roadmap.md`).
 
 ## Won't copy (vendor-locked)

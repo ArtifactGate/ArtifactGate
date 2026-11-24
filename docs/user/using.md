@@ -27,6 +27,8 @@ On a project or artifact, **Share** opens a sharing dialog over the page. Everyo
 
 An artifact inside a project can also be shared on its own: owners of the artifact or the project use **Share** on the artifact. Someone's role on it is the higher of their project role and their artifact role. People who only have the artifact share see just that artifact — the project, its name and its other artifacts stay hidden from them; for them it appears under **Library → Shared with me** like an artifact with no project. Moving an artifact keeps its own sharing; taking it out of a project needs owner on that project.
 
+**Public links** (only if an entity admin allows them in the entity's settings): an artifact's owner can create one under **Public link** in its Share dialog. Anyone with that link sees the artifact's title and its latest version, without signing in — no comments, no older versions, no names of the entity, project or people. Copy the link when it's shown: it isn't shown again (**New link** replaces it, and the old one stops working). **Turn off** stops it at once, and so does deleting the artifact or the entity admin turning public links off (which deletes every public link in the entity). Public pages are never indexed by search engines.
+
 ## Files
 
 A file artifact is one file of any type. The viewer shows it the way your browser can:
@@ -102,7 +104,7 @@ Press `⌘K` (or `Ctrl+K`), or click **Search…** in the top bar, to search eve
 Entity admins act as owner on everything in their entity. **Entity settings** (`/e/<entity>/settings`) has:
 
 - **Members:** add people by email (invite if they have no account), change roles (member / admin), remove them. Members who came from a Google group or a linked domain are managed there, not by hand.
-- **General:** allow or block sharing with people outside the entity.
+- **General:** allow or block sharing with people outside the entity, and allow public links (off by default; turning it off deletes every public link in the entity).
 - **Google groups** (when your instance admin has connected Google Workspace): make everyone in a group a member.
 - **Linked domains:** shown here; only instance admins add them.
 - **Service accounts:** accounts for CI, bots and shared agents that act only through API tokens, so nothing breaks when a person leaves. Create one, share projects with its address (shown with a copy button) like with a person, then create tokens for it, optionally limited to one project. Rotate a token to get a new secret with the same settings (the old one stops at once); deactivating the account revokes all its tokens. Service accounts can't sign in and can't be made admins.
