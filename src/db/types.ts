@@ -110,4 +110,7 @@ export interface DB {
   oauth_families: OauthFamiliesTable;
   instance_settings: InstanceSettingsTable;
   feedback_dispatches: FeedbackDispatchesTable;
+  agent_presence: AgentPresenceTable;
 }
+
+export interface AgentPresenceTable { artifact_id: string; token_id: string; user_id: string; tool: string; at: string }

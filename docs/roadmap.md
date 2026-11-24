@@ -33,6 +33,7 @@ What's done and what's next. Open items: [backlog.md](backlog.md). Plans: [plans
 - Local installs: single-user mode (`SINGLE_USER_EMAIL`) and linked local files (`ag watch`)
 - Queued-feedback hint in every MCP tool reply
 - Git export of artifact history (`ag export`)
+- Agent presence in the viewer
 
 ## Review notes
 Old per-feature review notes (tests, rulings, deferred minors) up to 2026-11-23: `git show e416514:docs/roadmap.md`. New ones: one line per feature here.

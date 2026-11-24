@@ -16,6 +16,7 @@ import { createProject, listProjects, renameProject, resolveProject, setProjectA
 import { LIMITS, limitsFor } from '@/ops/rate-limit';
 import { omniSearch } from '@/domain/search';
 import { clientVersions } from '@/content/downloads';
+import { artifactOfCall, notePresence } from '@/domain/presence';
 
 const fileSchema = z.object({
   path: z.string().describe('Relative path, e.g. index.html or assets/app.css'),
@@ -116,7 +117,11 @@ export function buildMcpServer(ctx: Ctx, actor: Actor): McpServer {
     registerTool(name, config as never, (async (...a: unknown[]) => inSpan(`mcp ${name}`, { 'mcp.tool': name }, async () => {
       const r = await handler(...a);
       count('mcpCalls', { tool: name, outcome: outcomeOf(r) });
-      if (r.isError || NO_HINT.has(name)) return r;
+      if (r.isError) return r;
+      // Agent presence: an API-token call that named an artifact shows the agent in that artifact's viewer.
+      const presenceOn = artifactOfCall(a[0], r.content[0]?.text);
+      if (presenceOn) await notePresence(ctx, actor, presenceOn, name);
+      if (NO_HINT.has(name)) return r;
       const hint = await feedbackHint(ctx, actor).catch((err) => { ctx.log.warn({ err }, 'feedback hint failed'); return null; });
       return hint ? { ...r, content: [...r.content, { type: 'text' as const, text: hint }] } : r;
     }, (r) => (outcomeOf(r) === 'internal_error' ? 'internal_error' : null))) as never)) as typeof server.registerTool;

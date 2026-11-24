@@ -16,6 +16,8 @@ import { pageUrl, tokenExpiry, type PageTitles } from './pages';
 import { parseOpenMessage, parseRegionMessage, parseSelectionMessage } from './selection';
 import { ActionForm } from './ui';
 import { FRAME_ID, frameWindow, PagesSidebar } from './viewer-chrome';
+import type { AgentPresence } from '@/domain/presence';
+import { AgentPresenceStack } from './presence';
 
 
 const FRAME_REFRESH_AFTER_S = 11 * 3600;
@@ -109,13 +111,14 @@ const busy = () => {
 /** A `file` artifact's single file: how to show it and where to download it. */
 export type ViewerFile = { name: string; contentType: string; size: number; view: 'media' | 'inline' | 'pdf' | 'download'; downloadHref: string };
 
-export function ViewerBody({ frameSrc, title, openLink, pages, pageTitles, initialPage, file, pulse, ...panel }: { frameSrc: string; title: string; openLink: OpenLink; pages: string[]; pageTitles?: PageTitles; initialPage?: string; file?: ViewerFile; pulse: { version: number; comments: string } } & PanelProps) {
+export function ViewerBody({ frameSrc, title, openLink, pages, pageTitles, initialPage, file, pulse, ...panel }: { frameSrc: string; title: string; openLink: OpenLink; pages: string[]; pageTitles?: PageTitles; initialPage?: string; file?: ViewerFile; pulse: { version: number; comments: string; agents: AgentPresence[] } } & PanelProps) {
   const { open, auto } = useContext(CommentsCtx);
   const router = useRouter();
   // Live updates: poll a small pulse (latest version + comment stamp) while the tab is visible and the person has
   // been active in the last 30 min. New comments → refresh the page data. A new version is only announced: the page
   // stays on the version it shows (pinned in the URL), so nothing changes under the reader.
   const [newer, setNewer] = useState<number | null>(null);
+  const [agents, setAgents] = useState(pulse.agents);
   useEffect(() => {
     const u = new URL(window.location.href);
     if (!u.searchParams.has('v')) {
@@ -135,8 +138,9 @@ export function ViewerBody({ frameSrc, title, openLink, pages, pageTitles, initi
       if (document.visibilityState !== 'visible' || Date.now() - lastInput > LIVE_IDLE_STOP_MS || busy()) return;
       const res = await fetch(`/api/artifacts/${encodeURIComponent(panel.artifactId)}/pulse`, { cache: 'no-store' }).catch(() => null);
       if (!res?.ok) return;
-      const p = (await res.json()) as { version: number; comments: string };
+      const p = (await res.json()) as { version: number; comments: string; agents?: AgentPresence[] };
       if (p.version > pulse.version) setNewer(p.version);
+      if (p.agents) setAgents(p.agents);
       if (p.comments !== seen) {
         seen = p.comments;
         router.refresh();
@@ -207,6 +211,7 @@ export function ViewerBody({ frameSrc, title, openLink, pages, pageTitles, initi
             v{newer} is available · Show
           </a>
         )}
+        <AgentPresenceStack agents={agents} />
       </div>
       {/* Auto mode renders the panel on the server too and lets CSS hide it below 1024 px (= WIDE): no closed-then-open
           flash on wide screens after hydration. Once the user toggles, `open` alone decides. */}

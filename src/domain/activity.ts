@@ -1,5 +1,6 @@
 import { requireRole } from './access';
 import type { Actor, Ctx } from './ctx';
+import { agentPresence, type AgentPresence } from './presence';
 
 export type ActivityItem = {
   at: string;
@@ -26,7 +27,7 @@ const excerpt = (body: string) => (body.length > EXCERPT ? `${body.slice(0, EXCE
  * What the viewer's live poll compares: the latest version number and a stamp that changes whenever a comment is
  * added, edited, resolved or deleted. Cheap (two aggregate queries); viewer+.
  */
-export async function artifactPulse(ctx: Ctx, actor: Actor, artifactId: string): Promise<{ version: number; comments: string }> {
+export async function artifactPulse(ctx: Ctx, actor: Actor, artifactId: string): Promise<{ version: number; comments: string; agents: AgentPresence[] }> {
   await requireRole(ctx, actor, { type: 'artifact', id: artifactId }, 'viewer');
   const v = await ctx.db.selectFrom('versions').select((eb) => eb.fn.max('number').as('n')).where('artifact_id', '=', artifactId).executeTakeFirst();
   const c = await ctx.db.selectFrom('comments').select((eb) => [
@@ -38,7 +39,7 @@ export async function artifactPulse(ctx: Ctx, actor: Actor, artifactId: string):
     .where('target_type', '=', 'comment')
     .where('target_id', 'in', (eb) => eb.selectFrom('comments').select('id').where('artifact_id', '=', artifactId))
     .executeTakeFirst();
-  return { version: Number(v?.n ?? 0), comments: [c?.n, c?.a, c?.b, c?.r, c?.d, audit?.t].map((x) => x ?? '').join('|') };
+  return { version: Number(v?.n ?? 0), comments: [c?.n, c?.a, c?.b, c?.r, c?.d, audit?.t].map((x) => x ?? '').join('|'), agents: await agentPresence(ctx, actor, artifactId) };
 }
 
 export async function listActivity(ctx: Ctx, actor: Actor, input: { artifactId: string; limit?: number }): Promise<ActivityItem[]> {

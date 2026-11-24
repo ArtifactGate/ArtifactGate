@@ -68,6 +68,7 @@ Read the [Q4 plan](q4-plan.md) first.
 
 - Artifacts render in a sandboxed frame from a separate domain. The toolbar has a version switcher, **Print**, **Present** (fullscreen) and a link to copy. It starts collapsed to one line (title, **Comments**, **Show toolbar**); **Hide toolbar** / **Show toolbar** sit in the same spot and your choice is remembered in this browser. An open toolbar tucks away while you scroll down in the artifact and comes back at the top.
 - A page can load its own data files with a relative `fetch('data.json')` (any non-HTML file of the artifact), so a daily report can keep its numbers in one file and update only that file (`ag update <id> data.json --partial`).
+- **Agents at work**: when an agent (anything signed in with an API token, e.g. Claude Code through MCP or `ag`) reads, comments on or publishes the artifact, its avatar appears at the frame's bottom-right for 15 minutes. Click it to see which agent (the token's name), for whom, and what it was doing. It updates with the page's live refresh.
 - **Download** saves the version you're looking at: a single-file artifact as that file, otherwise a ZIP of all its files.
 - **Make current** (editors, on an older version) publishes that version's content as a new latest version, "Restored from vN". Nothing is deleted.
 - **Activity** lists what happened to the artifact, newest first: versions published or restored (with a robot mark when an agent published through a token), comments, replies and resolved threads. Everyone who can view the artifact sees it.

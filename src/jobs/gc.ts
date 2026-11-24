@@ -3,6 +3,7 @@ import { pruneOauth } from '@/auth/oauth';
 import { recordAudit } from '@/domain/audit';
 import { pruneAudit } from '@/domain/audit-log';
 import { SYSTEM, type Ctx } from '@/domain/ctx';
+import { prunePresence } from '@/domain/presence';
 
 const RESTORE_WINDOW_MS = 30 * 24 * 3600_000;
 const BLOB_GRACE_MS = 3600_000; // blobs are written before their version commits; never collect fresh ones
@@ -38,6 +39,7 @@ export async function runGc(ctx: Ctx, now = Date.now()): Promise<{ purgedArtifac
   // ponytail: loads every referenced sha into memory; switch to batched existence checks past ~millions of files.
   // `ag login` codes live 2 minutes; keep a day of them for support, then drop.
   await ctx.db.deleteFrom('cli_logins').where('expires_at', '<', new Date(now - 86_400_000).toISOString()).execute();
+  await prunePresence(ctx, now);
   const prunedAuditEvents = await pruneAudit(ctx, now);
   if (prunedAuditEvents) await recordAudit(ctx, { actor: SYSTEM, action: 'audit.pruned', metadata: { deleted: prunedAuditEvents, retentionDays: ctx.config.auditRetentionDays } });
   await recordAudit(ctx, { actor: SYSTEM, action: 'gc.run', metadata: { purgedArtifacts: expired.length, deletedBlobs, prunedAuditEvents } });

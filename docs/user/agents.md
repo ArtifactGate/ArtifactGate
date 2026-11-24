@@ -73,6 +73,8 @@ Any other MCP client: HTTP transport, URL above, header `Authorization: Bearer a
 
 When reviewers have queued feedback that this agent could claim (editor or owner, write token), every other tool's reply ends with a short second note — `Review feedback: 2 items queued for agents (oldest queued 3 h ago) …` — so the agent notices it without polling. The result itself stays the first block; `ag` prints the note on stderr. Checked at most every 30 s per user.
 
+Presence: every successful tool call that names an artifact shows the agent in that artifact's viewer for 15 minutes, under the **token's name** — so name tokens after the agent ("Claude Code (laptop)"); OAuth sign-ins appear as their app's name.
+
 Git export (no MCP tool: it is a byte stream): `GET /api/artifacts/<artifact_id>/git-export` with the same `Authorization: Bearer ag_…` token returns the history as a `git fast-import` stream (`git init -b main && git fast-import --done < stream`); `ag export` does exactly that.
 
 ## Option 2: the `ag` CLI
