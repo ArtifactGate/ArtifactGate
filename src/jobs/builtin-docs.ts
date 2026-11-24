@@ -8,6 +8,7 @@ import { addEntityMember, createEntity } from '@/domain/entities';
 import { getSetting, setSetting } from '@/domain/instance-settings';
 import { createProject } from '@/domain/projects';
 import { ensureUser } from '@/domain/users';
+import { foldPath } from '@/domain/paths';
 
 type Guide = 'user' | 'admin';
 const GUIDES: Record<Guide, { project: string; projectKey: string; title: string; guideKey: string }> = {
@@ -134,11 +135,11 @@ async function refresh(ctx: Ctx, files: Record<Guide, ContentFileInput[]>): Prom
     const art = await ctx.db.selectFrom('artifacts as a').leftJoin('projects as p', 'p.id', 'a.project_id')
       .select(['a.current_version_id', 'p.archived_at']).where('a.id', '=', id).where('a.deleted_at', 'is', null).executeTakeFirst();
     if (!art?.current_version_id || art.archived_at) continue; // deleted, or its project archived, by an admin: leave it alone
-    // Compare as path → sha maps: SQL ORDER BY follows the database collation, which differs from JS sort on Postgres.
+    // Compare as path → sha maps (stored paths are folded: foldPath): SQL ORDER BY follows the database collation, which differs from JS sort on Postgres.
     const rows = await ctx.db.selectFrom('version_files').select(['path', 'blob_sha256']).where('version_id', '=', art.current_version_id).execute();
     const current = new Map(rows.map((r) => [r.path, r.blob_sha256]));
     const next = files[guide];
-    if (current.size === next.length && next.every((f) => current.get(f.path) === sha(f.content))) continue;
+    if (current.size === next.length && next.every((f) => current.get(foldPath(f.path)) === sha(f.content))) continue;
     await updateArtifact(ctx, { userId: systemUser }, { artifactId: id, files: files[guide], message: 'Docs updated' });
     updated.push(guide);
   }

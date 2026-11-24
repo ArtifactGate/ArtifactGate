@@ -15,7 +15,7 @@ import { testCtx } from './helpers/seed';
  */
 const PINS = {
   'cli/ag.mjs': { version: '2026-11-24', sha256: '25859564e10cfabc03d7888f1d0890cdfd2cebfe61ac99dc635fcc90a89d50a2' },
-  'skills/artifactgate/SKILL.md': { version: '2026-11-24', sha256: '4053777475a6e3fcc01c42c2a7f3eaac42d73620379a7c96336d7c0746d5aacd' },
+  'skills/artifactgate/SKILL.md': { version: '2026-11-24.2', sha256: 'ca8e43307e47f5583f10ea5076a9c327d5c73b65eec0d053aeedc68f04eb9ddf' },
 };
 
 describe('client file versions', () => {

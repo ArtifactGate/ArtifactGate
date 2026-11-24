@@ -113,7 +113,8 @@ describe('bridge click hand-off (behaviour)', () => {
   });
 
   it('leaves the artifact\'s own files, folders, anchors, other sites and modified clicks alone', () => {
-    for (const href of ['index.html', 'docs/guide.html?x=1#y', '#top', 'about/', 'about', 'a%20b.html', 'https://example.com/x', 'http://v-1.content.localhost/t/TOK/'])
+    // Own files in any case: stored paths are lower case, links may not be (Docs/Guide.HTML, About/).
+    for (const href of ['index.html', 'docs/guide.html?x=1#y', 'Docs/Guide.HTML', 'About/', '#top', 'about/', 'about', 'a%20b.html', 'https://example.com/x', 'http://v-1.content.localhost/t/TOK/'])
       expect(click(files, page, href), href).toEqual({ prevented: false, posted: [] });
     expect(click(files, page, 'q4-plan.md', { meta: true }).prevented).toBe(false);
     expect(click(files, page, 'q4-plan.md', { target: '_blank' }).prevented).toBe(false);

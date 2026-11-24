@@ -8,7 +8,7 @@ import { effectiveRole, isEntityMember, isInstanceAdmin, requireEntityCreator, r
 import { recordAudit } from './audit';
 import type { Actor, Ctx } from './ctx';
 import { Conflict, Forbidden, InvalidInput, NotFound } from './errors';
-import { contentTypeFor, entryPath, isTextPath, normalizeFilePath } from './paths';
+import { checkFilePath, contentTypeFor, entryPath, foldPath, isTextPath, normalizeFilePath, pickPath } from './paths';
 import { assertProjectActive, assertProjectActiveLocked } from './projects';
 import { slugify, uniqueSlug } from './slug';
 import { retryOnUnique } from '@/db/errors';
@@ -40,7 +40,7 @@ function decodeSent(ctx: Ctx, kind: Artifact['kind'], files: FileInput[]) {
   let total = 0;
   const decoded = files.map((f) => {
     const path = normalizeFilePath(f.path, { anyExtension: kind === 'file' });
-    if (seen.has(path)) throw new InvalidInput(`duplicate file path ${path}`, 'files');
+    if (seen.has(path)) throw new InvalidInput(`duplicate file path ${path}${path === f.path ? '' : ` (paths are stored in lower case: ${f.path})`}`, 'files');
     seen.add(path);
     let bytes: Uint8Array;
     if ('bytes' in f) bytes = f.bytes;
@@ -179,21 +179,23 @@ export async function updateArtifact(ctx: Ctx, actor: Actor, input: {
 
   const decoded = decodeSent(ctx, art.kind, input.files);
   const sent = new Set(decoded.map((d) => d.path));
-  const remove = new Set<string>();
-  for (const p of input.remove ?? []) {
-    const path = normalizeFilePath(p, { anyExtension: art.kind === 'file' });
-    if (sent.has(path)) throw new InvalidInput(`${path} is both sent and removed`, 'remove');
-    remove.add(path);
-  }
-  if (!decoded.length && !remove.size) throw new InvalidInput('nothing to change: send files or name paths to remove', 'files');
+  // Removals name stored paths (an older version may hold capitals): matched exactly or folded, below.
+  const removeAsked = (input.remove ?? []).map((p) => checkFilePath(p, { anyExtension: art.kind === 'file' }));
+  for (const p of removeAsked) if (sent.has(foldPath(p))) throw new InvalidInput(`${p} is both sent and removed`, 'remove');
+  if (!decoded.length && !removeAsked.length) throw new InvalidInput('nothing to change: send files or name paths to remove', 'files');
   const stored = await storeFiles(ctx, decoded);
   // Merged onto the version current right now; if another version lands first, insertVersion refuses and (unless the
   // caller pinned expectedVersion, which then fails on its own) the merge is redone on the newer version.
   for (let attempt = 1; ; attempt++) {
     const { artifact, version, files: base } = await getArtifact(ctx, actor, { artifactId: input.artifactId });
     if (input.expectedVersion !== undefined && input.expectedVersion !== version.number) throw new Conflict(`artifact is at v${version.number}, not v${input.expectedVersion}`);
-    for (const p of remove) if (!base.some((f) => f.path === p)) throw new InvalidInput(`cannot remove ${p}: not in v${version.number}`, 'remove');
-    const kept = base.filter((f) => !sent.has(f.path) && !remove.has(f.path));
+    const remove = new Set(removeAsked.map((p) => {
+      const hit = pickPath(base.map((f) => f.path), p);
+      if (!hit) throw new InvalidInput(`cannot remove ${p}: not in v${version.number}`, 'remove');
+      return hit;
+    }));
+    // A sent file replaces the stored one of the same folded path (e.g. an older `Data.json`).
+    const kept = base.filter((f) => !sent.has(foldPath(f.path)) && !remove.has(f.path));
     const files = [...kept, ...stored].sort((a, b) => a.path.localeCompare(b.path));
     checkShape(artifact.kind, files.map((f) => f.path));
     const keptText = await Promise.all(kept.filter((f) => isTextPath(f.path)).map(async (f) => {
@@ -250,7 +252,8 @@ export async function getArtifact(ctx: Ctx, actor: Actor, input: { artifactId: s
 
 export async function readArtifactFile(ctx: Ctx, actor: Actor, input: { artifactId: string; version?: number; path: string }): Promise<{ bytes: Uint8Array; contentType: string }> {
   const { files } = await getArtifact(ctx, actor, input);
-  const f = files.find((x) => x.path === input.path);
+  const path = pickPath(files.map((x) => x.path), input.path);
+  const f = files.find((x) => x.path === path);
   if (!f) throw new NotFound('file');
   const bytes = await ctx.blobs.get(f.sha256);
   if (!bytes) throw new Error(`blob ${f.sha256} missing from storage`);

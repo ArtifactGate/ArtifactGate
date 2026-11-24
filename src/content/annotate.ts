@@ -9,7 +9,7 @@ const embed = (v: unknown) => JSON.stringify(v).replace(/</g, '\\u003c');
 
 export function annotatorScript(opts: { appOrigin: string; file: string; files: string[] }): string {
   return `(function(){
-var O=${embed(opts.appOrigin)},F=${embed(opts.file)},FILES=${embed(opts.files)},MAX=500,CTX=64;
+var O=${embed(opts.appOrigin)},F=${embed(opts.file)},FILES=${embed(opts.files)}.map(function(f){return f.normalize('NFC').toLowerCase()}),MAX=500,CTX=64;
 try{parent.postMessage({type:'ag:page',file:F},O)}catch(e){} // which page is open, for the viewer's Pages menu
 function send(q,p,s){try{parent.postMessage({type:'ag:selection',file:F,quote:q||'',prefix:p||'',suffix:s||''},O)}catch(e){}}
 function report(){
@@ -64,7 +64,7 @@ document.addEventListener('click',function(e){
   var rel,segs;try{segs=u.pathname.slice(m[0].length).split('/').map(decodeURIComponent)}catch(x){return}
   if(segs.some(function(p){return p.indexOf('/')>=0}))return;
   rel=segs.join('/');
-  if(!rel||FILES.indexOf(rel)>=0||FILES.indexOf(rel.replace(/\\/?$/,'/')+'index.html')>=0)return; // own file, or own folder (served as its index.html)
+  if(!rel||FILES.indexOf(rel.normalize('NFC').toLowerCase())>=0||FILES.indexOf((rel.replace(/\\/?$/,'/')+'index.html').normalize('NFC').toLowerCase())>=0)return; // own file, or own folder (served as its index.html)
   e.preventDefault();
   try{parent.postMessage({type:'ag:open',href:rel.slice(0,512)},O)}catch(x){}
 });

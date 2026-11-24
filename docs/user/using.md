@@ -62,7 +62,7 @@ Artifacts in the same project can link to each other by their short name (the la
 Read the [Q4 plan](q4-plan.md) first.
 ```
 
-`q4-plan`, `q4-plan.md` and `q4-plan.html` all work, in Markdown and HTML artifacts. Clicking opens that artifact in the viewer (Back returns). Links to an artifact's own files work as usual. Only artifacts in the same project are found; a link to anything else shows "No artifact … in this project". A `#section` part is ignored, and Cmd/Ctrl-click (new tab) doesn't work for these links.
+`q4-plan`, `q4-plan.md` and `q4-plan.html` all work, in Markdown and HTML artifacts. Clicking opens that artifact in the viewer (Back returns). Links to an artifact's own files work as usual. File names are stored in lower case (`Img/Logo.PNG` becomes `img/logo.png`, and a single-file artifact's download name too), so links work whatever their case, and two files whose names differ only in case can't be sent together. Only artifacts in the same project are found; a link to anything else shows "No artifact … in this project". A `#section` part is ignored, and Cmd/Ctrl-click (new tab) doesn't work for these links.
 
 ## Viewer
 

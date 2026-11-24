@@ -2,7 +2,7 @@
 name: artifactgate
 description: Publish HTML or Markdown artifacts (plans, reports, mockups, specs, review docs) to an ArtifactGate server so people can view, diff and comment on them, check queued agent feedback dispatches, and read their review comments back. Use when the user says "publish/share/post this to ArtifactGate", "put this plan where the team can review it", "check ArtifactGate inbox / queued feedback", "check the comments on that artifact", or "address the review feedback". Works over MCP (artifactgate tools) or, when MCP isn't available, the `ag` CLI.
 metadata:
-  version: "2026-11-24"
+  version: "2026-11-24.2"
 ---
 
 # ArtifactGate
@@ -88,4 +88,5 @@ CLI notes: `publish`/`update` take a `.md`/`.html`/`.txt` file (a page), any oth
 - Artifacts render in a sandbox on a separate domain: self-contained HTML (inline CSS/JS, relative asset paths) works best. A page may `fetch('data.json')` (any non-HTML file of the same artifact, relative path): keep the data in its own file and update just that file with `partial`. No secrets, tokens or credentials in artifact content.
 - Errors like `not_found` mean missing **or** not shared with you — don't guess other ids.
 - Tags are entity-scoped; outside collaborators can only reuse existing tags.
+- File paths are stored in lower case (`Img/Logo.PNG` → `img/logo.png`), so two names differing only in case are one file (a duplicate). Links in any case still work.
 - Upload size is capped by the server (default 25 MB per version).

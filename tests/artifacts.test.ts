@@ -129,6 +129,34 @@ describe('versions', () => {
   });
 });
 
+describe('lower-case paths', () => {
+  it('stores every path in lower case; two spellings of one path are one duplicate', async () => {
+    const { artifact } = await publishArtifact(ctx, { userId: 'm' }, { entityId: 'e1', projectId: 'p1', title: 'Case', kind: 'html', files: [
+      { path: 'INDEX.html', content: '<img src="Img/Logo.PNG">', encoding: 'utf8' }, { path: 'Img/Logo.PNG', content: 'png', encoding: 'utf8' },
+    ] });
+    expect((await getArtifact(ctx, { userId: 'm' }, { artifactId: artifact.id })).files.map((f) => f.path)).toEqual(['img/logo.png', 'index.html']);
+    expect(await text(artifact.id, 'Img/Logo.PNG')).toBe('png'); // reads fold too
+    await expect(updateArtifact(ctx, { userId: 'm' }, { artifactId: artifact.id, files: html('x', [css, { ...css, path: 'STYLE.css' }]) }))
+      .rejects.toThrow(/duplicate file path style.css \(paths are stored in lower case: STYLE.css\)/);
+    const { artifact: f } = await publishArtifact(ctx, { userId: 'm' }, { entityId: 'e1', projectId: 'p1', title: 'Sheet', kind: 'file', files: [{ path: 'Q4 Report.CSV', content: 'a', encoding: 'utf8' }] });
+    expect((await getArtifact(ctx, { userId: 'm' }, { artifactId: f.id })).files.map((x) => x.path)).toEqual(['q4 report.csv']);
+  });
+
+  it('a version stored before folding keeps its capitals; a partial update replaces and removes them by any spelling', async () => {
+    const id = (await publishArtifact(ctx, { userId: 'm' }, { entityId: 'e1', projectId: 'p1', title: 'Old', kind: 'html', files: html('old', [css]) })).artifact.id;
+    // Simulate an old version: rename its stored rows to mixed case.
+    const vid = (await getArtifact(ctx, { userId: 'm' }, { artifactId: id })).version.id;
+    await ctx.db.updateTable('version_files').set({ path: 'Style.CSS' }).where('version_id', '=', vid).where('path', '=', 'style.css').execute();
+    expect(await text(id, 'style.css')).toBe('h1{color:red}');
+    await updateArtifact(ctx, { userId: 'm' }, { artifactId: id, files: [{ path: 'STYLE.css', content: 'b{}', encoding: 'utf8' }], partial: true });
+    expect((await getArtifact(ctx, { userId: 'm' }, { artifactId: id })).files.map((f) => f.path)).toEqual(['index.html', 'style.css']);
+    expect(await text(id, 'style.css')).toBe('b{}');
+    await ctx.db.updateTable('version_files').set({ path: 'Style.CSS' }).where('path', '=', 'style.css').execute();
+    await updateArtifact(ctx, { userId: 'm' }, { artifactId: id, files: [], remove: ['style.css'], partial: true });
+    expect((await getArtifact(ctx, { userId: 'm' }, { artifactId: id })).files.map((f) => f.path)).toEqual(['index.html']);
+  });
+});
+
 describe('partial update', () => {
   const data = (v: string): FileInput => ({ path: 'data.json', content: `{"v":${v}}`, encoding: 'utf8' });
   const paths = async (artifactId: string, version?: number) => (await getArtifact(ctx, { userId: 'm' }, { artifactId, version })).files.map((f) => f.path);

@@ -57,6 +57,20 @@ describe('serveContentFile', () => {
     expect(await (await serve('assets/app.css')).text()).toBe('h1{color:red}');
   });
 
+  it('serves a path in any case or Unicode form', async () => {
+    expect(await (await serve('Assets/App.CSS')).text()).toBe('h1{color:red}');
+    expect((await serve('assets/nope.css')).status).toBe(404);
+  });
+
+  it('a version stored before folding (mixed case) is served by its exact path and by any spelling', async () => {
+    const old = await publishArtifact(ctx, { userId: 'm' }, { entityId: 'e1', projectId: 'p1', title: 'Old', kind: 'html', files: [
+      { path: 'index.html', content: '<h1>old</h1>', encoding: 'utf8' }, { path: 'a.css', content: 'x', encoding: 'utf8' },
+    ] });
+    await ctx.db.updateTable('version_files').set({ path: 'Assets/App.css' }).where('version_id', '=', old.version.id).where('path', '=', 'a.css').execute();
+    expect(await (await serve('Assets/App.css', old.version.id)).text()).toBe('x');
+    expect(await (await serve('assets/app.css', old.version.id)).text()).toBe('x');
+  });
+
   it('non-HTML files allow any origin (sandboxed pages fetch them from origin "null"); HTML pages do not', async () => {
     expect((await serve('assets/app.css')).headers.get('access-control-allow-origin')).toBe('*');
     expect((await serve('')).headers.get('access-control-allow-origin')).toBeNull();

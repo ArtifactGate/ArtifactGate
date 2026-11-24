@@ -1,6 +1,6 @@
 import { effectiveRole } from '@/domain/access';
 import type { Ctx } from '@/domain/ctx';
-import { entryPath, normalizeFilePath } from '@/domain/paths';
+import { checkFilePath, entryPath, pickPath } from '@/domain/paths';
 import { fileView, mediaPage } from './file-view';
 import { injectAnnotator } from './annotate';
 import { contentDisposition } from './disposition';
@@ -49,12 +49,15 @@ export async function serveContentFile(ctx: Ctx, input: { versionId: string; tok
   if (!(await effectiveRole(ctx, { userId: auth.userId }, { type: 'artifact', id: v.artifact_id }))) return NOT_FOUND();
 
   const entry = v.kind === 'file' ? await fileEntry(ctx, input.versionId) : entryPath(v.kind, []);
-  let path: string;
+  let requested: string;
   try {
-    path = normalizeFilePath(input.path === '' ? entry : input.path.endsWith('/') ? `${input.path}index.html` : input.path, { anyExtension: v.kind === 'file' });
+    requested = checkFilePath(input.path === '' ? entry : input.path.endsWith('/') ? `${input.path}index.html` : input.path, { anyExtension: v.kind === 'file' });
   } catch {
     return NOT_FOUND();
   }
+  // Exact path, else the same path in another case/Unicode form (stored paths are folded; links may not be).
+  const path = pickPath(await versionPaths(ctx, input.versionId), requested);
+  if (!path) return NOT_FOUND();
   const file = await ctx.db.selectFrom('version_files').select(['blob_sha256', 'content_type'])
     .where('version_id', '=', input.versionId).where('path', '=', path).executeTakeFirst();
   if (!file) return NOT_FOUND();

@@ -10,6 +10,7 @@ import { getArtifact } from './artifacts';
 import { recordAudit, recordAuditMany } from './audit';
 import type { Actor, Ctx } from './ctx';
 import { Forbidden, InvalidInput, NotFound } from './errors';
+import { pickPath } from './paths';
 
 /** Fractions of the image's natural size, 0..1; a point has w = h = 0. */
 export type Region = { x: number; y: number; w: number; h: number };
@@ -59,7 +60,8 @@ function validRegion(r: unknown): Region {
 }
 
 function validAnchor(a: Anchor, files: { path: string; contentType: string }[], kind: string): Anchor {
-  const file = typeof a?.file === 'string' ? files.find((f) => f.path === a.file) : undefined;
+  const stored = typeof a?.file === 'string' ? pickPath(files.map((f) => f.path), a.file) : undefined;
+  const file = files.find((f) => f.path === stored);
   if (!file) throw new InvalidInput('anchor file is not in this version', 'anchor');
   const raw = a as Partial<TextAnchor & RegionAnchor>;
   if (raw.region !== undefined) {
@@ -232,7 +234,9 @@ export async function listThreads(ctx: Ctx, actor: Actor, input: { artifactId: s
   const fileText = new Map<string, string | null>();
   const textOf = async (path: string) => {
     if (!fileText.has(path)) {
-      const f = files.find((x) => x.path === path);
+      // An anchor from before paths were folded (`Notes.md`) still finds the file (`notes.md`).
+      const stored = pickPath(files.map((x) => x.path), path);
+      const f = files.find((x) => x.path === stored);
       const bytes = f ? await ctx.blobs.get(f.sha256) : null;
       // Compare against what the reader saw (rendered text), not the raw source: quotes come from the page.
       const raw = bytes ? new TextDecoder().decode(bytes) : null;
@@ -249,7 +253,10 @@ export async function listThreads(ctx: Ctx, actor: Actor, input: { artifactId: s
     const a = root.anchor;
     let anchorFound: boolean | null = null;
     // A region stays meaningful while that file is still an image in this version (its content may have changed).
-    if (a && isRegionAnchor(a)) anchorFound = files.some((f) => f.path === a.file && isRegionImage(f.contentType));
+    if (a && isRegionAnchor(a)) {
+      const stored = pickPath(files.map((x) => x.path), a.file);
+      anchorFound = files.some((f) => f.path === stored && isRegionImage(f.contentType));
+    }
     else if (a) anchorFound = !!(await textOf(a.file))?.includes(collapseWs(a.quote));
     threads.push({ root, replies, onVersion: Number(r.number), anchorFound });
   }

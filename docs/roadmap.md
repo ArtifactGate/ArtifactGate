@@ -27,6 +27,7 @@ What's done and what's next. Open items: [backlog.md](backlog.md). Plans: [plans
 - Bug sweep 2026-11-20/21 of deferred review minors
 - Daily reports: `fetch()` of data files, partial update; viewer toolbar collapsed by default
 - Versioned `ag` CLI and skill (`ag version`, `capabilities.clients`)
+- Lower-case file paths (NFC; old versions still matched by any spelling)
 
 ## Review notes
 Old per-feature review notes (tests, rulings, deferred minors) up to 2026-11-23: `git show e416514:docs/roadmap.md`. New ones: one line per feature here.
