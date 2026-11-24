@@ -7,17 +7,8 @@ Open items, prioritised. Done list: [roadmap.md](roadmap.md). Tick items in the 
 ## Open
 
 ### Artifacts
-- [ ] P1 **`fetch()` of data files** (daily reports): sandboxed content can't `fetch('data.json')` — no CORS header. Add `access-control-allow-origin: *` on non-HTML content.
-- [ ] P1 **Partial update** (daily reports): updates must resend every file. Allow sending only changed files; keep the rest.
 - [ ] P3 Reject paths that collide by case or Unicode normalisation
 - [ ] P3 Linked local files: watch a file, save changes as versions (local installs)
-
-### Viewer
-- [ ] P2 **Artifact toolbar collapse** (`src/web/viewer-chrome.tsx`): the toolbar under the title (version, Download, Activity, Comments, Tags, Print, Present, Share, Manage) takes two rows and starts open.
-  - Start collapsed by default (`ChromeProvider` starts with `useState(false)`; the bar collapses only after scrolling 80 px inside the frame).
-  - Collapsed is hard to reopen: the only way back is an icon-only round button at the frame's bottom-right (`ShowToolbarButton`). Leave a visible strip at the top instead (title + labelled "Show toolbar").
-  - Make the toggle clear: the hide button is a ghost chevron with no text (`CollapseToolbarButton`) that wraps onto the second row after Manage. Give it a label and a fixed spot, and use the same spot and wording as the show control.
-  - Decide whether to remember the choice per browser (like `ag:pages-open`) and whether scrolling to the top should still reopen it.
 
 ### Agents
 - [ ] P3 Agent presence (avatar + activity)
@@ -46,8 +37,8 @@ Open items, prioritised. Done list: [roadmap.md](roadmap.md). Tick items in the 
 ## Done
 Ship: health/ready, multi-arch image, rate limits, CI, Helm chart, e2e smoke, backup/restore, SBOM + provenance, OpenTelemetry.
 Agents: send feedback to agent, more MCP tools, `expected_version`, staged uploads, MCP OAuth, `ag login`/`connect`.
-Artifacts: file types (image/PDF/media), version download, restore, file-level diff.
-Viewer: comment drafts, live comments, activity tab, image region comments, resolve all, theme toggle, pages menu + deep links.
+Artifacts: file types (image/PDF/media), version download, restore, file-level diff, `fetch()` of data files, partial update.
+Viewer: comment drafts, live comments, activity tab, image region comments, resolve all, theme toggle, pages menu + deep links, toolbar collapsed by default.
 Sharing: per-artifact shares, project rename/archive, comment filters, service accounts, TOTP 2FA, S3 storage, integrity check.
 Bugs and review minors from 2026-11-19/20: fixed (old notes: `git show e416514:docs/roadmap.md`).
 

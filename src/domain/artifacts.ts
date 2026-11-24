@@ -28,7 +28,14 @@ const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/;
 
 /** Validate + decode every file before anything is written. */
 function decodeFiles(ctx: Ctx, kind: Artifact['kind'], files: FileInput[]) {
-  if (!files.length) throw new InvalidInput('at least one file required', 'files');
+  const decoded = decodeSent(ctx, kind, files);
+  if (!decoded.length) throw new InvalidInput('at least one file required', 'files');
+  checkShape(kind, decoded.map((d) => d.path));
+  return decoded;
+}
+
+/** The files a request carries (paths, duplicates, size cap); no check on what the whole version looks like. */
+function decodeSent(ctx: Ctx, kind: Artifact['kind'], files: FileInput[]) {
   const seen = new Set<string>();
   let total = 0;
   const decoded = files.map((f) => {
@@ -45,12 +52,16 @@ function decodeFiles(ctx: Ctx, kind: Artifact['kind'], files: FileInput[]) {
     return { path, bytes };
   });
   if (total > ctx.config.maxUploadBytes) throw new InvalidInput(`upload is ${total} bytes; limit is ${ctx.config.maxUploadBytes}`, 'files');
+  return decoded;
+}
+
+/** What every version must look like: one file for kind `file`, else the entry file. */
+function checkShape(kind: Artifact['kind'], paths: string[]) {
   if (kind === 'file') {
-    if (decoded.length !== 1) throw new InvalidInput('a file artifact holds exactly one file', 'files');
-  } else if (!seen.has(entryPath(kind, []))) {
+    if (paths.length !== 1) throw new InvalidInput('a file artifact holds exactly one file', 'files');
+  } else if (!paths.includes(entryPath(kind, []))) {
     throw new InvalidInput(`${kind} artifact needs an ${entryPath(kind, [])} entry file`, 'files');
   }
-  return decoded;
 }
 
 async function storeFiles(ctx: Ctx, decoded: { path: string; bytes: Uint8Array }[]): Promise<FileMeta[]> {
@@ -116,11 +127,16 @@ export async function publishArtifact(
   }));
 }
 
+/** A partial update's base version is no longer the latest (see updateArtifact). */
+class BaseMoved extends Conflict {
+  constructor(current: number) { super(`artifact changed while updating (now v${current}): send the update again`); }
+}
+
 /** Appends a version (the only writer after publish). Touching the artifact row first takes a row lock on postgres
  * (sqlite serializes writers), so concurrent writers queue here: max(number)+1 is gapless and expectedVersion is race-free. */
 async function insertVersion(
   ctx: Ctx, actor: Actor,
-  input: { artifactId: string; entityId: string; files: FileMeta[]; bodyText: string; message: string | null; expectedVersion?: number; audit?: Record<string, unknown>; onCommit?: OnCommit },
+  input: { artifactId: string; entityId: string; files: FileMeta[]; bodyText: string; message: string | null; expectedVersion?: number; baseVersion?: number; audit?: Record<string, unknown>; onCommit?: OnCommit },
 ): Promise<Version> {
   const now = new Date().toISOString();
   return ctx.db.transaction().execute(async (trx) => {
@@ -130,6 +146,8 @@ async function insertVersion(
     const { max } = await trx.selectFrom('versions').select(sql<number>`coalesce(max(number), 0)`.as('max')).where('artifact_id', '=', input.artifactId).executeTakeFirstOrThrow();
     const current = Number(max);
     if (input.expectedVersion !== undefined && input.expectedVersion !== current) throw new Conflict(`artifact is at v${current}, not v${input.expectedVersion}`);
+    // A partial update was merged onto v<base>: a version published since would be silently undone.
+    if (input.baseVersion !== undefined && input.baseVersion !== current) throw new BaseMoved(current);
     const version: Version = { id: crypto.randomUUID(), artifact_id: input.artifactId, number: current + 1, created_by_user: actor.userId, created_by_token: actor.tokenId ?? null, message: input.message, created_at: now };
     await trx.insertInto('versions').values(version).execute();
     await trx.insertInto('version_files').values(input.files.map((f) => ({ version_id: version.id, path: f.path, blob_sha256: f.sha256, size: f.size, content_type: f.contentType }))).execute();
@@ -142,13 +160,54 @@ async function insertVersion(
   });
 }
 
-export async function updateArtifact(ctx: Ctx, actor: Actor, input: { artifactId: string; files: FileInput[]; message?: string; expectedVersion?: number; onCommit?: OnCommit }): Promise<Version> {
+/**
+ * New version. `partial`: start from the current version's files — sent files replace or add paths, `remove` drops
+ * paths, the rest is kept (same blobs, nothing re-sent). The entry-file / one-file rules apply to the merged result.
+ */
+export async function updateArtifact(ctx: Ctx, actor: Actor, input: {
+  artifactId: string; files: FileInput[]; partial?: boolean; remove?: string[]; message?: string; expectedVersion?: number; onCommit?: OnCommit;
+}): Promise<Version> {
   await requireRole(ctx, actor, { type: 'artifact', id: input.artifactId }, 'editor');
   const art = await ctx.db.selectFrom('artifacts').select(['kind', 'entity_id']).where('id', '=', input.artifactId).executeTakeFirstOrThrow();
-  const decoded = decodeFiles(ctx, art.kind, input.files);
-  const bodyText = extractSearchText(art.kind, decoded);
-  const files = await storeFiles(ctx, decoded);
-  return insertVersion(ctx, actor, { artifactId: input.artifactId, entityId: art.entity_id, files, bodyText, message: input.message ?? null, expectedVersion: input.expectedVersion, onCommit: input.onCommit });
+  const common = { artifactId: input.artifactId, entityId: art.entity_id, message: input.message ?? null, expectedVersion: input.expectedVersion, onCommit: input.onCommit };
+  if (!input.partial) {
+    if (input.remove?.length) throw new InvalidInput('remove needs partial: a full update already drops every file it does not send', 'remove');
+    const decoded = decodeFiles(ctx, art.kind, input.files);
+    const bodyText = extractSearchText(art.kind, decoded);
+    return insertVersion(ctx, actor, { ...common, files: await storeFiles(ctx, decoded), bodyText });
+  }
+
+  const decoded = decodeSent(ctx, art.kind, input.files);
+  const sent = new Set(decoded.map((d) => d.path));
+  const remove = new Set<string>();
+  for (const p of input.remove ?? []) {
+    const path = normalizeFilePath(p, { anyExtension: art.kind === 'file' });
+    if (sent.has(path)) throw new InvalidInput(`${path} is both sent and removed`, 'remove');
+    remove.add(path);
+  }
+  if (!decoded.length && !remove.size) throw new InvalidInput('nothing to change: send files or name paths to remove', 'files');
+  const stored = await storeFiles(ctx, decoded);
+  // Merged onto the version current right now; if another version lands first, insertVersion refuses and (unless the
+  // caller pinned expectedVersion, which then fails on its own) the merge is redone on the newer version.
+  for (let attempt = 1; ; attempt++) {
+    const { artifact, version, files: base } = await getArtifact(ctx, actor, { artifactId: input.artifactId });
+    if (input.expectedVersion !== undefined && input.expectedVersion !== version.number) throw new Conflict(`artifact is at v${version.number}, not v${input.expectedVersion}`);
+    for (const p of remove) if (!base.some((f) => f.path === p)) throw new InvalidInput(`cannot remove ${p}: not in v${version.number}`, 'remove');
+    const kept = base.filter((f) => !sent.has(f.path) && !remove.has(f.path));
+    const files = [...kept, ...stored].sort((a, b) => a.path.localeCompare(b.path));
+    checkShape(artifact.kind, files.map((f) => f.path));
+    const keptText = await Promise.all(kept.filter((f) => isTextPath(f.path)).map(async (f) => {
+      const bytes = await ctx.blobs.get(f.sha256);
+      if (!bytes) throw new Error(`blob ${f.sha256} missing from storage`);
+      return { path: f.path, bytes };
+    }));
+    const bodyText = extractSearchText(art.kind, [...keptText, ...decoded].sort((a, b) => a.path.localeCompare(b.path)));
+    try {
+      return await insertVersion(ctx, actor, { ...common, files, bodyText, baseVersion: version.number, audit: { partial: { sent: decoded.length, removed: remove.size } } });
+    } catch (e) {
+      if (!(e instanceof BaseMoved) || attempt >= 3) throw e;
+    }
+  }
 }
 
 /** "Make current": a new version with an old version's files (same blobs, nothing re-uploaded). History is never rewritten. */

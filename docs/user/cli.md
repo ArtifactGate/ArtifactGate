@@ -22,7 +22,8 @@ The token is never printed. Prefer a profile or the env var over `--token` (flag
 | `ag logout [--profile p]` | Forgets the profile's token (and keychain entry). The token itself keeps working until it expires: revoke it in **Account settings → API tokens** |
 | `ag profiles` | Saved profiles: name, URL, default, where the token is |
 | `ag connect <claude\|codex\|cursor> [--profile p] [--print]` | Registers ArtifactGate as MCP server `artifactgate` with the current connection: `claude mcp add-json --scope user …`, `[mcp_servers.artifactgate]` in `~/.codex/config.toml` (`$CODEX_HOME` respected), or `mcpServers.artifactgate` in `~/.cursor/mcp.json`. Replaces an older entry, leaves everything else alone, writes the files mode 600. `--print` shows what it would add (including the token) and writes nothing. For Claude the token is passed to `claude mcp add-json` as an argument, which other users of the same machine can briefly see in the process list: on shared machines use `--print` and add it yourself (on Windows `--print` is required) |
-| `ag doctor [claude\|codex\|cursor] [--profile p]` | Checks the connection (config, `/healthz`, the token via `capabilities`) and, with an agent, that its `artifactgate` entry points at this server. JSON `{ok, checks}`; exit 1 if any check fails |
+| `ag doctor [claude\|codex\|cursor] [--profile p]` | Checks the connection (config, `/healthz`, the token via `capabilities`), that this `ag` is not older than the server's, and, with an agent, that its `artifactgate` entry points at this server. JSON `{ok, checks}`; exit 1 if any check fails |
+| `ag version [--profile p]` | This copy's version (a date, e.g. `2026-11-24`) and the latest the server offers: `{version, latest, update_available, download}`. Works offline (`latest: null`) |
 
 ## Commands
 
@@ -37,6 +38,7 @@ The token is never printed. Prefer a profile or the env var over `--token` (flag
 | `ag list <entity> [--project p] [--tag t]... [--any]` | `list_artifacts` |
 | `ag publish <file\|dir> --entity e --title t [--project p] [--kind html\|markdown\|file] [--tag t]... [-m msg] [--staged]` | `publish_artifact`; over 4 MB or with `--staged`: `begin_upload` → `PUT` → `commit_upload` |
 | `ag update <artifact_id> <file\|dir> [-m msg] [--expect n] [--staged]` | `update_artifact` (staged like publish: only changed files are sent) |
+| `ag update <artifact_id> [file\|dir] --partial [--remove path]…` | `update_artifact` with `partial`: the files given replace or add paths (a single file keeps its own name), `--remove` drops paths, everything else in the latest version is kept |
 | `ag versions <artifact_id>` | `list_versions` |
 | `ag restore <artifact_id> <version> [--expect n]` | `restore_version` |
 | `ag diff <artifact_id> <from> [to]` | `diff_versions` |
@@ -84,6 +86,7 @@ ag publish plan.md --entity acme --project roadmap --title "Q4 plan" --tag plann
 ag inbox --entity acme
 ag claim <dispatch_id>
 ag update 8f3c…  plan.md -m "address review"
+ag update 8f3c…  data.json --partial -m "data for 24 Nov"   # daily report: only the data changes
 ag comments 8f3c… --unresolved
 ag reply <comment_id> "Done: moved the budget table up"
 ag resolve <comment_id>

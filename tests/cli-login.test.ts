@@ -221,7 +221,7 @@ describe('ag connect / doctor', () => {
     expect((await fs.stat(file)).mode & 0o777).toBe(0o600);
     const doc = await ag(['doctor', 'cursor'], { env: env(token) });
     expect(doc.code).toBe(0);
-    expect(doc.json().checks.map((c: { check: string; ok: boolean }) => [c.check, c.ok])).toEqual([['config', true], ['server', true], ['token', true], ['cursor', true]]);
+    expect(doc.json().checks.map((c: { check: string; ok: boolean }) => [c.check, c.ok])).toEqual([['config', true], ['server', true], ['token', true], ['ag', true], ['cursor', true]]);
   });
 
   it('codex: replaces only our table in config.toml; --print writes nothing', async () => {

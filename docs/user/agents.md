@@ -50,7 +50,7 @@ Any other MCP client: HTTP transport, URL above, header `Authorization: Bearer a
 | `archive_project`, `unarchive_project` | Archive (hidden, no new artifacts or versions) or unarchive a project (owner) |
 | `list_artifacts` | Artifacts in an entity or project (same filters) |
 | `publish_artifact` | New artifact (`content` or `files`, `kind` = `html`/`markdown`, or `file` with exactly one file of any type in `files`, usually base64; optional `project`, `tags`, `message`). Unknown project names are created. |
-| `update_artifact` | New version of an existing artifact (optional `expected_version`: refused with `conflict` if someone published in between) |
+| `update_artifact` | New version of an existing artifact (optional `expected_version`: refused with `conflict` if someone published in between). `partial: true` keeps the files you don't send (send only `data.json`, say); `remove` drops paths. `begin_upload` with `artifact_id` takes the same two fields |
 | `begin_upload` | Staged upload for big or many files: declare `files: [{path, sha256, size}]` plus the `publish_artifact` fields (or `artifact_id` for a new version) and an optional `idempotency_key`. Returns `upload_id`, `upload_url` and `missing` (only contents the server doesn't have yet) |
 | `upload_file` | One missing file of a staged upload as base64, for clients that can't `PUT` the raw bytes to `upload_url` (`Authorization: Bearer <token>`) |
 | `commit_upload` | Publishes the staged upload (same result as `publish_artifact` / `update_artifact`); repeating it returns the first result |
@@ -86,6 +86,8 @@ ag entities
 `ag login` keeps the token in `~/.config/artifactgate/config.json` (mode 600), or in the OS keychain with `--keychain`. Several servers or accounts: `ag login --profile work --url …`, then `--profile work` (or `AG_PROFILE=work`). For CI and scripts, set `AG_URL` and `AG_TOKEN` instead (a service-account token).
 
 Full reference: [`ag` CLI](cli.md).
+
+Updating: `ag` and `SKILL.md` each carry a version (the date they last changed). `ag version` (or `ag doctor`) tells you when the server has a newer `ag`; download it again the same way. An agent with the skill checks its own version against the server's (`capabilities` → `clients`) and tells you when a newer skill is available.
 
 ## The agent skill
 

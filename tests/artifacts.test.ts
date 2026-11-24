@@ -129,6 +129,62 @@ describe('versions', () => {
   });
 });
 
+describe('partial update', () => {
+  const data = (v: string): FileInput => ({ path: 'data.json', content: `{"v":${v}}`, encoding: 'utf8' });
+  const paths = async (artifactId: string, version?: number) => (await getArtifact(ctx, { userId: 'm' }, { artifactId, version })).files.map((f) => f.path);
+  const start = async () => (await publishArtifact(ctx, { userId: 'm' }, { entityId: 'e1', projectId: 'p1', title: 'Report', kind: 'html', files: html('report', [css, data('1')]) })).artifact.id;
+
+  it('sends only data.json: the other files carry over with the same blobs', async () => {
+    const id = await start();
+    const v2 = await updateArtifact(ctx, { userId: 'm' }, { artifactId: id, files: [data('2')], partial: true });
+    expect(v2.number).toBe(2);
+    expect(await paths(id)).toEqual(['data.json', 'index.html', 'style.css']);
+    expect(await text(id, 'data.json')).toBe('{"v":2}');
+    expect(await text(id, 'data.json', 1)).toBe('{"v":1}');
+    const [one, two] = [await getArtifact(ctx, { userId: 'm' }, { artifactId: id, version: 1 }), await getArtifact(ctx, { userId: 'm' }, { artifactId: id })];
+    expect(two.files.find((f) => f.path === 'index.html')!.sha256).toBe(one.files.find((f) => f.path === 'index.html')!.sha256);
+  });
+
+  it('adds new paths and removes listed ones; the search index keeps the kept pages', async () => {
+    const id = await start();
+    await updateArtifact(ctx, { userId: 'm' }, { artifactId: id, files: [{ path: 'notes/today.html', content: '<p>today</p>', encoding: 'utf8' }], remove: ['style.css'], partial: true });
+    expect(await paths(id)).toEqual(['data.json', 'index.html', 'notes/today.html']);
+    const row = await ctx.db.selectFrom('artifact_search').select('body_text').where('artifact_id', '=', id).executeTakeFirstOrThrow();
+    expect(row.body_text).toContain('report');
+    expect(row.body_text).toContain('today');
+    // Remove alone is a change too.
+    expect((await updateArtifact(ctx, { userId: 'm' }, { artifactId: id, files: [], remove: ['notes/today.html'], partial: true })).number).toBe(3);
+    expect(await paths(id)).toEqual(['data.json', 'index.html']);
+  });
+
+  it('refuses what would break the version or makes no sense', async () => {
+    const id = await start();
+    const up = (input: Partial<Parameters<typeof updateArtifact>[2]>) => updateArtifact(ctx, { userId: 'm' }, { artifactId: id, files: [], partial: true, ...input });
+    await expect(up({ remove: ['index.html'] })).rejects.toThrow(/needs an index.html/);
+    await expect(up({ remove: ['nope.css'] })).rejects.toThrow(/cannot remove nope.css: not in v1/);
+    await expect(up({ files: [css], remove: ['style.css'] })).rejects.toThrow(/both sent and removed/);
+    await expect(up({})).rejects.toThrow(/nothing to change/);
+    await expect(up({ remove: ['style.css'], partial: false })).rejects.toThrow(/remove needs partial/);
+    await expect(up({ files: [data('2')], expectedVersion: 5 })).rejects.toBeInstanceOf(Conflict);
+    await expect(updateArtifact(ctx, { userId: 'v' }, { artifactId: id, files: [data('2')], partial: true })).rejects.toBeInstanceOf(Forbidden);
+    expect((await getArtifact(ctx, { userId: 'm' }, { artifactId: id })).version.number).toBe(1);
+  });
+
+  it('a file artifact may replace its one file under the same name only', async () => {
+    const { artifact } = await publishArtifact(ctx, { userId: 'm' }, { entityId: 'e1', projectId: 'p1', title: 'CSV', kind: 'file', files: [{ path: 'a.csv', content: 'x', encoding: 'utf8' }] });
+    await updateArtifact(ctx, { userId: 'm' }, { artifactId: artifact.id, files: [{ path: 'a.csv', content: 'y', encoding: 'utf8' }], partial: true });
+    await expect(updateArtifact(ctx, { userId: 'm' }, { artifactId: artifact.id, files: [{ path: 'b.csv', content: 'z', encoding: 'utf8' }], partial: true }))
+      .rejects.toThrow(/exactly one file/);
+  });
+
+  it('concurrent partial updates of different files both land (no lost update)', async () => {
+    const id = await start();
+    await Promise.all(['a', 'b', 'c'].map((n) => updateArtifact(ctx, { userId: 'm' }, { artifactId: id, files: [{ path: `${n}.json`, content: n, encoding: 'utf8' }], partial: true })));
+    expect(await paths(id)).toEqual(['a.json', 'b.json', 'c.json', 'data.json', 'index.html', 'style.css']);
+    expect((await getArtifact(ctx, { userId: 'm' }, { artifactId: id })).version.number).toBe(4);
+  });
+});
+
 describe('list and audit', () => {
   it('list returns only visible, excludes soft-deleted', async () => {
     const a = await publishArtifact(ctx, { userId: 'm' }, { entityId: 'e1', projectId: 'p1', title: 'In project', kind: 'html', files: html('a') });

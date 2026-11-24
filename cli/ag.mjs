@@ -12,6 +12,22 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 
+// Bump whenever this file changes (date; a second change that day: 2026-11-24.2). The server reports the version it
+// ships (capabilities → clients.ag), so older copies know to update; tests/client-versions.test.ts enforces the bump.
+export const VERSION = '2026-11-24';
+
+/** a newer than b, for versions like 2026-11-24 or 2026-11-24.2 (missing → never newer). */
+export function isNewer(a, b) {
+  if (!a || !b) return false;
+  const pa = String(a).split(/[-.]/).map(Number);
+  const pb = String(b).split(/[-.]/).map(Number);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    const d = (pa[i] ?? 0) - (pb[i] ?? 0);
+    if (d) return d > 0;
+  }
+  return false;
+}
+
 const HELP = `ag — ArtifactGate CLI
 
 Usage: ag <command> [args] [options]
@@ -32,6 +48,9 @@ Usage: ag <command> [args] [options]
   update <artifact_id> <file|dir> [-m message] [--expect n] [--staged]
                                              Publish a new version (--expect: refuse unless
                                              vn is still the latest)
+  update <artifact_id> [file|dir] --partial [--remove path]...
+                                             Change only some files (e.g. data.json): the rest
+                                             of the latest version is kept
   versions <artifact_id>                     Every version, newest first
   diff <artifact_id> <from> [to]             What changed between versions (to: latest)
   delete <artifact_id>                       Delete (restorable for 30 days)
@@ -67,7 +86,8 @@ Usage: ag <command> [args] [options]
   profiles                                   Saved profiles (never prints tokens)
   connect <claude|codex|cursor> [--profile p] [--print]
                                              Register ArtifactGate as an MCP server in that agent
-  doctor [claude|codex|cursor] [--profile p] Check config, server, token (and the agent's MCP entry)
+  doctor [claude|codex|cursor] [--profile p] Check config, server, token, ag version (and the agent's MCP entry)
+  version [--profile p]                      This ag's version, and the latest the server offers
 
 Connection: --url/--token, else AG_URL/AG_TOKEN, else a profile (--profile, AG_PROFILE, or the default one)
 in ~/.config/artifactgate/config.json, written by "ag login". Tokens go in that file (mode 600), or in the
@@ -84,7 +104,7 @@ const OPTIONS = {
   unresolved: { type: 'boolean' }, quote: { type: 'string' }, region: { type: 'string' }, file: { type: 'string' }, reopen: { type: 'boolean' },
   artifact: { type: 'string' }, status: { type: 'string' }, lease: { type: 'string' },
   limit: { type: 'string' }, archived: { type: 'boolean' }, help: { type: 'boolean', short: 'h' },
-  staged: { type: 'boolean' }, all: { type: 'boolean' }, profile: { type: 'string' }, scope: { type: 'string' }, keychain: { type: 'boolean' }, 'no-browser': { type: 'boolean' }, print: { type: 'boolean' },
+  staged: { type: 'boolean' }, partial: { type: 'boolean' }, remove: { type: 'string', multiple: true }, all: { type: 'boolean' }, profile: { type: 'string' }, scope: { type: 'string' }, keychain: { type: 'boolean' }, 'no-browser': { type: 'boolean' }, print: { type: 'boolean' },
 };
 const AGENTS = ['claude', 'codex', 'cursor'];
 const STAGED_OVER = 4 * 1024 * 1024; // bytes: above this, publish/update go through a staged upload
@@ -439,7 +459,7 @@ export async function main(argv, io = {}) {
     }
     const bytes = files.map((f) => ({ path: f.path, data: Buffer.from(f.content, f.encoding === 'base64' ? 'base64' : 'utf8') }));
     const declared = bytes.map((f) => ({ path: f.path, sha256: crypto.createHash('sha256').update(f.data).digest('hex'), size: f.data.length }));
-    const beginArgs = { ...(update ? { artifact_id: rest.artifact_id, message: rest.message, expected_version: rest.expected_version } : rest), files: declared };
+    const beginArgs = { ...(update ? { artifact_id: rest.artifact_id, message: rest.message, expected_version: rest.expected_version, partial: rest.partial, remove: rest.remove } : rest), files: declared };
     // Same request → same key: rerunning the command after a lost answer resumes (or returns) the same upload.
     const key = `ag-${crypto.createHash('sha256').update(JSON.stringify(beginArgs)).digest('base64url').slice(0, 32)}`;
     const begin = await tool(conn, 'begin_upload', { ...beginArgs, idempotency_key: key });
@@ -592,6 +612,19 @@ export async function main(argv, io = {}) {
       return 0;
     },
 
+    async version(o) {
+      const out = { version: VERSION };
+      try {
+        const clients = (await tool(await connection(o), 'capabilities', {})).clients;
+        if (clients?.ag) Object.assign(out, { latest: clients.ag.version, update_available: isNewer(clients.ag.version, VERSION), download: clients.ag.download });
+      } catch (e) {
+        out.latest = null; // offline or not signed in: still say which version this is
+        out.note = e.message;
+      }
+      print(out);
+      return 0;
+    },
+
     async doctor(o, pos) {
       const agent = pos[0];
       if (agent !== undefined && !AGENTS.includes(agent)) throw new Usage(`doctor takes one of: ${AGENTS.join(', ')} (or nothing)`);
@@ -614,6 +647,10 @@ export async function main(argv, io = {}) {
         try {
           const msg = await mcp(conn, { method: 'tools/call', params: { name: 'capabilities', arguments: {} } });
           add('token', !msg.result?.isError, msg.result?.isError ? msg.result?.content?.[0]?.text : 'accepted');
+          if (!msg.result?.isError) {
+            const latest = JSON.parse(msg.result.content[0].text).clients?.ag;
+            if (latest) add('ag', !isNewer(latest.version, VERSION), isNewer(latest.version, VERSION) ? `ag ${VERSION} is older than ${latest.version}: download ${latest.download}` : `ag ${VERSION} is current`);
+          }
         } catch (e) {
           add('token', false, e.message);
         }
@@ -696,11 +733,22 @@ export async function main(argv, io = {}) {
       }
       case 'update': {
         const id = need(pos[0], '<artifact_id>');
-        const src = need(pos[1], '<file|dir>');
-        const { body } = await readBody(src, (m) => stderr(`ag: ${m}\n`));
-        // A text file sent as content carries its own name, so a file artifact keeps the right name and type.
-        if (body.content !== undefined) body.path = path.basename(src);
-        call = ['update_artifact', { artifact_id: id, ...body, ...(o.message ? { message: o.message } : {}), expected_version: int(o.expect, 'expect') }];
+        if (o.remove && !o.partial) throw new Usage('--remove needs --partial');
+        let body = {};
+        if (pos[1] !== undefined || !o.remove) { // --partial --remove alone: nothing to send
+          const src = need(pos[1], '<file|dir>');
+          ({ body } = await readBody(src, (m) => stderr(`ag: ${m}\n`)));
+          if (body.content !== undefined) {
+            // --partial: one file replaces (or adds) the path with its own name, not the entry page.
+            if (o.partial) body = { files: [{ path: path.basename(src), content: Buffer.from(body.content).toString('base64'), encoding: 'base64' }] };
+            // A text file sent as content carries its own name, so a file artifact keeps the right name and type.
+            else body.path = path.basename(src);
+          }
+        }
+        call = ['update_artifact', {
+          artifact_id: id, ...body, ...(o.partial ? { partial: true } : {}), ...(o.remove ? { remove: o.remove } : {}),
+          ...(o.message ? { message: o.message } : {}), expected_version: int(o.expect, 'expect'),
+        }];
         break;
       }
       case 'versions': call = ['list_versions', { artifact_id: need(pos[0], '<artifact_id>') }]; break;
@@ -788,8 +836,8 @@ export async function main(argv, io = {}) {
 
     if (call && (call[0] === 'publish_artifact' || call[0] === 'update_artifact')) {
       const args = call[1];
-      const size = args.files ? args.files.reduce((n, f) => n + Buffer.byteLength(f.content, f.encoding === 'base64' ? 'base64' : 'utf8'), 0) : Buffer.byteLength(args.content);
-      if (o.staged || size > STAGED_OVER) {
+      const size = args.files ? args.files.reduce((n, f) => n + Buffer.byteLength(f.content, f.encoding === 'base64' ? 'base64' : 'utf8'), 0) : Buffer.byteLength(args.content ?? '');
+      if ((o.staged || size > STAGED_OVER) && (args.files || args.content !== undefined)) { // a remove-only update has nothing to stage
         try {
           const out = await staged(await connection(o), args, call[0] === 'update_artifact');
           stdout(`${JSON.stringify(out, null, 2)}\n`);

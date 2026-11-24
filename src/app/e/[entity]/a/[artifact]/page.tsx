@@ -60,23 +60,35 @@ export default async function ArtifactPage({ params, searchParams }: PageProps<'
     <CommentsProvider hasComments={threads.length > 0}>
     <ChromeProvider>
     <main className="flex h-[calc(100dvh-3.5rem)] flex-col">
-      <ViewerToolbar>
-        <div className="mx-auto flex max-w-5xl flex-wrap items-end justify-between gap-3 px-4 py-3">
-          <div className="grid min-w-0 gap-0.5">
-            <Breadcrumbs items={[
-              { href: '/', label: 'Home' },
-              { href: `/e/${breadcrumb.entity.slug}`, label: breadcrumb.entity.slug },
-              ...(breadcrumb.project ? [{ href: back, label: breadcrumb.project.slug }] : []),
-            ]} />
-            <h1 className="flex items-center gap-2 truncate text-sm font-semibold tracking-tight">
-              <span className="truncate">{artifact.title}</span>
-              <KindBadge kind={artifact.kind} />
-            </h1>
-            <p className="flex min-w-0 flex-wrap items-center gap-2 text-xs text-muted-foreground">
-              <span className="truncate">v{version.number} · {fmtDate(version.created_at)}{version.message ? ` · ${version.message}` : ''}</span>
-              {archivedProject && <span title="Its project is archived: no new versions until it's unarchived">in an archived project</span>}
-              <TagList tags={tags} />
-            </p>
+      <ViewerToolbar
+        summary={<>
+          <h1 className="flex min-w-0 items-center gap-2 text-sm font-semibold tracking-tight">
+            <span className="truncate">{artifact.title}</span>
+            <KindBadge kind={artifact.kind} />
+          </h1>
+          <span className="shrink-0 text-xs text-muted-foreground">v{version.number}</span>
+        </>}
+        pinned={<CommentsToggle openCount={openThreads} />}
+      >
+        <div className="mx-auto grid max-w-5xl gap-3 px-4 py-3">
+          <div className="flex items-start justify-between gap-3">
+            <div className="grid min-w-0 gap-0.5">
+              <Breadcrumbs items={[
+                { href: '/', label: 'Home' },
+                { href: `/e/${breadcrumb.entity.slug}`, label: breadcrumb.entity.slug },
+                ...(breadcrumb.project ? [{ href: back, label: breadcrumb.project.slug }] : []),
+              ]} />
+              <h1 className="flex items-center gap-2 truncate text-sm font-semibold tracking-tight">
+                <span className="truncate">{artifact.title}</span>
+                <KindBadge kind={artifact.kind} />
+              </h1>
+              <p className="flex min-w-0 flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                <span className="truncate">v{version.number} · {fmtDate(version.created_at)}{version.message ? ` · ${version.message}` : ''}</span>
+                {archivedProject && <span title="Its project is archived: no new versions until it's unarchived">in an archived project</span>}
+                <TagList tags={tags} />
+              </p>
+            </div>
+            <CollapseToolbarButton />
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <VersionSelect
@@ -142,7 +154,6 @@ export default async function ArtifactPage({ params, searchParams }: PageProps<'
                 </PopoverContent>
               </Popover>
             )}
-            <CollapseToolbarButton />
           </div>
         </div>
       </ViewerToolbar>

@@ -3,7 +3,6 @@
 What's done and what's next. Open items: [backlog.md](backlog.md). Plans: [plans/](plans/), designs: [specs/](specs/), spec: [`2026-11-16-artifactgate-design.md`](specs/2026-11-16-artifactgate-design.md). Update in the same commit as the work.
 
 ## Next
-- [ ] Daily-report support: `fetch()` of data files, partial update (backlog P1)
 - [ ] Google groups against a real Workspace (needs one)
 - [ ] Then P3 items from the backlog
 
@@ -26,6 +25,9 @@ What's done and what's next. Open items: [backlog.md](backlog.md). Plans: [plans
 - More MCP tools, staged uploads, MCP OAuth 2.1, `ag login`/`connect`
 - Service accounts, collaboration (activity, drafts, live comments)
 - Bug sweep 2026-11-20/21 of deferred review minors
+- Daily reports: `fetch()` of data files, partial update; viewer toolbar collapsed by default
+- Versioned `ag` CLI and skill (`ag version`, `capabilities.clients`)
 
 ## Review notes
 Old per-feature review notes (tests, rulings, deferred minors) up to 2026-11-23: `git show e416514:docs/roadmap.md`. New ones: one line per feature here.
+- 2026-11-24 daily reports + toolbar ([plan](plans/2026-11-24-daily-reports-and-toolbar-plan.md)): partial merges onto the current version and refuses (`BaseMoved`, retried ×3 without `expected_version`) if another version lands first; e2e not run locally (no network for Google Fonts in the sandbox), CI covers it.

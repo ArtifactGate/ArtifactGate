@@ -91,6 +91,9 @@ export async function serveContentFile(ctx: Ctx, input: { versionId: string; tok
       // CSP sandbox: even when opened top-level (e.g. a content URL opened directly in a tab), content runs with an opaque origin —
       // no cookies, storage or service workers — so it can't toss cookies onto a parent domain shared with the app.
       'content-security-policy': sandboxCsp(appOrigin),
+      // Sandboxed pages have an opaque origin ("null"), so their fetch('data.json') of a sibling file is cross-origin.
+      // Safe to open: the token in the path is the only credential (no cookies), and anyone holding it can open the file anyway.
+      ...(isHtml ? {} : { 'access-control-allow-origin': '*' }),
     },
   });
 }

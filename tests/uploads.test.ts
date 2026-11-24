@@ -225,3 +225,74 @@ describe('ag publish / update --staged', () => {
     await fs.rm(dir, { recursive: true, force: true });
   });
 });
+
+describe('partial update (daily reports)', () => {
+  const read = async (artifactId: string, p: string) => new TextDecoder().decode((await readArtifactFile(ctx, { userId: 'm' }, { artifactId, path: p })).bytes);
+  const paths = async (artifactId: string) => (await ctx.db.selectFrom('version_files as f').innerJoin('artifacts as a', 'a.current_version_id', 'f.version_id')
+    .select('f.path').where('a.id', '=', artifactId).orderBy('f.path').execute()).map((r) => r.path);
+  const report = async () => (await publishArtifact(ctx, { userId: 'm' }, { entityId: 'acme', title: 'Daily', kind: 'html', files: [
+    { path: 'index.html', content: '<script>fetch("data.json")</script>', encoding: 'utf8' },
+    { path: 'data.json', content: '{"day":1}', encoding: 'utf8' },
+    { path: 'old.css', content: 'x', encoding: 'utf8' },
+  ] })).artifact.id;
+
+  it('MCP update_artifact and staged begin_upload take partial + remove', async () => {
+    const id = await report();
+    const c = await connect({ userId: 'm', tokenId: 'x', tokenScope: 'write' });
+    const day2 = { path: 'data.json', content: Buffer.from('{"day":2}').toString('base64'), encoding: 'base64' };
+    expect(json(await call(c, 'update_artifact', { artifact_id: id, files: [day2], partial: true }))).toMatchObject({ version: 2 });
+    expect(await paths(id)).toEqual(['data.json', 'index.html', 'old.css']);
+    expect(await read(id, 'data.json')).toBe('{"day":2}');
+    expect(json(await call(c, 'update_artifact', { artifact_id: id, partial: true, remove: ['old.css'] }))).toMatchObject({ version: 3 });
+    expect(await paths(id)).toEqual(['data.json', 'index.html']);
+    expect(err(await call(c, 'update_artifact', { artifact_id: id, files: [day2], remove: ['data.json'] }))).toMatch(/remove needs partial/);
+
+    // Staged: only data.json is declared; the entry-file rule is checked on the merged version at commit.
+    const day3 = '{"day":3}';
+    const b = json(await call(c, 'begin_upload', { artifact_id: id, partial: true, files: declare({ 'data.json': day3 }) }));
+    expect(b.missing.map((m: { path: string }) => m.path)).toEqual(['data.json']);
+    expect((await put(b.upload_id, sha(day3), day3)).status).toBe(200);
+    expect(json(await call(c, 'commit_upload', { upload_id: b.upload_id }))).toMatchObject({ version: 4 });
+    expect(await paths(id)).toEqual(['data.json', 'index.html']);
+    expect(await read(id, 'data.json')).toBe(day3);
+    expect(err(await call(c, 'begin_upload', { artifact_id: id, files: declare({ 'data.json': day3 }) }))).toMatch(/needs an index.html/);
+    expect(err(await call(c, 'begin_upload', { entity: 'acme', title: 'T', kind: 'html', partial: true, files: declare({ 'index.html': 'x' }) }))).toMatch(/need artifact_id/);
+  });
+
+  it('ag update --partial sends one file under its own name; --remove alone drops paths', async () => {
+    const id = await report();
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'ag-partial-'));
+    let out = '';
+    let errOut = '';
+    const ag = (args: string[]) => {
+      out = '';
+      errOut = '';
+      return main(args, {
+        fetch: (url: string, init: RequestInit) => {
+          const m = /\/api\/uploads\/([^/]+)\/files\/([0-9a-f]{64})$/.exec(new URL(url).pathname);
+          return m ? handleUploadPut(ctx, new Request(url, init), decodeURIComponent(m[1]), m[2]) : handleMcp(ctx, new Request(url, init));
+        },
+        env: { AG_URL: 'http://localhost:3000', AG_TOKEN: token }, stdout: (s: string) => { out += s; }, stderr: (s: string) => { errOut += s; }, readConfig: async () => ({}),
+      } as never);
+    };
+    const data = path.join(dir, 'data.json');
+    await fs.writeFile(data, '{"day":2}');
+    expect(await ag(['update', id, data, '--partial'])).toBe(0);
+    expect(JSON.parse(out)).toMatchObject({ version: 2 });
+    await fs.writeFile(data, '{"day":3}');
+    expect(await ag(['update', id, data, '--partial', '--staged'])).toBe(0);
+    expect(JSON.parse(out)).toMatchObject({ version: 3 });
+    expect(await read(id, 'data.json')).toBe('{"day":3}');
+    // A single .html with --partial is that path, not the entry page.
+    const extra = path.join(dir, 'extra.html');
+    await fs.writeFile(extra, '<p>extra</p>');
+    expect(await ag(['update', id, extra, '--partial', '--remove', 'old.css'])).toBe(0);
+    expect(await paths(id)).toEqual(['data.json', 'extra.html', 'index.html']);
+    expect(await ag(['update', id, '--partial', '--remove', 'extra.html'])).toBe(0);
+    expect(await paths(id)).toEqual(['data.json', 'index.html']);
+    expect(await ag(['update', id, '--remove', 'data.json'])).toBe(2);
+    expect(errOut).toMatch(/--remove needs --partial/);
+    expect(await ag(['update', id])).toBe(2); // full update still needs a file or dir
+    await fs.rm(dir, { recursive: true, force: true });
+  });
+});

@@ -24,7 +24,7 @@ import { assertProjectActive } from './projects';
 export type StagedFile = { path: string; sha256: string; size: number };
 export type UploadTarget =
   | { mode: 'publish'; entityId: string; projectId?: string; kind: 'html' | 'markdown' | 'file' }
-  | { mode: 'update'; artifactId: string; kind: 'html' | 'markdown' | 'file' };
+  | { mode: 'update'; artifactId: string; kind: 'html' | 'markdown' | 'file'; partial?: boolean };
 
 const TTL_MS = 24 * 3600_000;
 const STALE_CLAIM_MS = 10 * 60_000; // a commit that took longer than this died (the publish itself takes seconds)
@@ -32,7 +32,8 @@ const MAX_OPEN_PER_USER = 20;
 const SHA = /^[0-9a-f]{64}$/;
 const MAX_FILES = 10_000;
 
-function checkFiles(ctx: Ctx, kind: UploadTarget['kind'], files: StagedFile[]): StagedFile[] {
+function checkFiles(ctx: Ctx, target: UploadTarget, files: StagedFile[]): StagedFile[] {
+  const kind = target.kind;
   if (!Array.isArray(files) || !files.length) throw new InvalidInput('at least one file required', 'files');
   if (files.length > MAX_FILES) throw new InvalidInput(`at most ${MAX_FILES} files`, 'files');
   const seen = new Set<string>();
@@ -48,6 +49,7 @@ function checkFiles(ctx: Ctx, kind: UploadTarget['kind'], files: StagedFile[]): 
     return { path, sha256, size: f.size };
   });
   if (total > ctx.config.maxUploadBytes) throw new InvalidInput(`upload is ${total} bytes; limit is ${ctx.config.maxUploadBytes}`, 'files');
+  if (target.mode === 'update' && target.partial) return out; // the merged version is checked at commit
   if (kind === 'file' && out.length !== 1) throw new InvalidInput('a file artifact holds exactly one file', 'files');
   if (kind !== 'file' && !seen.has(entryPath(kind, []))) throw new InvalidInput(`${kind} artifact needs an ${entryPath(kind, [])} entry file`, 'files');
   return out;
@@ -94,7 +96,7 @@ export async function beginUpload(
   input: { target: UploadTarget; request: Record<string, unknown>; files: StagedFile[]; idempotencyKey?: string },
 ): Promise<{ uploadId: string; missing: StagedFile[]; expiresAt: string; reused: boolean }> {
   await authorize(ctx, actor, input.target);
-  const files = checkFiles(ctx, input.target.kind, input.files);
+  const files = checkFiles(ctx, input.target, input.files);
   const key = input.idempotencyKey;
   if (key !== undefined && !/^[\x21-\x7e]{8,128}$/.test(key)) throw new InvalidInput('idempotency key must be 8-128 printable characters', 'idempotency_key');
   // What the client asked for (not what it resolved to: a project created meanwhile must not make a retry "different").

@@ -1,6 +1,8 @@
 ---
 name: artifactgate
 description: Publish HTML or Markdown artifacts (plans, reports, mockups, specs, review docs) to an ArtifactGate server so people can view, diff and comment on them, check queued agent feedback dispatches, and read their review comments back. Use when the user says "publish/share/post this to ArtifactGate", "put this plan where the team can review it", "check ArtifactGate inbox / queued feedback", "check the comments on that artifact", or "address the review feedback". Works over MCP (artifactgate tools) or, when MCP isn't available, the `ag` CLI.
+metadata:
+  version: "2026-11-24"
 ---
 
 # ArtifactGate
@@ -14,6 +16,11 @@ ArtifactGate is a self-hosted server where agents publish artifacts and people r
 
 Both return the same JSON.
 
+
+## Stay current
+
+This skill's version is `metadata.version` above. `capabilities` returns `clients.skill.version` (and `clients.ag.version` for the CLI, which `ag version` compares for you). If the server's is newer, tell the user once that an updated skill is at `clients.skill.download` (sign-in needed), then carry on with this one.
+
 ## Where things go
 
 - **Entity** = an organization (slug like `acme`). Run `list_entities` / `ag entities` if you don't know it; if there's exactly one, use it.
@@ -24,6 +31,7 @@ Both return the same JSON.
 
 - First time: `publish_artifact` → keep the returned `artifact_id` and `url`, give the user the `url`.
 - Changing something you (or someone) already published: `update_artifact` with that `artifact_id`. **Don't publish a second copy** — updating keeps history, diffs and comments together. If you lost the id, find it with `search` (title or content) or `list_artifacts` (filter by project or tags).
+- Only a few files changed in a multi-file artifact (a daily report's `data.json`, one page of a site): `update_artifact` with `partial: true` and just those files (`ag update <id> data.json --partial`); every other file of the latest version is kept. `remove: [paths]` (`--remove path`) drops files. Without `partial`, the new version holds exactly the files you send — anything left out is gone from it.
 - Always pass a short version note (`message` / `-m`) saying what changed.
 - If others may publish to the same artifact, pass `expected_version` (`--expect n`) = the version you read. A `conflict:` error means someone published in between: re-read (`get_artifact`, `list_comments`), merge, retry.
 - `conflict: project is archived` means the project takes no new work: ask the user before unarchiving it or publishing elsewhere.
@@ -48,9 +56,10 @@ When checking queued feedback or asked to address feedback:
 | `rename_project {entity, project, name}` | `ag project rename <entity> <project> <name>` |
 | `archive_project` / `unarchive_project {entity, project}` | `ag project archive\|unarchive <entity> <project>` |
 | `list_artifacts {entity, project?, tags?, match?}` | `ag list <entity> [--project p] [--tag t]... [--any]` |
-| Big or many files: `begin_upload {…publish fields or artifact_id, files: [{path, sha256, size}], idempotency_key?}` → send each `missing` file (HTTP `PUT` raw bytes to `upload_url` with the Bearer token, or `upload_file` base64) → `commit_upload {upload_id}`. Only changed contents are sent | `ag publish` / `ag update` do this by themselves over 4 MB (or `--staged`) |
+| Big or many files: `begin_upload {…publish fields or artifact_id (+ partial?, remove?), files: [{path, sha256, size}], idempotency_key?}` → send each `missing` file (HTTP `PUT` raw bytes to `upload_url` with the Bearer token, or `upload_file` base64) → `commit_upload {upload_id}`. Only changed contents are sent | `ag publish` / `ag update` do this by themselves over 4 MB (or `--staged`) |
 | `publish_artifact {entity, title, kind, content \| files, project?, tags?, message?}` | `ag publish <file\|dir> --entity e --title t [--project p] [--kind k] [--tag t]... [-m msg]` |
 | `update_artifact {artifact_id, content \| files, message?, expected_version?}` | `ag update <artifact_id> <file\|dir> [-m msg] [--expect n]` |
+| Only some files changed (e.g. a daily report's `data.json`): `update_artifact {artifact_id, files: [changed], partial: true, remove?: [paths]}`; the rest of the latest version is kept | `ag update <artifact_id> data.json --partial [--remove path]` |
 | `list_versions {artifact_id}` | `ag versions <artifact_id>` |
 | `restore_version {artifact_id, version, expected_version?}` | `ag restore <artifact_id> <version> [--expect n]` |
 | `diff_versions {artifact_id, from, to?}` | `ag diff <artifact_id> <from> [to]` |
@@ -76,7 +85,7 @@ CLI notes: `publish`/`update` take a `.md`/`.html`/`.txt` file (a page), any oth
 
 - Link to another artifact in the same project by its slug (last part of its `url`): `[Q4 plan](q4-plan.md)`; the viewer opens it. Only same-project links resolve.
 - Markdown artifacts support ```mermaid fenced blocks (flowcharts, sequence, gantt, …), rendered as diagrams by the server's own copy of Mermaid — prefer them over ASCII art.
-- Artifacts render in a sandbox on a separate domain: self-contained HTML (inline CSS/JS, relative asset paths) works best. No secrets, tokens or credentials in artifact content.
+- Artifacts render in a sandbox on a separate domain: self-contained HTML (inline CSS/JS, relative asset paths) works best. A page may `fetch('data.json')` (any non-HTML file of the same artifact, relative path): keep the data in its own file and update just that file with `partial`. No secrets, tokens or credentials in artifact content.
 - Errors like `not_found` mean missing **or** not shared with you — don't guess other ids.
 - Tags are entity-scoped; outside collaborators can only reuse existing tags.
 - Upload size is capped by the server (default 25 MB per version).

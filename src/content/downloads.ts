@@ -13,3 +13,17 @@ export async function downloadFile(name: string): Promise<{ bytes: Uint8Array; c
   if (!f) return null;
   return { bytes: await fs.readFile(f.file), contentType: f.contentType };
 }
+
+/**
+ * The versions of the `ag` CLI and the skill this server ships, read from the files themselves (`export const VERSION`
+ * in ag.mjs, `metadata.version` in SKILL.md's front matter) so there is one source. Files are fixed for the process
+ * lifetime: read once. null = the file or its version line is missing.
+ */
+let versions: Promise<{ ag: string | null; skill: string | null }> | undefined;
+export function clientVersions(): Promise<{ ag: string | null; skill: string | null }> {
+  versions ??= Promise.all([
+    fs.readFile(FILES['ag.mjs'].file, 'utf8').then((t) => /^export const VERSION = '([^']+)';$/m.exec(t)?.[1] ?? null, () => null),
+    fs.readFile(FILES['SKILL.md'].file, 'utf8').then((t) => /^---\n[\s\S]*?^ {2}version: "([^"]+)"$[\s\S]*?^---$/m.exec(t)?.[1] ?? null, () => null),
+  ]).then(([ag, skill]) => ({ ag, skill }));
+  return versions;
+}

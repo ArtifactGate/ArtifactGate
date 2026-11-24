@@ -57,6 +57,12 @@ describe('serveContentFile', () => {
     expect(await (await serve('assets/app.css')).text()).toBe('h1{color:red}');
   });
 
+  it('non-HTML files allow any origin (sandboxed pages fetch them from origin "null"); HTML pages do not', async () => {
+    expect((await serve('assets/app.css')).headers.get('access-control-allow-origin')).toBe('*');
+    expect((await serve('')).headers.get('access-control-allow-origin')).toBeNull();
+    expect((await serve('', mdVersion, tok(mdVersion))).headers.get('access-control-allow-origin')).toBeNull();
+  });
+
   it('markdown with a mermaid block loads mermaid from the app host', async () => {
     const md = await publishArtifact(ctx, { userId: 'm' }, { entityId: 'e1', projectId: 'p1', title: 'Flow', kind: 'markdown', files: [{ path: 'index.md', content: '```mermaid\ngraph TD; A-->B\n```', encoding: 'utf8' }] });
     const body = await (await serve('index.md', md.version.id)).text();

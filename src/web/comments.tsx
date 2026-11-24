@@ -15,7 +15,7 @@ import type { ActionState } from './actions';
 import { pageUrl, tokenExpiry, type PageTitles } from './pages';
 import { parseOpenMessage, parseRegionMessage, parseSelectionMessage } from './selection';
 import { ActionForm } from './ui';
-import { FRAME_ID, frameWindow, PagesSidebar, ShowToolbarButton } from './viewer-chrome';
+import { FRAME_ID, frameWindow, PagesSidebar } from './viewer-chrome';
 
 
 const FRAME_REFRESH_AFTER_S = 11 * 3600;
@@ -202,7 +202,6 @@ export function ViewerBody({ frameSrc, title, openLink, pages, pageTitles, initi
             referrerPolicy="no-referrer"
           />
         )}
-        <ShowToolbarButton />
         {newer && (
           <a href={`?v=${newer}`} className="absolute top-3 right-3 z-10 rounded-full border bg-background/95 px-3 py-1.5 text-sm font-medium shadow-md backdrop-blur hover:bg-accent">
             v{newer} is available · Show

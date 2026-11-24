@@ -1,7 +1,7 @@
 'use client';
 
 import { createContext, useContext, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
-import { ChevronUpIcon, FileTextIcon, FolderIcon, MaximizeIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, PanelTopOpenIcon, PrinterIcon } from 'lucide-react';
+import { ChevronDownIcon, ChevronUpIcon, FileTextIcon, FolderIcon, MaximizeIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, PrinterIcon } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
@@ -17,62 +17,104 @@ export const frameElement = (): HTMLIFrameElement | null =>
   [...document.querySelectorAll<HTMLIFrameElement>(`iframe#${FRAME_ID}`)].find((f) => f.getClientRects().length > 0) ?? null;
 export const frameWindow = (): Window | null => frameElement()?.contentWindow ?? null;
 
-type Chrome = { collapsed: boolean; setCollapsed: (v: boolean) => void };
-const ChromeCtx = createContext<Chrome>({ collapsed: false, setCollapsed: () => {} });
+/**
+ * A yes/no choice remembered per browser in localStorage, read through useSyncExternalStore (best effort: private
+ * mode or blocked storage → not remembered). Other tabs follow through the `storage` event.
+ */
+function storedFlag(key: string) {
+  const listeners = new Set<() => void>();
+  return {
+    subscribe: (cb: () => void) => {
+      listeners.add(cb);
+      window.addEventListener('storage', cb);
+      return () => { listeners.delete(cb); window.removeEventListener('storage', cb); };
+    },
+    read: (): boolean | null => {
+      try {
+        const v = localStorage.getItem(key);
+        return v === null ? null : v === '1';
+      } catch {
+        return null;
+      }
+    },
+    write: (v: boolean) => {
+      try { localStorage.setItem(key, v ? '1' : '0'); } catch { /* not remembered */ }
+      listeners.forEach((cb) => cb());
+    },
+  };
+}
 
-const COLLAPSE_AFTER = 80; // px scrolled down before the toolbar tucks away
-const TOP = 8; // back at the top → show it again
+const toolbarOpen = storedFlag('ag:toolbar-open');
+const TOOLBAR_ID = 'viewer-toolbar';
+
+type Chrome = { collapsed: boolean; setOpen: (v: boolean) => void };
+const ChromeCtx = createContext<Chrome>({ collapsed: true, setOpen: () => {} });
+
+const COLLAPSE_AFTER = 80; // px scrolled down before an open toolbar tucks away
+const TOP = 8; // back at the top → an open toolbar comes back
 
 /**
- * Viewer toolbar state: starts expanded, collapses into a floating button once the reader scrolls down
- * inside the artifact, and comes back at the top or on click. Scroll positions come from the bridge script
- * in the frame; accepted only from our own frame and validated (the frame runs untrusted code).
+ * Viewer toolbar state. Collapsed by default (a one-line strip: title, Comments, "Show toolbar"); the reader's
+ * choice is remembered per browser. An open toolbar still tucks away while the reader scrolls down inside the
+ * artifact and comes back at the top. Scroll positions come from the bridge script in the frame; accepted only from
+ * our own frame and validated (the frame runs untrusted code). The server renders it collapsed, so hydration matches.
  */
 export function ChromeProvider({ children }: { children: ReactNode }) {
-  const [collapsed, setCollapsed] = useState(false);
+  const open = useSyncExternalStore(toolbarOpen.subscribe, toolbarOpen.read, () => null) ?? false;
+  const [scrolledAway, setScrolledAway] = useState(false);
   const last = useRef(0);
   useEffect(() => {
     const onMessage = (e: MessageEvent) => {
       if (e.source !== frameWindow()) return;
       const y = parseScrollMessage(e.data);
       if (y === null) return;
-      if (y <= TOP) setCollapsed(false);
-      else if (y > last.current && y > COLLAPSE_AFTER) setCollapsed(true);
+      if (y <= TOP) setScrolledAway(false);
+      else if (y > last.current && y > COLLAPSE_AFTER) setScrolledAway(true);
       last.current = y;
     };
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
   }, []);
-  return <ChromeCtx.Provider value={{ collapsed, setCollapsed }}>{children}</ChromeCtx.Provider>;
+  const setOpen = (v: boolean) => {
+    setScrolledAway(false);
+    toolbarOpen.write(v);
+  };
+  return <ChromeCtx.Provider value={{ collapsed: !open || scrolledAway, setOpen }}>{children}</ChromeCtx.Provider>;
 }
 
-/** The toolbar area. Kept mounted while collapsed (hidden), so open popovers/forms keep their state. */
-export function ViewerToolbar({ children }: { children: ReactNode }) {
-  const { collapsed } = useContext(ChromeCtx);
-  return <div hidden={collapsed} className="border-b bg-background">{children}</div>;
-}
-
-export function CollapseToolbarButton() {
-  const { setCollapsed } = useContext(ChromeCtx);
+/**
+ * The toolbar, or (collapsed) a one-line strip with `summary` (title) and `pinned` (actions kept in reach) next to a
+ * labelled "Show toolbar" in the same spot as "Hide toolbar". The full toolbar stays mounted while collapsed
+ * (hidden), so open popovers/forms keep their state.
+ */
+export function ViewerToolbar({ summary, pinned, children }: { summary: ReactNode; pinned?: ReactNode; children: ReactNode }) {
+  const { collapsed, setOpen } = useContext(ChromeCtx);
   return (
-    <Button variant="ghost" size="icon-sm" aria-label="Hide toolbar" title="Hide toolbar" onClick={() => setCollapsed(true)}><ChevronUpIcon /></Button>
+    <>
+      {collapsed && (
+        <div className="border-b bg-background">
+          <div className="mx-auto flex max-w-5xl items-center justify-between gap-3 px-4 py-1.5">
+            <div className="flex min-w-0 items-center gap-2">{summary}</div>
+            <div className="flex shrink-0 items-center gap-2">
+              {pinned}
+              <Button variant="outline" size="sm" aria-expanded={false} aria-controls={TOOLBAR_ID} onClick={() => setOpen(true)}>
+                <ChevronDownIcon />Show toolbar
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+      <div id={TOOLBAR_ID} hidden={collapsed} className="border-b bg-background">{children}</div>
+    </>
   );
 }
 
-/** Floating button over the artifact that brings the toolbar back. */
-export function ShowToolbarButton() {
-  const { collapsed, setCollapsed } = useContext(ChromeCtx);
-  if (!collapsed) return null;
+/** Top-right of the open toolbar: the same spot and wording as the collapsed strip's "Show toolbar". */
+export function CollapseToolbarButton() {
+  const { setOpen } = useContext(ChromeCtx);
   return (
-    <Button
-      variant="outline"
-      size="icon"
-      aria-label="Show toolbar"
-      title="Show toolbar"
-      onClick={() => setCollapsed(false)}
-      className="absolute right-4 bottom-4 z-10 rounded-full bg-background/90 shadow-md backdrop-blur"
-    >
-      <PanelTopOpenIcon />
+    <Button variant="outline" size="sm" className="shrink-0" aria-expanded aria-controls={TOOLBAR_ID} onClick={() => setOpen(false)}>
+      <ChevronUpIcon />Hide toolbar
     </Button>
   );
 }
@@ -101,26 +143,7 @@ const subscribeNarrow = (cb: () => void) => {
   m.addEventListener('change', cb);
   return () => m.removeEventListener('change', cb);
 };
-const OPEN_KEY = 'ag:pages-open';
-// The wide-screen open/closed choice, remembered per browser (best effort: private mode or blocked storage → not remembered).
-const openListeners = new Set<() => void>();
-const subscribeOpen = (cb: () => void) => {
-  openListeners.add(cb);
-  window.addEventListener('storage', cb); // other tabs
-  return () => { openListeners.delete(cb); window.removeEventListener('storage', cb); };
-};
-const readOpen = (): boolean | null => {
-  try {
-    const v = localStorage.getItem(OPEN_KEY);
-    return v === null ? null : v === '1';
-  } catch {
-    return null;
-  }
-};
-const writeOpen = (v: boolean) => {
-  try { localStorage.setItem(OPEN_KEY, v ? '1' : '0'); } catch { /* not remembered */ }
-  openListeners.forEach((cb) => cb());
-};
+const pagesOpen = storedFlag('ag:pages-open'); // the wide-screen open/closed choice
 
 /**
  * Pages of a multi-file artifact as a left sidebar (entry first, folders grouped). Hidden, it leaves a floating
@@ -146,7 +169,7 @@ export function PagesSidebar({ pages, frameSrc, titles = {}, initial }: { pages:
   }, [current, pages, home]);
   // Server render counts as narrow (closed), so hydration never mismatches; the client then follows the real width.
   const narrow = useSyncExternalStore(subscribeNarrow, () => window.matchMedia(NARROW).matches, () => true);
-  const stored = useSyncExternalStore(subscribeOpen, readOpen, () => null); // wide screens: the remembered choice
+  const stored = useSyncExternalStore(pagesOpen.subscribe, pagesOpen.read, () => null); // wide screens: the remembered choice
   const [overlay, setOverlay] = useState(false); // narrow screens: open over the artifact, never remembered
   // Crossing the breakpoint drops the overlay state (React's "adjust state on change" pattern, no effect).
   const [wasNarrow, setWasNarrow] = useState(narrow);
@@ -162,7 +185,7 @@ export function PagesSidebar({ pages, frameSrc, titles = {}, initial }: { pages:
   const setOpen = (v: boolean) => {
     focusNext.current = v ? 'list' : 'button';
     if (narrow) setOverlay(v);
-    else writeOpen(v);
+    else pagesOpen.write(v);
   };
   useEffect(() => {
     const target = focusNext.current;

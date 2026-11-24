@@ -15,6 +15,7 @@ import { entryPath, isTextPath } from '@/domain/paths';
 import { createProject, listProjects, renameProject, resolveProject, setProjectArchived } from '@/domain/projects';
 import { LIMITS, limitsFor } from '@/ops/rate-limit';
 import { omniSearch } from '@/domain/search';
+import { clientVersions } from '@/content/downloads';
 
 const fileSchema = z.object({
   path: z.string().describe('Relative path, e.g. index.html or assets/app.css'),
@@ -145,14 +146,19 @@ export function buildMcpServer(ctx: Ctx, actor: Actor): McpServer {
   }));
 
   server.registerTool('capabilities', {
-    description: 'What this server accepts: upload size limit, artifact kinds, rate limits, the tool families it has, and your token\'s scope. Call it once before large or unusual publishes.',
+    description: 'What this server accepts: upload size limit, artifact kinds, rate limits, the tool families it has, your token\'s scope, and the latest `ag` CLI and skill versions (clients). Call it once per session: before large or unusual publishes, and to check your skill is current.',
     inputSchema: {},
   }, run(async () => ({
     max_upload_bytes: ctx.config.maxUploadBytes,
     kinds: { html: 'site with index.html', markdown: 'site with index.md', file: 'exactly one file of any type (images, PDF, audio, video in the browser; others as a download)' },
     rate_limits: { calls_per_minute_per_token: LIMITS.mcpPerToken.max, publishes_per_minute_per_user: LIMITS.publishPerUser.max },
-    tools: ['comments', 'feedback_dispatch', 'tags', 'search', 'version_diff', 'expected_version'],
+    tools: ['comments', 'feedback_dispatch', 'tags', 'search', 'version_diff', 'expected_version', 'partial_update'],
     token: { scope: actor.tokenScope ?? null, entity_narrowed: !!actor.tokenEntityId, project_narrowed: !!actor.tokenProjectId },
+    // Latest client files on this server: an older `ag` or skill should be downloaded again.
+    clients: await clientVersions().then((v) => ({
+      ag: { version: v.ag, download: `${ctx.config.appUrl}/downloads/ag.mjs` },
+      skill: { version: v.skill, download: `${ctx.config.appUrl}/downloads/SKILL.md` },
+    })),
   })));
 
   server.registerTool('rename_project', {
@@ -218,10 +224,15 @@ export function buildMcpServer(ctx: Ctx, actor: Actor): McpServer {
   const expectedVersion = z.number().int().positive().optional()
     .describe('Refuse (conflict) unless this is still the latest version number — set it when others may publish too');
 
+  const partial = {
+    partial: z.boolean().optional().describe('Keep the current files you do not send: sent files replace or add paths (e.g. only data.json of a daily report)'),
+    remove: z.array(z.string()).optional().describe('With partial: paths to drop from the new version'),
+  };
+
   server.registerTool('update_artifact', {
-    description: 'Publish a new version of an existing artifact. Old versions are kept.',
+    description: 'Publish a new version of an existing artifact. Old versions are kept. By default the new version holds exactly the files sent; with partial: true, only changed files need sending.',
     inputSchema: {
-      artifact_id: z.string(), ...body, expected_version: expectedVersion,
+      artifact_id: z.string(), ...body, expected_version: expectedVersion, ...partial,
       path: z.string().optional().describe('Kind "file" with `content`: the file name for it (default: the current name). ag update sends it'),
     },
   }, run(async (a) => {
@@ -230,12 +241,14 @@ export function buildMcpServer(ctx: Ctx, actor: Actor): McpServer {
     // A `file` artifact updated with text `content` keeps its file name (e.g. `ag update` with a .txt or .csv).
     const files = artifact.kind === 'file' && a.content !== undefined && a.files === undefined
       ? [{ path: fileUpdatePath(a.path, current[0]?.path), content: a.content, encoding: 'utf8' as const }]
-      : toFiles(artifact.kind, a);
+      : a.partial && a.content === undefined && a.files === undefined ? [] // only removing
+        : toFiles(artifact.kind, a);
     return doUpdate(a, files);
   }));
 
-  async function doUpdate(a: { artifact_id: string; message?: string; expected_version?: number }, files: FileInput[], onCommit?: OnCommit) {
-    const version = await updateArtifact(ctx, actor, { artifactId: a.artifact_id, files, message: a.message, expectedVersion: a.expected_version, onCommit });
+  type UpdateArgs = { artifact_id: string; message?: string; expected_version?: number; partial?: boolean; remove?: string[] };
+  async function doUpdate(a: UpdateArgs, files: FileInput[], onCommit?: OnCommit) {
+    const version = await updateArtifact(ctx, actor, { artifactId: a.artifact_id, files, partial: a.partial, remove: a.remove, message: a.message, expectedVersion: a.expected_version, onCommit });
     return { artifact_id: a.artifact_id, version: version.number, url: await artifactUrlById(a.artifact_id) };
   }
 
@@ -246,7 +259,7 @@ export function buildMcpServer(ctx: Ctx, actor: Actor): McpServer {
     inputSchema: {
       entity: z.string().optional(), project: z.string().optional(), title: z.string().optional(), kind: z.enum(['html', 'markdown', 'file']).optional(),
       tags: z.array(z.string()).optional(), artifact_id: z.string().optional().describe('Set for a new version of this artifact instead of a new artifact'),
-      expected_version: expectedVersion, message: z.string().optional().describe('Version note'),
+      expected_version: expectedVersion, message: z.string().optional().describe('Version note'), ...partial,
       files: z.array(stagedFile), idempotency_key: z.string().optional().describe('8-128 characters; the same key with the same request returns the same upload'),
     },
   }, run(async (a) => {
@@ -256,9 +269,10 @@ export function buildMcpServer(ctx: Ctx, actor: Actor): McpServer {
     if (a.artifact_id) {
       if (a.entity || a.project || a.title || a.kind || a.tags) throw new InvalidInput('with artifact_id, leave out entity, project, title, kind and tags');
       const { artifact } = await getArtifact(ctx, actor, { artifactId: a.artifact_id });
-      target = { mode: 'update', artifactId: artifact.id, kind: artifact.kind };
-      request = { artifact_id: artifact.id, message: a.message, expected_version: a.expected_version };
+      target = { mode: 'update', artifactId: artifact.id, kind: artifact.kind, partial: a.partial };
+      request = { artifact_id: artifact.id, message: a.message, expected_version: a.expected_version, partial: a.partial, remove: a.remove };
     } else {
+      if (a.partial || a.remove) throw new InvalidInput('partial and remove need artifact_id (a new version)');
       if (!a.entity || !a.title || !a.kind) throw new InvalidInput('a new artifact needs entity, title and kind (or pass artifact_id for a new version)');
       if (!a.title.trim()) throw new InvalidInput('title required', 'title');
       const e = await resolveEntity(ctx, actor, a.entity);
@@ -295,7 +309,7 @@ export function buildMcpServer(ctx: Ctx, actor: Actor): McpServer {
     let result;
     try {
       result = claim.target.mode === 'update'
-        ? await doUpdate(claim.request as { artifact_id: string; message?: string; expected_version?: number }, claim.files, commitHook(a.upload_id))
+        ? await doUpdate(claim.request as UpdateArgs, claim.files, commitHook(a.upload_id))
         : await doPublish(claim.request as PublishArgs, claim.files, commitHook(a.upload_id));
     } catch (e) {
       // Published but something after it failed (tags, url): the upload stays committed, a retry returns the result.
