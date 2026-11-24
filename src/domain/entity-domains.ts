@@ -5,6 +5,7 @@ import { downgradeOwnerShares, requireEntityAdmin } from './entities';
 import { InvalidInput, NotFound } from './errors';
 import { requireInstanceAdmin } from './users';
 import { GOOGLE_ISSUER } from '@/jobs/group-sync';
+import { insertIfAbsent } from '@/db/portable';
 
 const DOMAIN = /^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
 // Consumer Google mail: no Workspace hd claim, so these could never match anyway; refuse to make that explicit.
@@ -26,9 +27,8 @@ export async function linkDomain(ctx: Ctx, actor: Actor, entityId: string, raw: 
   const domain = normalize(raw);
   if (!(await ctx.db.selectFrom('entities').select('id').where('id', '=', entityId).executeTakeFirst())) throw new NotFound('entity');
   await ctx.db.transaction().execute(async (trx) => {
-    const r = await trx.insertInto('entity_domains').values({ entity_id: entityId, domain, created_by: actor.userId, created_at: new Date().toISOString() })
-      .onConflict((oc) => oc.columns(['entity_id', 'domain']).doNothing()).returning('domain').executeTakeFirst();
-    if (r) await recordAudit(ctx, { actor, action: 'entity.domain_linked', targetType: 'entity', targetId: entityId, entityId, metadata: { domain } }, trx);
+    const linked = await insertIfAbsent(trx, trx.insertInto('entity_domains').values({ entity_id: entityId, domain, created_by: actor.userId, created_at: new Date().toISOString() }), ['entity_id', 'domain']);
+    if (linked) await recordAudit(ctx, { actor, action: 'entity.domain_linked', targetType: 'entity', targetId: entityId, entityId, metadata: { domain } }, trx);
   });
 }
 

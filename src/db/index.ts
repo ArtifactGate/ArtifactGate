@@ -5,6 +5,7 @@ import path from 'node:path';
 import Database from 'better-sqlite3';
 import type { Config } from '@/config';
 import type { DB } from './types';
+import { createMysqlDb } from './mysql';
 
 /** Called when an idle pooled Postgres connection fails (server restart, network drop). */
 export type PoolErrorHandler = (err: Error) => void;
@@ -24,6 +25,7 @@ export function createDb(cfg: Config['db'], opts: { onPoolError?: PoolErrorHandl
   if (cfg.dialect === 'postgres') {
     return new Kysely<DB>({ dialect: new PostgresDialect({ pool: createPgPool(cfg.url, opts.onPoolError) }) });
   }
+  if (cfg.dialect === 'mysql') return createMysqlDb(cfg.url);
   const file = cfg.url.replace(/^file:/, '');
   if (file !== ':memory:') fs.mkdirSync(path.dirname(path.resolve(file)), { recursive: true });
   const sqlite = new Database(file);

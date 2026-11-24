@@ -25,15 +25,15 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- if lt (len ($sv.APP_SECRET | default "")) 32 -}}
 {{- fail "set secret.values.APP_SECRET (32+ random bytes: openssl rand -base64 48) or secret.existingSecret" -}}
 {{- end -}}
-{{- if and (eq .Values.database.dialect "postgres") (not $sv.DATABASE_URL) -}}
-{{- fail "database.dialect=postgres needs secret.values.DATABASE_URL (postgres://user:pass@host:5432/db)" -}}
+{{- if and (ne .Values.database.dialect "sqlite") (not $sv.DATABASE_URL) -}}
+{{- fail (printf "database.dialect=%s needs secret.values.DATABASE_URL (%s://user:pass@host:%s/db)" .Values.database.dialect .Values.database.dialect (ternary "3306" "5432" (eq .Values.database.dialect "mysql"))) -}}
 {{- end -}}
 {{- if and (eq .Values.storage.driver "s3") (not $sv.S3_SECRET_ACCESS_KEY) -}}
 {{- fail "storage.driver=s3 needs secret.values.S3_SECRET_ACCESS_KEY" -}}
 {{- end -}}
 {{- end -}}
 {{- if and (include "ag.needsVolume" .) (not .Values.persistence.enabled) -}}
-{{- fail "sqlite or local storage keeps data on /data: enable persistence (or use postgres + s3)" -}}
+{{- fail "sqlite or local storage keeps data on /data: enable persistence (or use postgres/mysql + s3)" -}}
 {{- end -}}
 {{- if and (eq .Values.storage.driver "s3") (or (not $s3.endpoint) (not $s3.bucket) (not $s3.accessKeyId)) -}}
 {{- fail "storage.driver=s3 needs storage.s3.endpoint, bucket and accessKeyId (S3_SECRET_ACCESS_KEY goes in the secret)" -}}

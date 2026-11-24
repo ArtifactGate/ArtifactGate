@@ -11,6 +11,13 @@ describe('CI and image pins', () => {
     expect(ci).toBe(compose);
   });
 
+  it.each([['mysql', 'docker-compose.mysql.yml'], ['mariadb', 'docker-compose.mariadb.yml']])("CI's %s service uses the same pinned image as %s", (name, file) => {
+    const re = new RegExp(`image:\\s*(${name}:\\S+)`);
+    const ci = read('.github/workflows/ci.yml').match(re)?.[1];
+    expect(ci).toMatch(/@sha256:[0-9a-f]{64}$/);
+    expect(ci).toBe(read(file).match(re)?.[1]);
+  });
+
   it('the Dockerfile installs the pnpm version package.json pins, not a copy of it', () => {
     expect(JSON.parse(read('package.json')).packageManager).toMatch(/^pnpm@\d+\.\d+\.\d+$/);
     expect(read('Dockerfile')).not.toMatch(/pnpm@\d/);

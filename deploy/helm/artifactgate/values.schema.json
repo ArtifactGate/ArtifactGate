@@ -5,7 +5,7 @@
   "properties": {
     "appUrl": { "type": "string", "pattern": "^(https?://[^/:]+(:[0-9]+)?)?$" },
     "contentDomain": { "type": "string", "pattern": "^([a-z0-9.-]+)?$" },
-    "database": { "type": "object", "properties": { "dialect": { "enum": ["sqlite", "postgres"] } } },
+    "database": { "type": "object", "properties": { "dialect": { "enum": ["sqlite", "postgres", "mysql"] } } },
     "storage": {
       "type": "object",
       "properties": {

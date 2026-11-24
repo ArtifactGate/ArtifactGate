@@ -199,7 +199,7 @@ describe('user admin', () => {
  * holds its lock for a moment; the call under test must wait for it and then refuse (without the row lock it reads the
  * stale count, passes, and leaves nobody in charge). SQLite serializes writers, so this only runs on Postgres.
  */
-describe.skipIf(process.env.TEST_DB_DIALECT !== 'postgres')('last admin/owner guards hold under concurrency (postgres)', () => {
+describe.skipIf(process.env.TEST_DB_DIALECT !== 'postgres' && process.env.TEST_DB_DIALECT !== 'mysql')('last admin/owner guards hold under concurrency (postgres, mysql)', () => {
   const holdThen = async (ctx: Awaited<ReturnType<typeof setup>>['ctx'], lock: (trx: Transaction<DB>) => Promise<void>, under: () => Promise<unknown>) => {
     let release!: () => void;
     const held = new Promise<void>((r) => (release = r));

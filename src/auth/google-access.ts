@@ -3,6 +3,7 @@ import { SYSTEM, type Ctx } from '@/domain/ctx';
 import { getDirectory } from '@/google/directory';
 import { GOOGLE_ISSUER, reconcileTarget } from '@/jobs/group-sync';
 import type { LoginClaims } from './oidc';
+import { insertIfAbsent } from '@/db/portable';
 
 /**
  * grants: fresh answers from Google. cachedGrantIds: grants Google didn't answer for in time whose last sync already
@@ -70,9 +71,8 @@ export async function applyGoogleAccess(ctx: Ctx, userId: string, claims: LoginC
         .onConflict((oc) => oc.columns(['grant_id', 'subject']).doUpdateSet({ email, member: g.member ? 1 : 0, checked_at: now })).execute();
     }
     for (const entityId of access.domainEntityIds) {
-      const r = await trx.insertInto('entity_members').values({ entity_id: entityId, user_id: userId, role: 'member', source: 'domain', created_at: now })
-        .onConflict((oc) => oc.columns(['entity_id', 'user_id']).doNothing()).returning('user_id').executeTakeFirst();
-      if (r) await recordAudit(ctx, { actor: SYSTEM, action: 'entity.domain_joined', targetType: 'user', targetId: userId, entityId, metadata: { domain: claims.hd } }, trx);
+      const added = await insertIfAbsent(trx, trx.insertInto('entity_members').values({ entity_id: entityId, user_id: userId, role: 'member', source: 'domain', created_at: now }), ['entity_id', 'user_id']);
+      if (added) await recordAudit(ctx, { actor: SYSTEM, action: 'entity.domain_joined', targetType: 'user', targetId: userId, entityId, metadata: { domain: claims.hd } }, trx);
     }
     // Every target this account touches: grants just answered plus any whose cache lists it.
     const targets = await trx.selectFrom('group_grants as g').select(['g.scope', 'g.target_id'])

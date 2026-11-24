@@ -5,6 +5,7 @@ import type { Transaction } from 'kysely';
 import type { DB } from '@/db/types';
 import { recordAudit } from '@/domain/audit';
 import { insertApiToken } from './tokens';
+import { claimRow } from '@/db/portable';
 
 /**
  * OAuth 2.1 authorization server for MCP clients (MCP authorization spec): RFC 9728 protected-resource metadata,
@@ -210,8 +211,11 @@ export async function tokenRequest(ctx: Ctx, form: Record<string, unknown>): Pro
     const bad = () => new OAuthError('invalid_grant', 'invalid, expired or already used code');
     // Burn first, check after: a wrong verifier can't be retried (codes are single-use).
     const now = new Date().toISOString();
-    const row = await ctx.db.updateTable('oauth_codes').set({ used_at: now }).where('code_hash', '=', hash(code)).where('used_at', 'is', null).where('expires_at', '>', now)
-      .returning(['client_id', 'user_id', 'redirect_uri', 'challenge', 'scope']).executeTakeFirst();
+    const row = await claimRow(
+      () => ctx.db.selectFrom('oauth_codes').select(['client_id', 'user_id', 'redirect_uri', 'challenge', 'scope'])
+        .where('code_hash', '=', hash(code)).where('used_at', 'is', null).where('expires_at', '>', now).executeTakeFirst(),
+      () => ctx.db.updateTable('oauth_codes').set({ used_at: now }).where('code_hash', '=', hash(code)).where('used_at', 'is', null).where('expires_at', '>', now).executeTakeFirst(),
+    );
     if (!row) {
       // A code that already bought tokens came back: someone else has it. Revoke what it bought (OAuth 2.1 §4.1.3).
       const spent = await ctx.db.selectFrom('oauth_codes').select('family_id').where('code_hash', '=', hash(code)).executeTakeFirst();

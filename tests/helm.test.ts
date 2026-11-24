@@ -89,6 +89,8 @@ describe('helm chart', () => {
     expect(fails(...base, '--set', 'storage.driver=s3')).toMatch(/S3_SECRET_ACCESS_KEY|storage.s3.endpoint/);
     expect(fails(...base, '--set', 'storage.driver=s3', '--set', 'secret.values.S3_SECRET_ACCESS_KEY=s')).toMatch(/storage.s3.endpoint/);
     expect(fails(...base, '--set', 'database.dialect=postgres')).toMatch(/DATABASE_URL/);
+    expect(fails(...base, '--set', 'database.dialect=mysql')).toMatch(/mysql:\/\/user:pass@host:3306/);
+    expect(fails(...base, '--set', 'database.dialect=oracle')).toMatch(/dialect/);
     expect(fails('--set', 'appUrl=https://ag.example.com', '--set', 'contentDomain=c.example.net', '--set', 'secret.values.APP_SECRET=short')).toMatch(/32\+ random bytes/);
     expect(fails(...base, '--set', 'persistence.enabled=false')).toMatch(/enable persistence/);
     expect(fails(...base, '--set', 'database.dialect=mysql')).toMatch(/dialect/);

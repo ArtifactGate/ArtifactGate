@@ -3,6 +3,7 @@ import type { DB } from '@/db/types';
 import { recordAudit } from './audit';
 import { SYSTEM, type Ctx } from './ctx';
 import { getSetting } from './instance-settings';
+import { insertIfAbsent } from '@/db/portable';
 
 /** instance_settings keys for the built-in guides (written by src/jobs/builtin-docs.ts). */
 export const DOCS_KEYS = {
@@ -18,10 +19,9 @@ export async function shareUserGuide(ctx: Ctx, trx: Transaction<DB>, userId: str
   if (!projectId || !guideId) return;
   const live = await trx.selectFrom('artifacts').select('id').where('id', '=', guideId).where('deleted_at', 'is', null).executeTakeFirst();
   if (!live) return;
-  const r = await trx.insertInto('share_members')
-    .values({ target_type: 'project', target_id: projectId, user_id: userId, role: 'viewer', source: 'builtin', created_at: new Date().toISOString() })
-    .onConflict((oc) => oc.columns(['target_type', 'target_id', 'user_id']).doNothing()).executeTakeFirst();
-  if (Number(r.numInsertedOrUpdatedRows ?? 0) > 0) await auditGuideShare(ctx, trx, projectId, [userId]);
+  const shared = await insertIfAbsent(trx, trx.insertInto('share_members')
+    .values({ target_type: 'project', target_id: projectId, user_id: userId, role: 'viewer', source: 'builtin', created_at: new Date().toISOString() }), ['target_type', 'target_id', 'user_id']);
+  if (shared) await auditGuideShare(ctx, trx, projectId, [userId]);
 }
 
 /** Built-in shares are access grants like any other: one `share.builtin` event per batch, with who got it. */

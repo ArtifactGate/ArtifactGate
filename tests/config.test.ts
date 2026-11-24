@@ -47,8 +47,12 @@ describe('loadConfig', () => {
     expect(() => loadConfig({ ...base, APP_SECRET: 'short' })).toThrow(/APP_SECRET/);
   });
 
-  it('rejects DB_DIALECT=mysql with message naming allowed values', () => {
-    expect(() => loadConfig({ ...base, DB_DIALECT: 'mysql' })).toThrow(/postgres.*sqlite/);
+  it('rejects DB_DIALECT=oracle with message naming allowed values', () => {
+    expect(() => loadConfig({ ...base, DB_DIALECT: 'oracle' })).toThrow(/postgres, mysql .* or sqlite/);
+  });
+
+  it('accepts DB_DIALECT=mysql (MySQL and MariaDB)', () => {
+    expect(loadConfig({ ...base, DB_DIALECT: 'mysql', DATABASE_URL: 'mysql://u:p@db:3306/ag' }).db).toEqual({ dialect: 'mysql', url: 'mysql://u:p@db:3306/ag' });
   });
 
   it('defaults maxUploadBytes to 26214400 and auditRetentionDays to 365', () => {
@@ -59,7 +63,7 @@ describe('loadConfig', () => {
 
   it('collects multiple errors in one ConfigError', () => {
     try {
-      loadConfig({ ...base, APP_SECRET: 'short', DB_DIALECT: 'mysql', APP_URL: undefined });
+      loadConfig({ ...base, APP_SECRET: 'short', DB_DIALECT: 'oracle', APP_URL: undefined });
       throw new Error('should throw');
     } catch (e) {
       expect(e).toBeInstanceOf(ConfigError);

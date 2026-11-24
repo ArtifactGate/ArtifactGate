@@ -43,6 +43,43 @@ jobs:
       - run: pnpm exec playwright install --with-deps chromium
       - run: pnpm e2e
 
+  # The same suite on MySQL and MariaDB (DB_DIALECT=mysql). Images must equal docker-compose.mysql.yml /
+  # docker-compose.mariadb.yml (Dependabot bumps those; tests/ci.test.ts fails until these match).
+  test-mysql:
+    runs-on: ubuntu-26.04
+    strategy:
+      fail-fast: false
+      matrix:
+        db:
+          - image: mysql:8.4@sha256:8c233bad33d520a7aae1c1e619c3a9775f4a1ba2d463d692fada04ec7f40be00
+            health: mysqladmin ping -h 127.0.0.1 -uroot -proot
+          - image: mariadb:11.8@sha256:e1d5495f445654134f226f55a41ce0da227116f6f27f283101f405c794d841fc
+            health: healthcheck.sh --connect --innodb_initialized
+    services:
+      db:
+        image: ${{ matrix.db.image }}
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MARIADB_ROOT_PASSWORD: root
+        ports: ["3306:3306"]
+        options: >-
+          --health-cmd "${{ matrix.db.health }}" --health-interval 5s --health-timeout 5s --health-retries 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # The tests create one t_… database per worker; mysqldump/mysql run the backup round trip.
+      - run: sudo apt-get install -y -q default-mysql-client
+      - run: >-
+          mysql -h 127.0.0.1 -uroot -proot -e "create user 'artifactgate'@'%' identified by 'artifactgate';
+          grant all on \`t\\_%\`.* to 'artifactgate'@'%'; create database artifactgate_test character set utf8mb4 collate utf8mb4_bin;
+          grant all on artifactgate_test.* to 'artifactgate'@'%';"
+      - run: pnpm test:mysql
+
   image:
     # Publishes ghcr.io/<owner>/artifactgate (latest + sha-<short>) after tests pass on main. Never from PRs.
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'

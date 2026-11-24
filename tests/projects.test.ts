@@ -89,7 +89,7 @@ describe('archive', () => {
 });
 
 /** Archive vs a write already past its early check: the write must wait for the project lock and then be refused. */
-describe.skipIf(process.env.TEST_DB_DIALECT !== 'postgres')('archive races (postgres)', () => {
+describe.skipIf(process.env.TEST_DB_DIALECT !== 'postgres' && process.env.TEST_DB_DIALECT !== 'mysql')('archive races (postgres, mysql)', () => {
   it('a publish and an update that pass the early check while an archive commits are refused', async () => {
     const { artifact } = await publishArtifact(ctx, o, { entityId: 'e1', projectId: 'p1', title: 'existing', kind: 'html', files: html('a') });
     let release!: () => void;

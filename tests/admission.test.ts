@@ -117,7 +117,10 @@ describe('admitLogin', () => {
     expect(await admitLogin(ctx, { idpId: 'idp1', claims: claims({ emailVerified: false }) })).toEqual({ refused: 'denied' });
     expect(await admitLogin(ctx, { idpId: 'idp1', claims: claims({ email: undefined }) })).toEqual({ refused: 'denied' });
     expect(await ctx.db.selectFrom('users').select('id').where('email', '=', 'bob@x.com').execute()).toHaveLength(0);
-    const [r] = await audits(ctx, 'login.refused');
+    // Two refusals (no SQL order between them): the unverified one carries the email, the missing one doesn't.
+    const refused = await audits(ctx, 'login.refused');
+    expect(refused).toHaveLength(2);
+    const r = refused.find((a) => JSON.parse(a.metadata).email !== null)!;
     expect(r.actor_type).toBe('system');
     expect(JSON.parse(r.metadata)).toMatchObject({ reason: 'denied', issuer: ISS, email: 'bob@x.com' });
   });

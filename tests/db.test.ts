@@ -101,7 +101,7 @@ describe('password schema', () => {
     await db.insertInto('password_credentials').values({ user_id: 'u1', hash: 'h', pepper_version: 1, updated_at: now() }).execute();
     const tok = (id: string) => ({ id, user_id: 'u1', purpose: 'reset' as const, token_hash: 'th', expires_at: now(), used_at: null, created_at: now() });
     await db.insertInto('auth_tokens').values(tok('t1')).execute();
-    await expect(db.insertInto('auth_tokens').values(tok('t2')).execute()).rejects.toThrow(/unique/i);
+    await expect(db.insertInto('auth_tokens').values(tok('t2')).execute()).rejects.toThrow(/unique|duplicate entry/i);
     await db.deleteFrom('artifacts').execute();
     await db.deleteFrom('entities').execute();
     await db.deleteFrom('users').where('id', '=', 'u1').execute();
@@ -132,7 +132,7 @@ describe('group schema', () => {
       last_synced_at: null, last_error: null,
     }).execute();
     await grant('g1');
-    await expect(grant('g2')).rejects.toThrow(/unique/i);
+    await expect(grant('g2')).rejects.toThrow(/unique|duplicate entry/i);
     await db.insertInto('group_grant_members').values({ grant_id: 'g1', subject: 's1', email: 'a@x.com', checked_at: now() }).execute();
     await db.insertInto('entity_domains').values({ entity_id: 'e1', domain: 'x.com', created_by: 'u1', created_at: now() }).execute();
     expect(Number((await db.selectFrom('group_grants').select('failures').executeTakeFirstOrThrow()).failures)).toBe(0);

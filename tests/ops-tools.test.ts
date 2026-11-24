@@ -8,7 +8,8 @@ import { createDb } from '@/db';
 import { publishArtifact } from '@/domain/artifacts';
 import { checkIntegrity } from '@/jobs/integrity';
 import { supportBundle } from '@/jobs/support-bundle';
-import { backup } from '@/jobs/backup';
+import { backup, restoreBackup } from '@/jobs/backup';
+import { sql } from 'kysely';
 import { createBlobStore } from '@/storage/local-blob-store';
 import { run, runRestore } from '../scripts/admin.mts';
 import { seed, testCtx } from './helpers/seed';
@@ -75,7 +76,7 @@ describe('backup / restore', () => {
     const dir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'ag-bk-')), 'b1');
     // A database that fails mid-backup (SQLite: the VACUUM; Postgres: the dump's connection settings).
     const db = new Proxy(ctx.db, { get: (t, k) => (k === 'getExecutor' ? () => { throw new Error('db down'); } : Reflect.get(t, k)) });
-    const broken = { ...ctx, db, config: { ...ctx.config, db: { ...ctx.config.db, url: ctx.config.db.dialect === 'postgres' ? 'not-a-url' : ctx.config.db.url } } };
+    const broken = { ...ctx, db, config: { ...ctx.config, db: { ...ctx.config.db, url: ctx.config.db.dialect === 'sqlite' ? ctx.config.db.url : 'not-a-url' } } };
     await expect(backup(broken, dir)).rejects.toThrow();
     expect(fs.existsSync(dir)).toBe(false);
   });
@@ -85,7 +86,7 @@ describe('backup / restore', () => {
     await expect(backup(ctx, dir)).rejects.toThrow(/EEXIST/);
   });
 
-  it.skipIf(process.env.TEST_DB_DIALECT === 'postgres')('SQLite: backup while running, lose everything, restore, check passes', async () => {
+  it.skipIf(!!process.env.TEST_DB_DIALECT && process.env.TEST_DB_DIALECT !== 'sqlite')('SQLite: backup while running, lose everything, restore, check passes', async () => {
     const a = await pub('Keep me', '<p>kept</p>');
     const dir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'ag-bk-')), 'b1');
     expect(await run(['backup', '--out', dir], ctx, io)).toBe(0);
@@ -114,5 +115,24 @@ describe('backup / restore', () => {
     const m = await backup(ctx, dir);
     expect(m).toMatchObject({ dialect: 'postgres', database: 'artifactgate.pgdump', files: 1 });
     expect(fs.readFileSync(path.join(dir, m.database)).subarray(0, 5).toString()).toBe('PGDMP'); // custom-format header
+  });
+
+  it.skipIf(process.env.TEST_DB_DIALECT !== 'mysql')('MySQL: backup with mysqldump, lose the tables, restore with mysql, data back', async () => {
+    const a = await pub('Keep me', '<p>kept</p>');
+    const dir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'ag-bk-')), 'b1');
+    const m = await backup(ctx, dir);
+    expect(m).toMatchObject({ dialect: 'mysql', database: 'artifactgate.mysql.sql', files: 1 });
+    const dump = fs.readFileSync(path.join(dir, m.database), 'utf8');
+    expect(dump).toContain('CREATE TABLE `artifacts`');
+    expect(dump).not.toContain('artifactgate:artifactgate'); // no credentials in the dump
+    // Disaster: every table gone, a stray table from "a newer version" left behind.
+    await sql`drop table artifact_search`.execute(ctx.db);
+    await sql`create table newer_feature (id varchar(10))`.execute(ctx.db);
+    await expect(restoreBackup(ctx.config, dir)).rejects.toThrow(/pass --force/);
+    await restoreBackup(ctx.config, dir, { force: true });
+    expect(await ctx.db.selectFrom('artifacts').select('title').where('id', '=', a.artifact.id).executeTakeFirst()).toEqual({ title: 'Keep me' });
+    const tables = (await sql<{ t: string }>`select table_name as t from information_schema.tables where table_schema = database()`.execute(ctx.db)).rows.map((r) => r.t);
+    expect(tables).toContain('artifact_search');
+    expect(tables).not.toContain('newer_feature');
   });
 });

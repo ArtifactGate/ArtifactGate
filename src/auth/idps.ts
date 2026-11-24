@@ -63,8 +63,9 @@ export async function updateIdp(ctx: Ctx, actor: AnyActor, id: string, patch: Pa
   if (patch.enabled !== undefined) set.enabled = patch.enabled ? 1 : 0;
   if (!Object.keys(set).length) return;
   await ctx.db.transaction().execute(async (trx) => {
-    const r = await trx.updateTable('identity_providers').set(set).where('id', '=', id).returning('issuer').executeTakeFirst();
+    const r = await trx.selectFrom('identity_providers').select('issuer').where('id', '=', id).executeTakeFirst();
     if (!r) throw new NotFound('identity provider');
+    await trx.updateTable('identity_providers').set(set).where('id', '=', id).execute();
     forgetProviderKeys(r.issuer);
     await recordAudit(ctx, { actor, action: 'idp.updated', targetType: 'idp', targetId: id, metadata: { fields: Object.keys(patch) } }, trx);
   });

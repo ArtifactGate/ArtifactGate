@@ -1,4 +1,3 @@
-import { sql } from 'kysely';
 import { buildSnippet, extractSearchText, isSearchableProsePath } from '@/content/search-text';
 import { listArtifacts } from './artifacts';
 import type { Actor, Ctx } from './ctx';
@@ -6,6 +5,7 @@ import { listEntities } from './entities';
 import { artifactPath, projectPath } from './locate';
 import { listProjects } from './projects';
 import { tagsFor } from './tags';
+import { likeContains } from '@/db/portable';
 
 export type TitleTier = 1 | 2 | 3 | 4;
 export type SearchTier = TitleTier | 5;
@@ -32,7 +32,6 @@ export type OmniSearchResult = {
 
 const WORD_SPLIT = /[\s\-_/.,:;()[\]"'“”‘’]+/;
 const isAscii = (s: string) => [...s].every((c) => c.charCodeAt(0) < 128);
-const escapeLike = (s: string) => s.replace(/[\\%_]/g, '\\$&');
 
 async function inChunks<T, R>(ids: T[], fn: (chunk: T[]) => Promise<R[]>, size = 400): Promise<R[]> {
   const out: R[] = [];
@@ -121,8 +120,7 @@ export async function searchArtifactBodies(ctx: Ctx, artifactIds: string[], quer
       .select(['artifact_id', 'body_text'])
       .where('artifact_id', 'in', chunk);
     if (ascii) {
-      const like = `%${escapeLike(qLower)}%`;
-      dbq = dbq.where((eb) => sql<boolean>`lower(${eb.ref('body_text')}) like ${like} escape '\\'`);
+      dbq = dbq.where((eb) => likeContains(eb.ref('body_text'), qLower));
     }
     return dbq.execute();
   });

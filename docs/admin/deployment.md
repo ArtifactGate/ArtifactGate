@@ -115,6 +115,7 @@ Artifacts are untrusted HTML written by agents, so they never run on the app's o
 
 - **SQLite** (`DB_DIALECT=sqlite`, `DATABASE_URL=file:./data/artifactgate.db`): fine for a team on one host.
 - **Postgres** (`DB_DIALECT=postgres`, `DATABASE_URL=postgres://user:pass@host:5432/db`).
+- **MySQL 8.0+ or MariaDB 10.11+** (`DB_DIALECT=mysql`, `DATABASE_URL=mysql://user:pass@host:3306/db`). Create the database as `utf8mb4` with the `utf8mb4_bin` collation (`create database artifactgate character set utf8mb4 collate utf8mb4_bin`) so names compare exactly, as on the other databases. Compose: `docker-compose.mysql.yml` or `docker-compose.mariadb.yml` next to `docker-compose.yml`. Backups use `mysqldump` (and restore `mysql`): install the MySQL/MariaDB client tools where `admin backup` runs.
 
 ## File storage
 

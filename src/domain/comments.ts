@@ -192,8 +192,13 @@ export async function resolveThreads(
   const now = new Date().toISOString();
   const resolved = await ctx.db.transaction().execute(async (trx) => {
     // Only still-open ones: a thread someone resolved meanwhile keeps its resolver and isn't counted or audited as ours.
-    const done = (await trx.updateTable('comments').set({ resolved_at: now, resolved_by: actor.userId })
-      .where('id', 'in', ids).where('resolved_at', 'is', null).returning('id').execute()).map((r) => r.id);
+    // One row at a time (no RETURNING on MySQL): each update says whether it was still open.
+    const done: string[] = [];
+    for (const id of ids) {
+      const r = await trx.updateTable('comments').set({ resolved_at: now, resolved_by: actor.userId })
+        .where('id', '=', id).where('resolved_at', 'is', null).executeTakeFirst();
+      if (Number(r.numUpdatedRows) === 1) done.push(id);
+    }
     await recordAuditMany(ctx, done.map((id) => ({ actor, action: 'comment.resolved', targetType: 'comment', targetId: id, entityId, metadata: { bulk: true } })), trx);
     return done;
   });

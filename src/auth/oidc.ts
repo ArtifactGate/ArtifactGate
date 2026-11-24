@@ -4,6 +4,7 @@ import { getIdpWithSecret } from '@/auth/idps';
 import { jwksByIssuer } from '@/auth/jwks-cache';
 import { cookieHeader } from '@/auth/sessions';
 import type { Ctx } from '@/domain/ctx';
+import { claimRow } from '@/db/portable';
 
 export type LoginFailure = 'expired' | 'denied' | 'provider';
 export class LoginError extends Error {
@@ -97,7 +98,11 @@ export async function completeLogin(ctx: Ctx, input: { callbackUrl: URL; attempt
 }> {
   if (!input.attemptId) throw fail(ctx, 'expired', 'no login attempt cookie');
   // Single use: the row is gone before anything else happens, whatever the outcome.
-  const a = await ctx.db.deleteFrom('login_attempts').where('id', '=', input.attemptId).returningAll().executeTakeFirst();
+  const attemptId = input.attemptId;
+  const a = await claimRow(
+    () => ctx.db.selectFrom('login_attempts').selectAll().where('id', '=', attemptId).executeTakeFirst(),
+    () => ctx.db.deleteFrom('login_attempts').where('id', '=', attemptId).executeTakeFirst(),
+  );
   if (!a) throw fail(ctx, 'expired', 'unknown or reused login attempt');
   if (Date.now() - Date.parse(a.created_at) > ATTEMPT_TTL_MS) throw fail(ctx, 'expired', 'login attempt too old', { idpId: JSON.stringify(a.provider_id) });
   if (input.callbackUrl.searchParams.get('state') !== a.state) throw fail(ctx, 'denied', 'state mismatch', { idpId: JSON.stringify(a.provider_id) });

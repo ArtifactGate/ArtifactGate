@@ -1,0 +1,27 @@
+# Override MariaDB 11.8: docker compose -f docker-compose.yml -f docker-compose.mariadb.yml up -d
+# Needs MARIADB_PASSWORD and MARIADB_ROOT_PASSWORD in .env (or environment). Same DB_DIALECT as MySQL.
+services:
+  app:
+    environment:
+      DB_DIALECT: mysql
+      DATABASE_URL: mysql://artifactgate:${MARIADB_PASSWORD:?set MARIADB_PASSWORD}@db:3306/artifactgate
+    depends_on:
+      db:
+        condition: service_healthy
+  db:
+    image: mariadb:11.8@sha256:e1d5495f445654134f226f55a41ce0da227116f6f27f283101f405c794d841fc
+    environment:
+      MARIADB_DATABASE: artifactgate
+      MARIADB_USER: artifactgate
+      MARIADB_PASSWORD: ${MARIADB_PASSWORD:?set MARIADB_PASSWORD}
+      MARIADB_ROOT_PASSWORD: ${MARIADB_ROOT_PASSWORD:?set MARIADB_ROOT_PASSWORD}
+    command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_bin"]
+    volumes:
+      - mariadb:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 5s
+      retries: 20
+    restart: unless-stopped
+volumes:
+  mariadb: {}

@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import type { Actor, Ctx } from '@/domain/ctx';
 import { Forbidden, InvalidInput } from '@/domain/errors';
 import { canCreateTokens, insertApiToken } from './tokens';
+import { claimRow } from '@/db/portable';
 
 /**
  * `ag login` (browser sign-in for the CLI): a loopback redirect with PKCE, like a native OAuth app.
@@ -83,9 +84,12 @@ export async function exchangeCliLogin(ctx: Ctx, input: { code: unknown; verifie
   const codeHash = sha256hex(input.code);
   // Burn the code in its own committed statement first, so a wrong verifier can't be retried (a rollback would undo it).
   const now = new Date().toISOString();
-  const row = await ctx.db.updateTable('cli_logins').set({ used_at: now })
-    .where('code_hash', '=', codeHash).where('used_at', 'is', null).where('expires_at', '>', now)
-    .returning(['user_id', 'challenge', 'name', 'scope']).executeTakeFirst();
+  const row = await claimRow(
+    () => ctx.db.selectFrom('cli_logins').select(['user_id', 'challenge', 'name', 'scope'])
+      .where('code_hash', '=', codeHash).where('used_at', 'is', null).where('expires_at', '>', now).executeTakeFirst(),
+    () => ctx.db.updateTable('cli_logins').set({ used_at: now })
+      .where('code_hash', '=', codeHash).where('used_at', 'is', null).where('expires_at', '>', now).executeTakeFirst(),
+  );
   if (!row) throw bad();
   const expected = Buffer.from(row.challenge);
   const actual = Buffer.from(crypto.createHash('sha256').update(verifier).digest('base64url'));

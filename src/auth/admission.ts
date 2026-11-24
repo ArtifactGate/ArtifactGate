@@ -9,6 +9,7 @@ import { ensureUser } from '@/domain/users';
 import { admitsByGoogle, type GoogleAccess } from './google-access';
 import { DOCS_KEYS } from '@/domain/builtin-docs';
 import { getSetting } from '@/domain/instance-settings';
+import { insertIfAbsent } from '@/db/portable';
 
 export type Refusal = 'link_required' | 'inactive' | 'denied';
 export type Admission = { userId: string } | { refused: Refusal };
@@ -80,11 +81,11 @@ async function decide(
   }
 
   const bindTo = async (userId: string) => {
-    const r = await trx.insertInto('identities').values({
+    const bound = await insertIfAbsent(trx, trx.insertInto('identities').values({
       id: crypto.randomUUID(), user_id: userId, provider_id: idpId, issuer: claims.iss, subject: claims.sub,
       email: email ?? '', created_at: new Date().toISOString(),
-    }).onConflict((oc) => oc.columns(['issuer', 'subject']).doNothing()).returning('id').executeTakeFirst();
-    if (!r) throw new Retry();
+    }), ['issuer', 'subject']);
+    if (!bound) throw new Retry();
   };
 
   // 2. Explicit link by an already logged-in user (the route checks the session belongs to linkUserId).

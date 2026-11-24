@@ -1,7 +1,7 @@
-/** A unique-constraint violation on either dialect (pg 23505; better-sqlite3 SQLITE_CONSTRAINT_UNIQUE / _PRIMARYKEY). */
+/** A unique-constraint violation on any dialect (pg 23505; better-sqlite3 SQLITE_CONSTRAINT_UNIQUE / _PRIMARYKEY; mysql ER_DUP_ENTRY). */
 export function isUniqueViolation(e: unknown): boolean {
   const code = (e as { code?: unknown })?.code;
-  return code === '23505' || code === 'SQLITE_CONSTRAINT_UNIQUE' || code === 'SQLITE_CONSTRAINT_PRIMARYKEY';
+  return code === '23505' || code === 'SQLITE_CONSTRAINT_UNIQUE' || code === 'SQLITE_CONSTRAINT_PRIMARYKEY' || code === 'ER_DUP_ENTRY';
 }
 
 /**

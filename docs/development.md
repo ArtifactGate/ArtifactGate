@@ -1,6 +1,6 @@
 # Development
 
-Stack: Next.js (App Router) + TypeScript, Tailwind v4 + shadcn/ui, Kysely on Postgres **and** SQLite, local content-addressed file store, `@modelcontextprotocol/sdk` at `/mcp`, Vitest. Contributor rules live in [`CLAUDE.md`](../CLAUDE.md).
+Stack: Next.js (App Router) + TypeScript, Tailwind v4 + shadcn/ui, Kysely on Postgres, MySQL/MariaDB **and** SQLite, local content-addressed file store, `@modelcontextprotocol/sdk` at `/mcp`, Vitest. Contributor rules live in [`CLAUDE.md`](../CLAUDE.md).
 
 Node 26 LTS (`.nvmrc`), pnpm 9.
 
@@ -9,6 +9,7 @@ pnpm dev                                          # http://localhost:3000
 pnpm test                                         # full suite on SQLite
 docker compose -f docker-compose.dev.yml up -d
 pnpm test:pg                                      # same suite on Postgres (port 55432)
+pnpm test:mysql                                   # same suite on MySQL/MariaDB (127.0.0.1:3306; user artifactgate may create t_… databases)
 pnpm typecheck && pnpm lint
 pnpm build && pnpm e2e                            # Playwright smoke in Chromium (first time: pnpm exec playwright install chromium)
 ```

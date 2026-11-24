@@ -165,6 +165,9 @@ export async function acceptInvitesForEmail(ctx: Ctx, trx: Transaction<DB>, user
   const pending = await trx.selectFrom('invites').selectAll()
     .where('email', '=', email.trim().toLowerCase()).where('accepted_at', 'is', null).where('expires_at', '>', iso()).execute();
   let n = 0;
+  // Share invites before entity ones: each is checked against the membership this user had before this sign-in, not
+  // one an entity invite in the same batch just granted. Explicit, since SQL row order isn't (it differs on MySQL).
+  pending.sort((a, b) => Number(a.scope === 'entity') - Number(b.scope === 'entity') || a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id));
   for (const inv of pending) {
     try {
       if (await applyInvite(ctx, trx, inv, userId)) n++;

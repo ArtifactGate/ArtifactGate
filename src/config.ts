@@ -5,7 +5,7 @@ export type Config = {
   appUrl: string;
   contentDomain: string;
   appSecret: string;
-  db: { dialect: 'postgres' | 'sqlite'; url: string };
+  db: { dialect: 'postgres' | 'sqlite' | 'mysql'; url: string };
   storage:
     | { driver: 'local'; path: string }
     | { driver: 's3'; endpoint: string; bucket: string; region: string; accessKeyId: string; secretAccessKey: string; prefix: string; pathStyle: boolean };
@@ -79,8 +79,8 @@ export function loadConfig(env: Env): Config {
   if (env.NODE_ENV === 'production' && appSecret.startsWith('change-me')) problems.push('APP_SECRET: still the example value; set 32+ random bytes (openssl rand -base64 48)');
 
   const dialect = required('DB_DIALECT');
-  if (dialect && dialect !== 'postgres' && dialect !== 'sqlite') {
-    problems.push(`DB_DIALECT: "${dialect}" not supported; use postgres or sqlite`);
+  if (dialect && dialect !== 'postgres' && dialect !== 'sqlite' && dialect !== 'mysql') {
+    problems.push(`DB_DIALECT: "${dialect}" not supported; use postgres, mysql (MySQL 8.0+ / MariaDB 10.11+) or sqlite`);
   }
   const dbUrl = required('DATABASE_URL', true);
 
@@ -168,7 +168,7 @@ export function loadConfig(env: Env): Config {
     appUrl,
     contentDomain,
     appSecret,
-    db: { dialect: dialect as 'postgres' | 'sqlite', url: dbUrl },
+    db: { dialect: dialect as Config['db']['dialect'], url: dbUrl },
     storage,
     bootstrapAdminEmail: env.BOOTSTRAP_ADMIN_EMAIL?.trim().toLowerCase() || undefined,
     maxUploadBytes,

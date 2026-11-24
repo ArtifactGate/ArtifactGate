@@ -36,14 +36,33 @@ export function pgEnv(url: string): NodeJS.ProcessEnv {
   return env;
 }
 
+/**
+ * mysqldump / mysql from DATABASE_URL: host, port, user and database as arguments, the password only in the child's
+ * environment (MYSQL_PWD: never on a command line or in an error message).
+ */
+export function mysqlArgs(url: string): { args: string[]; env: NodeJS.ProcessEnv; database: string } {
+  let u: URL;
+  try {
+    u = new URL(url);
+  } catch {
+    throw new Error('DATABASE_URL is not a mysql:// URL the MySQL tools can use'); // never echo it: it holds the password
+  }
+  const database = decodeURIComponent(u.pathname.replace(/^\//, ''));
+  return {
+    args: ['--host', decodeURIComponent(u.hostname).replace(/^\[(.*)\]$/, '$1'), '--port', u.port || '3306', '--user', decodeURIComponent(u.username), '--default-character-set=utf8mb4'],
+    env: { ...process.env, MYSQL_PWD: decodeURIComponent(u.password) },
+    database,
+  };
+}
+
 /** A pg tool failure without echoing the command line (it would carry the database name and host). */
 const pgFail = (tool: string, e: NodeJS.ErrnoException & { stderr?: string }) =>
   new Error(e.code === 'ENOENT'
-    ? `${tool} not found: install the PostgreSQL client tools${tool === 'pg_dump' ? ' (or run scripts/backup.sh, which uses the postgres container)' : ''}`
+    ? `${tool} not found: install the ${tool.startsWith('pg_') ? 'PostgreSQL' : 'MySQL/MariaDB'} client tools${tool === 'pg_dump' ? ' (or run scripts/backup.sh, which uses the postgres container)' : ''}`
     : `${tool} failed: ${(e.stderr ?? '').trim().split('\n').slice(-3).join(' ') || 'see its output'}`);
 const BLOB = /^[0-9a-f]{64}$/;
 
-export type BackupManifest = { format: 1; createdAt: string; dialect: 'sqlite' | 'postgres'; database: string; files: number };
+export type BackupManifest = { format: 1; createdAt: string; dialect: Config['db']['dialect']; database: string; files: number };
 
 /** Copies every stored file (skipping in-flight `.tmp` / `.gc` leftovers); existing identical files are kept. */
 async function copyBlobs(from: string, to: string): Promise<number> {
@@ -132,6 +151,13 @@ async function writeBackup(ctx: Ctx, outDir: string): Promise<BackupManifest> {
   if (ctx.config.db.dialect === 'sqlite') {
     database = 'artifactgate.sqlite';
     await sql`vacuum into ${path.resolve(outDir, database)}`.execute(ctx.db);
+  } else if (ctx.config.db.dialect === 'mysql') {
+    database = 'artifactgate.mysql.sql';
+    // --single-transaction: a consistent snapshot without locking (InnoDB). The dump file is written by us, not by a
+    // shell redirect, so nothing passes through a shell.
+    const m = mysqlArgs(ctx.config.db.url);
+    await run('mysqldump', [...m.args, '--single-transaction', '--skip-lock-tables', '--routines', '--hex-blob', `--result-file=${path.join(outDir, database)}`, m.database], { env: m.env, maxBuffer: 1 << 20 })
+      .catch((e) => { throw pgFail('mysqldump', e); });
   } else {
     database = 'artifactgate.pgdump';
     await run('pg_dump', ['--format=custom', '--no-owner', '--file', path.join(outDir, database)], { env: pgEnv(ctx.config.db.url) })
@@ -166,6 +192,20 @@ async function resetSchema(url: string): Promise<void> {
   }
 }
 
+/** Same as resetSchema for MySQL: drop every table of the app's database (a newer version's tables included). */
+async function resetMysqlDatabase(url: string): Promise<void> {
+  const { default: mysql } = await import('mysql2/promise');
+  const conn = await mysql.createConnection({ uri: url });
+  try {
+    const [rows] = await conn.query('select table_name as t from information_schema.tables where table_schema = database()');
+    await conn.query('set foreign_key_checks = 0');
+    for (const r of rows as { t: string }[]) await conn.query(`drop table \`${r.t.replaceAll('`', '``')}\``);
+    await conn.query('set foreign_key_checks = 1');
+  } finally {
+    await conn.end();
+  }
+}
+
 export async function restoreBackup(config: Config, fromDir: string, opts: { force?: boolean } = {}): Promise<BackupManifest> {
   const manifest = JSON.parse(await fs.readFile(path.join(fromDir, 'manifest.json'), 'utf8')) as BackupManifest;
   if (manifest.format !== 1) throw new Error(`unknown backup format ${String(manifest.format)}`);
@@ -183,6 +223,15 @@ export async function restoreBackup(config: Config, fromDir: string, opts: { for
     await fh.sync().finally(() => fh.close());
     await fs.rename(tmp, target);
     for (const suffix of ['-wal', '-shm']) await fs.rm(`${target}${suffix}`, { force: true }); // the old file's journal
+  } else if (config.db.dialect === 'mysql') {
+    if (!opts.force) throw new Error('restoring into MySQL replaces its tables: stop the app and pass --force');
+    await resetMysqlDatabase(config.db.url);
+    const m = mysqlArgs(config.db.url);
+    // The dump goes in on stdin (no shell): mysql reads statements from it.
+    await new Promise<void>((resolve, reject) => {
+      const child = execFile('mysql', [...m.args, m.database], { env: m.env, maxBuffer: 1 << 20 }, (e, _out, stderr) => (e ? reject(Object.assign(e, { stderr })) : resolve()));
+      import('node:fs').then(({ createReadStream }) => createReadStream(path.join(fromDir, manifest.database)).pipe(child.stdin!), reject);
+    }).catch((e) => { throw pgFail('mysql', e); });
   } else {
     if (!opts.force) throw new Error('restoring into Postgres replaces its tables: stop the app and pass --force');
     await resetSchema(config.db.url);

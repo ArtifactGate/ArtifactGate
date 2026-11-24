@@ -6,6 +6,7 @@ import { SYSTEM, type Actor, type Ctx } from '@/domain/ctx';
 import { Conflict, Forbidden, InvalidInput, NotFound } from '@/domain/errors';
 import { checkPasswordPolicy, PepperMissingError, verifyDummy, verifyPassword } from './passwords';
 import { checkPepper, hashWithCheckedPepper } from './pepper-check';
+import { insertIfAbsent } from '@/db/portable';
 
 // ── Throttle (auth-hardening §1): check AND count synchronously, before any await. ──
 const LIMIT = 5;
@@ -141,9 +142,8 @@ export async function setPassword(ctx: Ctx, actor: Actor, input: { password: str
   const h = await pepperSafe(ctx, () => hashWithCheckedPepper(ctx, input.password));
   await ctx.db.transaction().execute(async (trx) => {
     await killResetLinks(trx, u.id);
-    const r = await trx.insertInto('password_credentials').values({ user_id: u.id, ...h, updated_at: new Date().toISOString() })
-      .onConflict((oc) => oc.column('user_id').doNothing()).returning('user_id').executeTakeFirst();
-    if (!r) throw new Conflict('a password is already set; change it instead');
+    const set = await insertIfAbsent(trx, trx.insertInto('password_credentials').values({ user_id: u.id, ...h, updated_at: new Date().toISOString() }), ['user_id']);
+    if (!set) throw new Conflict('a password is already set; change it instead');
     await recordAudit(ctx, { actor, action: 'password.set', targetType: 'user', targetId: u.id }, trx);
   });
   await revokeOthers(ctx, u.id, input.keepSessionId);

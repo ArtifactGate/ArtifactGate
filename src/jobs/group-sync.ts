@@ -5,6 +5,7 @@ import { recordAudit } from '@/domain/audit';
 import { SYSTEM, type Ctx } from '@/domain/ctx';
 import { downgradeOwnerShares } from '@/domain/entities';
 import { expandGroup, getDirectory } from '@/google/directory';
+import { insertIfAbsent } from '@/db/portable';
 
 export const GOOGLE_ISSUER = 'https://accounts.google.com';
 const RANK: Record<string, number> = { member: 1, admin: 2, viewer: 1, commenter: 2, editor: 3 };
@@ -64,9 +65,7 @@ export async function reconcileTarget(ctx: Ctx, trx: Transaction<DB>, target: { 
       const cur = byUser.get(userId);
       const role = d.role as 'admin' | 'member';
       if (!cur) {
-        const r = await trx.insertInto('entity_members').values({ entity_id: target.targetId, user_id: userId, role, source: `group:${d.grantId}`, created_at: now })
-          .onConflict((oc) => oc.columns(['entity_id', 'user_id']).doNothing()).returning('user_id').executeTakeFirst();
-        if (r) added++;
+        if (await insertIfAbsent(trx, trx.insertInto('entity_members').values({ entity_id: target.targetId, user_id: userId, role, source: `group:${d.grantId}`, created_at: now }), ['entity_id', 'user_id'])) added++;
       } else if (isGroupSource(cur.source) && (cur.role !== role || cur.source !== `group:${d.grantId}`)) {
         await trx.updateTable('entity_members').set({ role, source: `group:${d.grantId}` })
           .where('entity_id', '=', target.targetId).where('user_id', '=', userId).where('source', 'like', 'group:%').execute();
@@ -87,9 +86,7 @@ export async function reconcileTarget(ctx: Ctx, trx: Transaction<DB>, target: { 
       const cur = byUser.get(userId);
       const role = d.role as 'viewer' | 'commenter' | 'editor';
       if (!cur) {
-        const r = await trx.insertInto('share_members').values({ target_type: target.scope, target_id: target.targetId, user_id: userId, role, source: `group:${d.grantId}`, created_at: now })
-          .onConflict((oc) => oc.columns(['target_type', 'target_id', 'user_id']).doNothing()).returning('user_id').executeTakeFirst();
-        if (r) added++;
+        if (await insertIfAbsent(trx, trx.insertInto('share_members').values({ target_type: target.scope, target_id: target.targetId, user_id: userId, role, source: `group:${d.grantId}`, created_at: now }), ['target_type', 'target_id', 'user_id'])) added++;
       } else if (isGroupSource(cur.source) && (cur.role !== role || cur.source !== `group:${d.grantId}`)) {
         await trx.updateTable('share_members').set({ role, source: `group:${d.grantId}` })
           .where('target_type', '=', target.scope).where('target_id', '=', target.targetId).where('user_id', '=', userId).where('source', 'like', 'group:%').execute();

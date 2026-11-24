@@ -12,6 +12,7 @@ import { sendMail } from './mailer';
 import { checkCurrentPassword, clearAttempts, revokeOthers } from './password-login';
 import { revokeUserSessions } from './sessions';
 import { base32Encode, newTotpSecret, otpauthUri, verifyTotp } from './totp';
+import { claimRow } from '@/db/portable';
 
 /**
  * Two-factor sign-in (TOTP) for password accounts. SSO sign-ins are left to the provider's own MFA.
@@ -236,9 +237,13 @@ export async function completeChallenge(ctx: Ctx, input: { token: string; code: 
   const bad = (m = 'That code doesn\'t match.') => new InvalidInput(m, 'code');
   if (typeof input.token !== 'string' || !input.token) throw bad('Sign-in expired. Enter your password again.');
   const now = new Date().toISOString();
-  const ch = await ctx.db.updateTable('mfa_challenges').set((eb) => ({ attempts: eb('attempts', '+', 1) }))
-    .where('token_hash', '=', sha(input.token)).where('used_at', 'is', null).where('expires_at', '>', now).where('attempts', '<', CHALLENGE_TRIES)
-    .returning(['user_id']).executeTakeFirst();
+  const tokenHash = sha(input.token);
+  const ch = await claimRow(
+    () => ctx.db.selectFrom('mfa_challenges').select(['user_id'])
+      .where('token_hash', '=', tokenHash).where('used_at', 'is', null).where('expires_at', '>', now).where('attempts', '<', CHALLENGE_TRIES).executeTakeFirst(),
+    () => ctx.db.updateTable('mfa_challenges').set((eb) => ({ attempts: eb('attempts', '+', 1) }))
+      .where('token_hash', '=', tokenHash).where('used_at', 'is', null).where('expires_at', '>', now).where('attempts', '<', CHALLENGE_TRIES).executeTakeFirst(),
+  );
   if (!ch) throw bad('Sign-in expired or too many tries. Enter your password again.');
   const meta = { ip: input.ip ?? null };
   const r = await ctx.db.transaction().execute(async (trx) => {

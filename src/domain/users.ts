@@ -1,6 +1,6 @@
 import { lockRow } from '@/db/lock';
 import crypto from 'node:crypto';
-import { sql, type Kysely, type Transaction } from 'kysely';
+import type { Kysely, Transaction } from 'kysely';
 import type { DB } from '@/db/types';
 import { revokeUserSessions } from '@/auth/sessions';
 import { isInstanceAdmin } from './access';
@@ -8,6 +8,7 @@ import { recordAudit } from './audit';
 import type { Actor, AnyActor, Ctx } from './ctx';
 import { Conflict, Forbidden, InvalidInput, NotFound } from './errors';
 import { shareUserGuide } from './builtin-docs';
+import { insertIfAbsent, likeContains } from '@/db/portable';
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -38,11 +39,11 @@ export async function ensureUser(
   }
   const id = crypto.randomUUID();
   const create = async (t: Transaction<DB>) => {
-    const r = await t.insertInto('users').values({
+    const inserted = await insertIfAbsent(t, t.insertInto('users').values({
       id, email, name: input.name?.trim() || email.split('@')[0], status: 'active',
       is_instance_admin: input.instanceAdmin ? 1 : 0, created_at: new Date().toISOString(),
-    }).onConflict((oc) => oc.column('email').doNothing()).returning('id').executeTakeFirst();
-    if (!r) return false;
+    }), ['email']);
+    if (!inserted) return false;
     await shareUserGuide(ctx, t, id);
     await recordAudit(ctx, { actor, action: 'user.created', targetType: 'user', targetId: id, metadata: { email, instanceAdmin: !!input.instanceAdmin } }, t);
     return true;
@@ -71,8 +72,9 @@ async function setStatus(ctx: Ctx, actor: Actor, userId: string, status: 'active
         if (n <= 1) throw new Conflict('cannot deactivate the last instance admin');
       }
     }
-    const r = await trx.updateTable('users').set({ status }).where('id', '=', userId).returning(['id', 'kind']).executeTakeFirst();
+    const r = await trx.selectFrom('users').select(['id', 'kind']).where('id', '=', userId).executeTakeFirst();
     if (!r) throw new NotFound('user');
+    await trx.updateTable('users').set({ status }).where('id', '=', userId).execute();
     if (r.kind === 'service') {
       // An instance admin's decision on a service account binds its entity's admins: locked (and its tokens revoked)
       // until an instance admin reactivates it.
@@ -95,8 +97,7 @@ export async function listUsers(ctx: Ctx, actor: Actor, input: { q?: string } = 
   let q = ctx.db.selectFrom('users').select(['id', 'email', 'name', 'status', 'is_instance_admin', 'can_create_tokens']).orderBy('email');
   const term = input.q?.trim().toLowerCase();
   if (term) {
-    const like = `%${term.replace(/[\\%_]/g, '\\$&')}%`;
-    q = q.where((eb) => eb.or([sql<boolean>`lower(${eb.ref('email')}) like ${like} escape '\\'`, sql<boolean>`lower(${eb.ref('name')}) like ${like} escape '\\'`]));
+    q = q.where((eb) => eb.or([likeContains(eb.ref('email'), term), likeContains(eb.ref('name'), term)]));
   }
   return (await q.execute()).map((u) => ({ id: u.id, email: u.email, name: u.name, status: u.status, isInstanceAdmin: Number(u.is_instance_admin) === 1, canCreateTokens: Number(u.can_create_tokens) === 1 }));
 }

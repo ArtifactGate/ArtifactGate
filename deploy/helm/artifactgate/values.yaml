@@ -13,7 +13,7 @@ appUrl: ""
 contentDomain: ""
 
 database:
-  dialect: sqlite     # sqlite (file on the data volume) or postgres (DATABASE_URL in the secret)
+  dialect: sqlite     # sqlite (file on the data volume), postgres or mysql (MySQL 8.0+ / MariaDB 10.11+; DATABASE_URL in the secret)
 
 storage:
   driver: local       # local (files on the data volume) or s3 (S3_* settings below, S3_SECRET_ACCESS_KEY in the secret)

@@ -28,6 +28,7 @@ What's done and what's next. Open items: [backlog.md](backlog.md). Plans: [plans
 - Daily reports: `fetch()` of data files, partial update; viewer toolbar collapsed by default
 - Versioned `ag` CLI and skill (`ag version`, `capabilities.clients`)
 - Lower-case file paths (NFC; old versions still matched by any spelling)
+- MySQL 8.0+ / MariaDB 10.11+ (`DB_DIALECT=mysql`)
 
 ## Review notes
 Old per-feature review notes (tests, rulings, deferred minors) up to 2026-11-23: `git show e416514:docs/roadmap.md`. New ones: one line per feature here.

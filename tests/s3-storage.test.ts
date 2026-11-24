@@ -131,7 +131,7 @@ describe('the app on S3', () => {
     expect(openBlobStore(cfg)).toBeTruthy();
   });
 
-  it.skipIf(process.env.TEST_DB_DIALECT === 'postgres')('restore checks every backup file before touching the database', async () => {
+  it.skipIf(!!process.env.TEST_DB_DIALECT && process.env.TEST_DB_DIALECT !== 'sqlite')('restore checks every backup file before touching the database', async () => {
     await publishArtifact(ctx, { userId: 'm' }, { entityId: 'e1', title: 'T', kind: 'html', files: [{ path: 'index.html', content: '<p>x</p>', encoding: 'utf8' }] });
     const dir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'ag-s3bk-')), 'b');
     await backup(ctx, dir);

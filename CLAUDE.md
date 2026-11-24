@@ -9,12 +9,13 @@ Spec: `docs/specs/2026-11-16-artifactgate-design.md`.
 - Personal workflow lessons stay outside the repo (`~/Project/tasks/ArtifactGate/lessons.md`).
 
 ## Stack
-Next.js (App Router) + TypeScript, Tailwind v4 + shadcn/ui (Radix base, zinc neutrals + indigo accent per docs/design.md, lucide icons), Kysely (Postgres **and** SQLite, chosen by `DB_DIALECT`), content-addressed blob store (local disk or S3-compatible), `@modelcontextprotocol/sdk` at `/mcp`, pino, Vitest.
+Next.js (App Router) + TypeScript, Tailwind v4 + shadcn/ui (Radix base, zinc neutrals + indigo accent per docs/design.md, lucide icons), Kysely (Postgres, MySQL/MariaDB **and** SQLite, chosen by `DB_DIALECT`), content-addressed blob store (local disk or S3-compatible), `@modelcontextprotocol/sdk` at `/mcp`, pino, Vitest.
 
 ## Commands
 - `pnpm dev` — app on :3000
 - `pnpm test` — full suite on SQLite
 - `docker compose -f docker-compose.dev.yml up -d && pnpm test:pg` — same suite on Postgres (port 55432)
+- `pnpm test:mysql` — same suite on MySQL/MariaDB at 127.0.0.1:3306 (user `artifactgate` may create `t_…` databases; each test worker keeps a pool of migrated ones and empties them between tests). On this dev host: MariaDB 11.8 from apt. CI runs it on MySQL 8.4 and MariaDB 11.8 (`test-mysql` job; images pinned like Postgres, `tests/ci.test.ts`).
 - `pnpm typecheck`, `pnpm lint`
 - `pnpm build && pnpm e2e` — Playwright smoke (`e2e/`, `scripts/e2e-server.mts`: stub IdP :4100, seeded SQLite in `.e2e-data/` wiped per run, then `.next/standalone/server.js` on :3100 with the files the Dockerfile copies in — what the image runs, not `next start`; unique titles per run, no retries); `@playwright/test` pinned to 1.65.1, whose Chromium (rev 1255) is already cached on the dev host. Runs in CI after the build.
 - SQLite: `createDb` creates the database file's folder; the blob store creates `STORAGE_PATH` on first write.
@@ -48,7 +49,8 @@ Next.js (App Router) + TypeScript, Tailwind v4 + shadcn/ui (Radix base, zinc neu
 - CI `.github/workflows/ci.yml`: tests (SQLite + Postgres service) on pushes to main and on PRs; image to GHCR from main (amd64 + arm64 via QEMU: private repo) with `sbom: true` + `provenance: mode=max` (checked after the push; `tests/ci.test.ts` keeps them and SHA pins). `.dockerignore` must keep anything that imports `tests/` out of the context (`next build` type-checks every `.ts` it gets). Actions pinned by SHA; Dependabot for actions, Dockerfile, compose and npm (incl. `packageManager`, which the Dockerfile installs). CI's Postgres service image must equal `docker-compose.postgres.yml`'s (`tests/ci.test.ts`).
 
 ## Rules
-- Every query must work on both dialects. Portable column types only: ids `text`, timestamps ISO-8601 `text`, booleans `integer` 0/1, JSON `text`. Run both suites before committing DB changes.
+- Every query must work on all three dialects (SQLite, Postgres, MySQL/MariaDB). Portable column types only: ids `text`, timestamps ISO-8601 `text`, booleans `integer` 0/1, JSON `text`. Run all three suites before committing DB changes.
+- MySQL (`src/db/mysql.ts`, plugin `MysqlPortability`): `text` keys → `varchar(255)`, other `text` → `longtext`, tables `utf8mb4_bin`, `onConflict` → `on duplicate key update` (a `.where` becomes per-column `if()`). **No `RETURNING`** anywhere: use `claimRow` (single-use claims) and `insertIfAbsent` (insert-or-nothing that must know if it inserted) from `src/db/portable.ts`; `LIKE` via `likeContains` (escape `!`). Never rely on SQL row order without `orderBy`.
 - Domain logic lives in `src/domain/` as functions `(ctx, actor, input)`; HTTP/MCP are thin layers. Access checks go through `src/domain/access.ts` only.
 - Non-member access returns `NotFound`, not `Forbidden` (no existence leaks).
 - Versions and blobs are immutable.

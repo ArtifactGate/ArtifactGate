@@ -12,9 +12,11 @@ Order (from the owner): #2 lower-case paths → #13 MySQL/MariaDB → #11 GCS/Az
 - [x] Tests, docs (`using.md`, SKILL.md + version bump).
 
 ## #13 MySQL / MariaDB
-- [ ] `DB_DIALECT=mysql` (one dialect: MySQL 8.0+ and MariaDB 10.11+), Kysely `MysqlDialect` + `mysql2` (MIT).
-- [ ] Every query made portable: `onConflict` → a helper choosing `onDuplicateKeyUpdate` on MySQL; no `RETURNING` on MySQL paths; `lockRow` = `FOR UPDATE` (same as Postgres); text key columns get explicit lengths in migrations where MySQL needs them for indexes.
-- [ ] `pnpm test:mysql` on a local MariaDB (apt) + CI service job (mysql:8 and mariadb:11); backup/restore via `mysqldump`/`mysql` with the connection in env; docs + Helm values.
+- [x] `DB_DIALECT=mysql` (one dialect: MySQL 8.0+ and MariaDB 10.11+), Kysely `MysqlDialect` + `mysql2` (MIT).
+- [x] Every query made portable: `onConflict` → a helper choosing `onDuplicateKeyUpdate` on MySQL; no `RETURNING` on MySQL paths; `lockRow` = `FOR UPDATE` (same as Postgres); text key columns get explicit lengths in migrations where MySQL needs them for indexes.
+- [x] `pnpm test:mysql` on a local MariaDB (apt) + CI service job (mysql:8 and mariadb:11); backup/restore via `mysqldump`/`mysql` with the connection in env; docs + Helm values.
+
+Notes: RETURNING removed everywhere (`claimRow`, `insertIfAbsent`); LIKE escape `!` (`likeContains`); found and fixed an order-dependent invite acceptance (`acceptInvitesForEmail`: share invites before entity ones). Postgres-only race tests now also run on MySQL.
 
 ## #11 GCS / Azure Blob
 - [ ] GCS: its S3-compatible XML API with HMAC keys through the existing S3 driver (no new code path); test + admin docs (endpoint, path-style).

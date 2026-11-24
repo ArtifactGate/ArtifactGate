@@ -9,6 +9,7 @@ import { getSetting, setSetting } from '@/domain/instance-settings';
 import { createProject } from '@/domain/projects';
 import { ensureUser } from '@/domain/users';
 import { foldPath } from '@/domain/paths';
+import { insertIfAbsent } from '@/db/portable';
 
 type Guide = 'user' | 'admin';
 const GUIDES: Record<Guide, { project: string; projectKey: string; title: string; guideKey: string }> = {
@@ -108,10 +109,9 @@ async function firstRun(ctx: Ctx, files: Record<Guide, ContentFileInput[]>): Pro
     const now = new Date().toISOString();
     const added: string[] = [];
     for (const u of users) {
-      const r = await trx.insertInto('share_members')
-        .values({ target_type: 'project', target_id: userProject, user_id: u.id, role: 'viewer', source: 'builtin', created_at: now })
-        .onConflict((oc) => oc.columns(['target_type', 'target_id', 'user_id']).doNothing()).executeTakeFirst();
-      if (Number(r.numInsertedOrUpdatedRows ?? 0) > 0) added.push(u.id);
+      const shared = await insertIfAbsent(trx, trx.insertInto('share_members')
+        .values({ target_type: 'project', target_id: userProject, user_id: u.id, role: 'viewer', source: 'builtin', created_at: now }), ['target_type', 'target_id', 'user_id']);
+      if (shared) added.push(u.id);
     }
     await auditGuideShare(ctx, trx, userProject, added);
     await setSetting(trx, DOCS_KEYS.seeded, now);
