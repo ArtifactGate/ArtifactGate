@@ -1,6 +1,6 @@
 import {
   CompiledQuery, Kysely, MysqlDialect, OperationNodeTransformer, sql,
-  type AlterTableNode, type ColumnDefinitionNode, type ColumnNode, type ColumnUpdateNode, type CreateIndexNode, type CreateTableNode,
+  type AlterTableColumnAlterationNode, type AlterTableNode, type ColumnDefinitionNode, type ForeignKeyConstraintNode, type ColumnNode, type ColumnUpdateNode, type CreateIndexNode, type CreateTableNode,
   type InsertQueryNode, type KyselyPlugin, type OperationNode, type PluginTransformQueryArgs, type PluginTransformResultArgs,
   type QueryResult, type ReferenceNode, type RootOperationNode, type UnknownRow,
 } from 'kysely';
@@ -16,6 +16,7 @@ import type { DB } from './types';
  *   other `text` becomes `longtext` (search bodies run to 200 KB). Indexes made separately (`createIndex`) index a
  *   255-character prefix of each column, which covers those same capped values whole. A literal default on such a
  *   column is written as an expression (`default ('{}')`), the only form MySQL 8 accepts on text.
+ * - Inline column `references` become table-level foreign keys (MySQL 8 ignores the inline form; see foreignKey).
  * - Tables are `utf8mb4` with the binary collation: comparisons and unique keys are exact, as on Postgres and SQLite
  *   (MySQL's default collation would make `A` = `a` and `é` = `e`).
  * - `onConflict(...).doUpdateSet(...)` → `on duplicate key update`, with `excluded.col` → `values(col)`; a
@@ -56,7 +57,8 @@ class Portability extends OperationNodeTransformer {
     const out = super.transformCreateTable(node);
     return {
       ...out,
-      columns: out.columns.map((c) => columnType(c, keyed.has(c.column.column.name))),
+      columns: out.columns.map((c) => withoutReferences(columnType(c, keyed.has(c.column.column.name)))),
+      constraints: [...(out.constraints ?? []), ...out.columns.flatMap(foreignKey)],
       endModifiers: [...(node.endModifiers ?? []), sql.raw('character set utf8mb4 collate utf8mb4_bin').toOperationNode()],
     };
   }
@@ -64,9 +66,12 @@ class Portability extends OperationNodeTransformer {
   protected override transformAlterTable(node: AlterTableNode): AlterTableNode {
     const out = super.transformAlterTable(node);
     if (!out.columnAlterations) return out;
+    // `add column …, add foreign key …` in one statement (Kysely prints addConstraint without the comma).
     return {
       ...out,
-      columnAlterations: out.columnAlterations.map((a) => (a.kind === 'AddColumnNode' ? { ...a, column: columnType(a.column, false) } : a)),
+      columnAlterations: out.columnAlterations.flatMap((a): AlterTableColumnAlterationNode[] => (a.kind === 'AddColumnNode'
+        ? [{ ...a, column: withoutReferences(columnType(a.column, false)) }, ...foreignKey(a.column).map((fk) => ({ kind: 'AddConstraintNode', constraint: fk }) as never)]
+        : [a])),
     };
   }
 
@@ -99,6 +104,16 @@ class Portability extends OperationNodeTransformer {
     }
     return { ...out, onConflict: undefined, onDuplicateKey: { kind: 'OnDuplicateKeyNode', updates } };
   }
+}
+
+/**
+ * MySQL (before 9.0) parses an inline `col … references t(id)` and silently ignores it: no foreign key, no cascade.
+ * Every column reference becomes a table-level `foreign key (col) references …` (its on delete/update kept), which
+ * MySQL and MariaDB both enforce.
+ */
+const withoutReferences = (c: ColumnDefinitionNode): ColumnDefinitionNode => (c.references ? { ...c, references: undefined } : c);
+function foreignKey(c: ColumnDefinitionNode): ForeignKeyConstraintNode[] {
+  return c.references ? [{ kind: 'ForeignKeyConstraintNode', columns: [c.column], references: c.references }] : [];
 }
 
 /** `text` → `varchar(255)` for keys, `longtext` otherwise; literal defaults on long text as expressions. */

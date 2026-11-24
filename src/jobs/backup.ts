@@ -156,7 +156,10 @@ async function writeBackup(ctx: Ctx, outDir: string): Promise<BackupManifest> {
     // --single-transaction: a consistent snapshot without locking (InnoDB). The dump file is written by us, not by a
     // shell redirect, so nothing passes through a shell.
     const m = mysqlArgs(ctx.config.db.url);
-    await run('mysqldump', [...m.args, '--single-transaction', '--skip-lock-tables', '--routines', '--hex-blob', `--result-file=${path.join(outDir, database)}`, m.database], { env: m.env, maxBuffer: 1 << 20 })
+    // MySQL's own mysqldump (8.0+) reads column histograms from a table MariaDB doesn't have: off, we don't need them.
+    const tool = await run('mysqldump', ['--version'], { env: m.env }).then((r) => r.stdout, (e) => { throw pgFail('mysqldump', e); });
+    const stats = /mariadb/i.test(tool) ? [] : ['--column-statistics=0'];
+    await run('mysqldump', [...m.args, ...stats, '--single-transaction', '--skip-lock-tables', '--routines', '--hex-blob', `--result-file=${path.join(outDir, database)}`, m.database], { env: m.env, maxBuffer: 1 << 20 })
       .catch((e) => { throw pgFail('mysqldump', e); });
   } else {
     database = 'artifactgate.pgdump';
