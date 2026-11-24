@@ -1,5 +1,10 @@
 import type { NextConfig } from "next";
 
+// Read at build/start time — Next.js loads .env before evaluating next.config.ts.
+// Mirror the MCP body cap formula in src/mcp/http.ts: base64 overhead (4/3) + 1 MiB envelope.
+const maxUploadBytes = parseInt(process.env.MAX_UPLOAD_BYTES ?? '26214400', 10);
+const proxyClientMaxBodySize = Math.ceil((maxUploadBytes * 4) / 3) + 1_048_576;
+
 const nextConfig: NextConfig = {
   cacheComponents: true,
   // Self-contained server for the Docker image (Dockerfile copies .next/standalone).
@@ -19,7 +24,13 @@ const nextConfig: NextConfig = {
   skipTrailingSlashRedirect: true,
   // Every UI page is gated on the session cookie and renders per request (blocking, so auth redirects are real 307s).
   // Instant-navigation insights would flag each of them; only validate segments that opt in with `instant`.
-  experimental: { instantInsights: { validationLevel: 'manual-warning' } },
+  experimental: {
+    instantInsights: { validationLevel: 'manual-warning' },
+    // The proxy middleware runs on every request, including /api/uploads and /mcp.
+    // Next.js buffers the body through the proxy with a default 10 MB cap — raise it to
+    // match MAX_UPLOAD_BYTES plus the base64 overhead the MCP path adds (see formula above).
+    proxyClientMaxBodySize,
+  },
 };
 
 export default nextConfig;
