@@ -12,6 +12,13 @@ Open items, prioritised. Done list: [roadmap.md](roadmap.md). Tick items in the 
 - [ ] P3 Reject paths that collide by case or Unicode normalisation
 - [ ] P3 Linked local files: watch a file, save changes as versions (local installs)
 
+### Viewer
+- [ ] P2 **Artifact toolbar collapse** (`src/web/viewer-chrome.tsx`): the toolbar under the title (version, Download, Activity, Comments, Tags, Print, Present, Share, Manage) takes two rows and starts open.
+  - Start collapsed by default (`ChromeProvider` starts with `useState(false)`; the bar collapses only after scrolling 80 px inside the frame).
+  - Collapsed is hard to reopen: the only way back is an icon-only round button at the frame's bottom-right (`ShowToolbarButton`). Leave a visible strip at the top instead (title + labelled "Show toolbar").
+  - Make the toggle clear: the hide button is a ghost chevron with no text (`CollapseToolbarButton`) that wraps onto the second row after Manage. Give it a label and a fixed spot, and use the same spot and wording as the show control.
+  - Decide whether to remember the choice per browser (like `ag:pages-open`) and whether scrolling to the top should still reopen it.
+
 ### Agents
 - [ ] P3 Agent presence (avatar + activity)
 - [ ] P3 WebMCP tools in the viewer
