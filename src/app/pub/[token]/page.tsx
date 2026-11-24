@@ -23,7 +23,7 @@ export default async function PublicArtifactPage({ params }: PageProps<'/pub/[to
   const { token } = await params;
   const ctx = await getCtx();
   const ip = clientIp(await headers(), ctx.config.clientIpHeader);
-  if (ip && !limitsFor(ctx).publicViewPerIp.hit(ip).ok) notFound();
+  if (ip && !(await limitsFor(ctx).publicViewPerIp.hit(ip)).ok) notFound();
   const t = await publicLinkTarget(ctx, token);
   if (!t) notFound();
   const contentToken = mintContentToken(ctx.config.appSecret, { versionId: t.versionId, userId: `${PUBLIC_PRINCIPAL}${t.linkId}` });

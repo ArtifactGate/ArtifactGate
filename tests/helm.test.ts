@@ -92,6 +92,20 @@ describe('helm chart', () => {
     expect(dep).toMatch(/name: AZURE_STORAGE_ACCOUNT\s+value: "agfiles"/);
     expect(dep).toMatch(/name: AZURE_STORAGE_CONTAINER\s+value: "artifacts"/);
     expect(dep).not.toMatch(/AZURE_STORAGE_ENDPOINT|S3_/); // default endpoint; no S3 settings
+    expect(dep).toMatch(/replicas: 1\s/);
+    expect(dep).toMatch(/type: Recreate/);
+    expect(dep).not.toMatch(/RATE_LIMIT_STORE/);
+  });
+
+  it.runIf(hasHelm || process.env.CI)('replicaCount > 1: rolling updates and shared rate limits; refused with SQLite or local files', () => {
+    const shared = ['--set', 'appUrl=https://ag.example.com', '--set', 'contentDomain=usercontent.example.net', '--set', 'database.dialect=postgres', '--set', 'storage.driver=s3',
+      '--set', 'storage.s3.endpoint=http://minio:9000', '--set', 'storage.s3.bucket=ag-files', '--set', 'storage.s3.accessKeyId=k', '--set', 'persistence.enabled=false', '--set', 'secret.existingSecret=my-env'];
+    const dep = doc(render(...shared, '--set', 'replicaCount=3'), 'Deployment');
+    expect(dep).toMatch(/replicas: 3\s/);
+    expect(dep).toMatch(/type: RollingUpdate/);
+    expect(dep).toMatch(/name: RATE_LIMIT_STORE\s+value: database/);
+    expect(fails(...base, '--set', 'replicaCount=2')).toMatch(/replicaCount > 1 needs database.dialect postgres or mysql/);
+    expect(fails(...shared, '--set', 'replicaCount=0')).toMatch(/replicaCount|minimum/);
   });
 
   it.runIf(hasHelm || process.env.CI)('refuses incomplete settings with a clear message', () => {

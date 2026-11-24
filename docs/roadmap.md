@@ -35,6 +35,7 @@ What's done and what's next. Open items: [backlog.md](backlog.md). Plans: [plans
 - Git export of artifact history (`ag export`)
 - Agent presence in the viewer
 - Public read-only links (off unless an entity admin allows them)
+- Several replicas: leased background jobs, rate limits in the database
 
 ## Review notes
 Old per-feature review notes (tests, rulings, deferred minors) up to 2026-11-23: `git show e416514:docs/roadmap.md`. New ones: one line per feature here.

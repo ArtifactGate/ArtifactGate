@@ -3,6 +3,7 @@
   "type": "object",
   "required": ["appUrl", "contentDomain", "database", "storage", "persistence", "secret"],
   "properties": {
+    "replicaCount": { "type": "integer", "minimum": 1 },
     "appUrl": { "type": "string", "pattern": "^(https?://[^/:]+(:[0-9]+)?)?$" },
     "contentDomain": { "type": "string", "pattern": "^([a-z0-9.-]+)?$" },
     "database": { "type": "object", "properties": { "dialect": { "enum": ["sqlite", "postgres", "mysql"] } } },

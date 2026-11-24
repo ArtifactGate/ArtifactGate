@@ -7,11 +7,12 @@ import { Conflict, Forbidden, InvalidInput, NotFound } from '@/domain/errors';
 import { checkPasswordPolicy, PepperMissingError, verifyDummy, verifyPassword } from './passwords';
 import { checkPepper, hashWithCheckedPepper } from './pepper-check';
 import { insertIfAbsent } from '@/db/portable';
+import { dbRateLimiter } from '@/ops/rate-limit';
 
 // ── Throttle (auth-hardening §1): check AND count synchronously, before any await. ──
 const LIMIT = 5;
 const LOCK_MS = 15 * 60e3;
-// ponytail: in-memory, per process. Several app replicas each allow 5; move to the DB if you run many.
+// In-memory per process by default; with RATE_LIMIT_STORE=database every replica shares one count (`attempt` below).
 const fails = new Map<string, { count: number; resetAt: number }>();
 
 const isLocked = (k: string, now: number) => {
@@ -30,12 +31,40 @@ export function tryAttempt(keys: string[], now = Date.now()): boolean {
   }
   return true;
 }
-export const clearAttempts = (keys: string[]) => keys.forEach((k) => fails.delete(k));
-/** Takes back one counted attempt (a success shouldn't count against a shared key such as the client IP). */
-export const undoAttempt = (keys: string[]) => keys.forEach((k) => {
+const clearMemory = (keys: string[]) => keys.forEach((k) => fails.delete(k));
+const undoMemory = (keys: string[]) => keys.forEach((k) => {
   const e = fails.get(k);
   if (e && e.count > 0) e.count--;
 });
+
+/** The same 5-per-15-minutes count in `rate_hits`, shared by every replica (a sliding window there). */
+const sharedThrottle = (ctx: Ctx) => dbRateLimiter(ctx, 'signin', { windowMs: LOCK_MS, max: LIMIT });
+
+/**
+ * Counts a sign-in attempt for every key before anything is checked; false = locked (then nothing is counted).
+ * Memory store: `tryAttempt`, synchronous at the call, so call it before the first await. Database store: checks,
+ * then records-and-counts each key (insert first, count after), taking its own hits back if any key went over: of N
+ * concurrent attempts at most 5 per key get through, on any replica.
+ */
+export async function attempt(ctx: Ctx, keys: string[]): Promise<boolean> {
+  if (ctx.config.rateLimitStore !== 'database') return tryAttempt(keys);
+  const t = sharedThrottle(ctx);
+  for (const k of keys) if (await t.check(k)) return false;
+  const hits = await Promise.all(keys.map((k) => t.hit(k)));
+  if (hits.every((h) => h.ok)) return true;
+  await Promise.all(keys.filter((_, i) => hits[i].ok).map((k) => t.undo(k)));
+  return false;
+}
+/** A success: this key starts over. */
+export const clearAttempts = async (ctx: Ctx, keys: string[]) => {
+  if (ctx.config.rateLimitStore !== 'database') return clearMemory(keys);
+  await Promise.all(keys.map((k) => sharedThrottle(ctx).clear(k)));
+};
+/** Takes back one counted attempt (a success shouldn't count against a shared key such as the client IP). */
+export const undoAttempt = async (ctx: Ctx, keys: string[]) => {
+  if (ctx.config.rateLimitStore !== 'database') return undoMemory(keys);
+  await Promise.all(keys.map((k) => sharedThrottle(ctx).undo(k)));
+};
 
 export type PasswordLoginResult = { userId: string } | { refused: 'invalid' | 'locked' | 'disabled' };
 
@@ -46,7 +75,7 @@ export async function passwordLogin(ctx: Ctx, input: { email: string; password: 
   const email = input.email.trim().toLowerCase();
   const keys = input.ip ? [`email:${email}`, `ip:${input.ip}`] : [`email:${email}`];
   const meta = { email, ip: input.ip };
-  if (!tryAttempt(keys)) {
+  if (!(await attempt(ctx, keys))) {
     await recordAudit(ctx, { actor: SYSTEM, action: 'password.login.locked', metadata: meta });
     return { refused: 'locked' };
   }
@@ -80,8 +109,8 @@ export async function passwordLogin(ctx: Ctx, input: { email: string; password: 
   // With two-factor on, the password alone proves little: the email counter is cleared only once the code passes
   // (completeChallenge), so "right password, wrong codes" loops still run into the password throttle.
   const mfa = await ctx.db.selectFrom('totp_credentials').select('confirmed_at').where('user_id', '=', row.id).executeTakeFirst();
-  if (!mfa?.confirmed_at) clearAttempts([`email:${email}`]);
-  if (input.ip) undoAttempt([`ip:${input.ip}`]);
+  if (!mfa?.confirmed_at) await clearAttempts(ctx, [`email:${email}`]);
+  if (input.ip) await undoAttempt(ctx, [`ip:${input.ip}`]);
   if (result.needsRehash) {
     const h = await hashWithCheckedPepper(ctx, input.password);
     await ctx.db.updateTable('password_credentials').set({ ...h, updated_at: new Date().toISOString() }).where('user_id', '=', row.id).execute();
@@ -154,7 +183,7 @@ export async function setPassword(ctx: Ctx, actor: Actor, input: { password: str
 export async function checkCurrentPassword(ctx: Ctx, actor: Actor, password: string, field = 'current'): Promise<{ id: string; email: string }> {
   const u = await sessionUser(ctx, actor);
   const keys = [`change:${u.id}`];
-  if (!tryAttempt(keys)) throw new InvalidInput('Too many attempts. Try again in 15 minutes.', field);
+  if (!(await attempt(ctx, keys))) throw new InvalidInput('Too many attempts. Try again in 15 minutes.', field);
   const row = await ctx.db.selectFrom('password_credentials').select(['hash', 'pepper_version']).where('user_id', '=', u.id).executeTakeFirst();
   if (!row) throw new InvalidInput('No password is set yet.', field);
   const { ok } = await pepperSafe(ctx, async () => {
@@ -162,7 +191,7 @@ export async function checkCurrentPassword(ctx: Ctx, actor: Actor, password: str
     return verifyPassword(ctx.config, password, row);
   });
   if (!ok) throw new InvalidInput('Current password is incorrect.', field);
-  clearAttempts(keys);
+  await clearAttempts(ctx, keys);
   return u;
 }
 

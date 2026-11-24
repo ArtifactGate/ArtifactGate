@@ -49,11 +49,18 @@ const KEY = 'varchar(255)';
 const PREFIX = 255;
 
 class Portability extends OperationNodeTransformer {
+  /** Columns made `longtext` per table: an index on them needs a prefix length; any other column must not get one. */
+  readonly #longText = new Map<string, Set<string>>();
+
   protected override transformCreateTable(node: CreateTableNode): CreateTableNode {
+    const long = new Set<string>();
+    this.#longText.set(node.table.table.identifier.name, long);
+    for (const c of node.columns) if (isLongText(c, false)) long.add(c.column.column.name);
     const keyed = new Set<string>();
     for (const c of node.constraints ?? []) {
       for (const col of (c as { columns?: readonly ColumnNode[] }).columns ?? []) keyed.add(col.column.name);
     }
+    for (const k of keyed) long.delete(k);
     const out = super.transformCreateTable(node);
     return {
       ...out,
@@ -77,9 +84,16 @@ class Portability extends OperationNodeTransformer {
 
   protected override transformCreateIndex(node: CreateIndexNode): CreateIndexNode {
     if (node.where) throw new Error(`index ${node.name.name}: MySQL has no partial indexes`);
+    // A table created by an earlier process (an upgrade running only new migrations) is unknown here: prefix text the
+    // safe way round (every column), which is what all indexes before 0019 needed. New tables are tracked exactly.
+    const long = node.table ? this.#longText.get(node.table.table.identifier.name) : undefined;
     return {
       ...super.transformCreateIndex(node),
-      columns: node.columns?.map((c) => (c.kind === 'ColumnNode' ? sql`${sql.id((c as ColumnNode).column.name)}(${sql.raw(String(PREFIX))})`.toOperationNode() : c)),
+      columns: node.columns?.map((c) => {
+        if (c.kind !== 'ColumnNode') return c;
+        const name = (c as ColumnNode).column.name;
+        return !long || long.has(name) ? sql`${sql.id(name)}(${sql.raw(String(PREFIX))})`.toOperationNode() : c;
+      }),
     };
   }
 
@@ -115,6 +129,11 @@ const withoutReferences = (c: ColumnDefinitionNode): ColumnDefinitionNode => (c.
 function foreignKey(c: ColumnDefinitionNode): ForeignKeyConstraintNode[] {
   return c.references ? [{ kind: 'ForeignKeyConstraintNode', columns: [c.column], references: c.references }] : [];
 }
+
+const isLongText = (c: ColumnDefinitionNode, inConstraint: boolean) => {
+  const t = c.dataType as { kind: string; dataType?: string };
+  return t.kind === 'DataTypeNode' && t.dataType === 'text' && !(c.primaryKey || c.unique || c.references || inConstraint);
+};
 
 /** `text` → `varchar(255)` for keys, `longtext` otherwise; literal defaults on long text as expressions. */
 function columnType(c: ColumnDefinitionNode, inConstraint: boolean): ColumnDefinitionNode {

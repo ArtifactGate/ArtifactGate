@@ -1,5 +1,7 @@
 # ArtifactGate Helm chart. Required: appUrl, contentDomain, and APP_SECRET (in `secret.values` or `secret.existingSecret`).
-# Runs ONE replica on purpose: background jobs (cleanup, group sync) and rate limits live in the process.
+# One replica by default. More (replicaCount > 1) need postgres/mysql + s3/azure: background jobs take turns through
+# the database, and rate limits are shared there (RATE_LIMIT_STORE=database is set for you).
+replicaCount: 1
 
 image:
   repository: ghcr.io/marvello/artifactgate

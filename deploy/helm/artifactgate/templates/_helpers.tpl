@@ -35,6 +35,9 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- fail "storage.driver=azure needs secret.values.AZURE_STORAGE_KEY" -}}
 {{- end -}}
 {{- end -}}
+{{- if and (gt (int .Values.replicaCount) 1) (include "ag.needsVolume" .) -}}
+{{- fail "replicaCount > 1 needs database.dialect postgres or mysql and storage.driver s3 or azure (replicas can't share SQLite or a local folder)" -}}
+{{- end -}}
 {{- if and (include "ag.needsVolume" .) (not .Values.persistence.enabled) -}}
 {{- fail "sqlite or local storage keeps data on /data: enable persistence (or use postgres/mysql + s3/azure)" -}}
 {{- end -}}

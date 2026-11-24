@@ -16,14 +16,14 @@ const json = (status: number, body: unknown, headers: Record<string, string> = {
 export async function handleGitExport(ctx: Ctx, req: Request, artifactId: string): Promise<Response> {
   const limits = limitsFor(ctx);
   const ip = clientIp(req.headers, ctx.config.clientIpHeader);
-  const blocked = ip ? limits.mcpAuthFailPerIp.check(ip) : 0;
+  const blocked = ip ? await limits.mcpAuthFailPerIp.check(ip) : 0;
   if (blocked) return tooMany(blocked);
   const actor = await authenticateBearer(ctx, req.headers.get('authorization'), ip ?? undefined);
   if (!actor) {
-    if (ip) limits.mcpAuthFailPerIp.hit(ip);
+    if (ip) await limits.mcpAuthFailPerIp.hit(ip);
     return json(401, { error: 'unauthorized' }, { 'www-authenticate': 'Bearer realm="artifactgate"' });
   }
-  const perToken = limits.mcpPerToken.hit(actor.tokenId ?? actor.userId);
+  const perToken = await limits.mcpPerToken.hit(actor.tokenId ?? actor.userId);
   if (!perToken.ok) return tooMany(perToken.retryAfterSec);
   try {
     const { versions, stream } = await gitExport(ctx, actor, artifactId);

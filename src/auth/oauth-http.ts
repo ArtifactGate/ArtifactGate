@@ -26,16 +26,16 @@ async function readBody(req: Request): Promise<Record<string, unknown> | null> {
 /** IPv6 clients get a /64 each (one host usually owns the whole prefix). */
 export const ipBucket = (ip: string) => (ip.includes(':') ? ip.replace(/^\[|\]$/g, '').split(':').slice(0, 4).join(':') : ip);
 
-function limited(ctx: Ctx, req: Request, which: 'oauthRegisterPerIp' | 'oauthTokenPerIp'): Response | null {
+async function limited(ctx: Ctx, req: Request, which: 'oauthRegisterPerIp' | 'oauthTokenPerIp'): Promise<Response | null> {
   const limits = limitsFor(ctx);
   const ip = clientIp(req.headers, ctx.config.clientIpHeader);
   const tooMany = (s: number) => json(429, { error: 'slow_down', error_description: 'too many requests' }, { 'retry-after': String(s) });
   // Registration is unauthenticated: a server-wide ceiling applies even when no client IP is known.
   if (which === 'oauthRegisterPerIp') {
-    const g = limits.oauthRegisterGlobal.hit('all');
+    const g = await limits.oauthRegisterGlobal.hit('all');
     if (!g.ok) return tooMany(g.retryAfterSec);
   }
-  const r = ip ? limits[which].hit(ipBucket(ip)) : { ok: true as const };
+  const r = ip ? await limits[which].hit(ipBucket(ip)) : { ok: true as const };
   return r.ok ? null : tooMany(r.retryAfterSec);
 }
 
@@ -46,7 +46,7 @@ const fail = (e: unknown) => {
 
 /** POST /oauth/register (RFC 7591): anyone may register a public client; it can do nothing until a user approves it. */
 export async function handleRegister(ctx: Ctx, req: Request): Promise<Response> {
-  const l = limited(ctx, req, 'oauthRegisterPerIp');
+  const l = await limited(ctx, req, 'oauthRegisterPerIp');
   if (l) return l;
   const body = await readBody(req);
   if (!body) return json(400, { error: 'invalid_client_metadata', error_description: 'expected a JSON object of at most 16 KB' });
@@ -59,7 +59,7 @@ export async function handleRegister(ctx: Ctx, req: Request): Promise<Response> 
 
 /** POST /oauth/token: authorization_code (PKCE) and refresh_token grants, form or JSON body. */
 export async function handleToken(ctx: Ctx, req: Request): Promise<Response> {
-  const l = limited(ctx, req, 'oauthTokenPerIp');
+  const l = await limited(ctx, req, 'oauthTokenPerIp');
   if (l) return l;
   const body = await readBody(req);
   if (!body) return json(400, { error: 'invalid_request', error_description: 'expected a form body of at most 16 KB' });

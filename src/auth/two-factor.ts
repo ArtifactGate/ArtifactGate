@@ -259,7 +259,7 @@ export async function completeChallenge(ctx: Ctx, input: { token: string; code: 
     await recordAudit(ctx, { actor: SYSTEM, action: 'password.2fa.failed', targetType: 'user', targetId: ch.user_id, metadata: { ...meta, locked: r.c.locked } });
     throw wrongCode(r.c);
   }
-  clearAttempts([`email:${r.email}`]); // password + code: now the email counter can start over (see passwordLogin)
+  await clearAttempts(ctx, [`email:${r.email}`]); // password + code: now the email counter can start over (see passwordLogin)
   await recordAudit(ctx, { actor: SYSTEM, action: 'password.2fa.passed', targetType: 'user', targetId: ch.user_id, metadata: { ...meta, with: r.c.ok } });
   return { userId: ch.user_id };
 }

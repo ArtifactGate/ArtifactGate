@@ -60,8 +60,9 @@ describe('passwordLogin', () => {
     expect(await passwordLogin(ctx, { email, password: PW, ip })).toEqual({ refused: 'invalid' });
   });
 
+  // The memory store's exact guarantee (the shared store's "at most 5" is in tests/multi-replica.test.ts).
   it('20 concurrent wrong passwords → exactly 5 evaluated, the rest locked; then even the right one is locked', async () => {
-    const { ctx, id, email, ip } = await setup();
+    const { ctx, id, email, ip } = await setup({ rateLimitStore: 'memory' });
     await withPassword(ctx, id);
     const r = await Promise.all(Array.from({ length: 20 }, () => passwordLogin(ctx, { email, password: 'wrong wrong wrong', ip })));
     expect(r.filter((x) => 'refused' in x && x.refused === 'invalid')).toHaveLength(5);

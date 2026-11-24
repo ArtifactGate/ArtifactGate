@@ -12,7 +12,7 @@ const json = (body: unknown, status = 200) =>
 export async function POST(req: Request) {
   const ctx = await getCtx();
   const ip = clientIp(req.headers, ctx.config.clientIpHeader);
-  const limited = ip ? limitsFor(ctx).cliTokenPerIp.hit(ip) : { ok: true as const };
+  const limited = ip ? await limitsFor(ctx).cliTokenPerIp.hit(ip) : { ok: true as const };
   if (!limited.ok) return tooMany(limited.retryAfterSec);
   if (Number(req.headers.get('content-length') ?? 0) > MAX_BODY) return json({ error: 'body too large' }, 413);
   const text = await req.text();

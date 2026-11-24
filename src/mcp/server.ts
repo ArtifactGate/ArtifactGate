@@ -138,8 +138,8 @@ export function buildMcpServer(ctx: Ctx, actor: Actor): McpServer {
     }
   };
   /** Publish + update per user (all their tokens together). Throws a tool error, not HTTP 429: the call itself was fine. */
-  const publishAllowed = () => {
-    const r = limitsFor(ctx).publishPerUser.hit(actor.userId);
+  const publishAllowed = async () => {
+    const r = await limitsFor(ctx).publishPerUser.hit(actor.userId);
     if (!r.ok) throw new DomainError('rate_limited', `too many publishes; try again in ${r.retryAfterSec}s`);
   };
   const artifactUrl = (entitySlug: string, slug: string) => `${ctx.config.appUrl}${artifactPath(entitySlug, slug)}`;
@@ -174,7 +174,7 @@ export function buildMcpServer(ctx: Ctx, actor: Actor): McpServer {
     description: 'Create a project in an entity (you become its owner). publish_artifact also creates unknown projects; use this to set one up first.',
     inputSchema: { entity: z.string(), name: z.string() },
   }, run(async (a) => {
-    publishAllowed(); // creates something: same budget as publishing
+    await publishAllowed(); // creates something: same budget as publishing
     const e = await resolveEntity(ctx, actor, a.entity);
     const p = await createProject(ctx, actor, { entityId: e.id, name: a.name });
     return { project: p.slug, name: p.name, url: `${ctx.config.appUrl}${projectPath(e.slug, p.slug)}` };
@@ -238,7 +238,7 @@ export function buildMcpServer(ctx: Ctx, actor: Actor): McpServer {
       tags: z.array(z.string()).optional().describe('Tags to apply (entity-scoped; new names are created if you are an entity member)'),
     },
   }, run(async (a) => {
-    publishAllowed();
+    await publishAllowed();
     return doPublish(a, toFiles(a.kind, a));
   }));
 
@@ -271,7 +271,7 @@ export function buildMcpServer(ctx: Ctx, actor: Actor): McpServer {
       path: z.string().optional().describe('Kind "file" with `content`: the file name for it (default: the current name). ag update sends it'),
     },
   }, run(async (a) => {
-    publishAllowed();
+    await publishAllowed();
     const { artifact, files: current } = await getArtifact(ctx, actor, { artifactId: a.artifact_id });
     // A `file` artifact updated with text `content` keeps its file name (e.g. `ag update` with a .txt or .csv).
     const files = artifact.kind === 'file' && a.content !== undefined && a.files === undefined
@@ -298,7 +298,7 @@ export function buildMcpServer(ctx: Ctx, actor: Actor): McpServer {
       files: z.array(stagedFile), idempotency_key: z.string().optional().describe('8-128 characters; the same key with the same request returns the same upload'),
     },
   }, run(async (a) => {
-    publishAllowed(); // same budget as publishing: begins pin storage until they expire
+    await publishAllowed(); // same budget as publishing: begins pin storage until they expire
     let target: UploadTarget;
     let request: Record<string, unknown>;
     if (a.artifact_id) {
@@ -365,7 +365,7 @@ export function buildMcpServer(ctx: Ctx, actor: Actor): McpServer {
     description: 'What changed between two versions: each added/removed/changed/renamed file, with a unified diff for text files (+ added, - removed; all diffs together capped at 200 KB, then truncated: true). Binary files show sizes and short hashes.',
     inputSchema: { artifact_id: z.string(), from: z.number().int().positive(), to: z.number().int().positive().optional().describe('Default: the latest version') },
   }, run(async (a) => {
-    const lim = limitsFor(ctx).diffPerUser.hit(actor.userId); // each diff can read and compare many files
+    const lim = await limitsFor(ctx).diffPerUser.hit(actor.userId); // each diff can read and compare many files
     if (!lim.ok) throw new DomainError('rate_limited', `too many diffs; try again in ${lim.retryAfterSec}s`);
     const to = a.to ?? (await getArtifact(ctx, actor, { artifactId: a.artifact_id })).version.number;
     const d = await diffVersions(ctx, actor, { artifactId: a.artifact_id, from: a.from, to, format: false });
@@ -384,7 +384,7 @@ export function buildMcpServer(ctx: Ctx, actor: Actor): McpServer {
     description: 'Make an old version current again: publishes its files as a new version ("Restored from vN"). Nothing is deleted. Requires editor access.',
     inputSchema: { artifact_id: z.string(), version: z.number().int().positive(), expected_version: expectedVersion },
   }, run(async (a) => {
-    publishAllowed();
+    await publishAllowed();
     const version = await restoreVersion(ctx, actor, { artifactId: a.artifact_id, version: a.version, expectedVersion: a.expected_version });
     return { artifact_id: a.artifact_id, version: version.number, url: await artifactUrlById(a.artifact_id) };
   }));

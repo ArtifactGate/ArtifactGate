@@ -24,7 +24,7 @@ docker buildx imagetools inspect ghcr.io/marvello/artifactgate:latest --format '
 
 ## Kubernetes (Helm)
 
-A chart lives in the repo at `deploy/helm/artifactgate` (made for a homelab k3s; any cluster works). It runs **one replica** (with `Recreate` updates), as the image's non-root user, with `/readyz` / `/healthz` probes, a kept data volume for SQLite and local files, and one Ingress for the app host and the wildcard content host.
+A chart lives in the repo at `deploy/helm/artifactgate` (made for a homelab k3s; any cluster works). It runs one replica by default (with `Recreate` updates) — or several with `replicaCount` (see [Several replicas](#several-replicas)) — as the image's non-root user, with `/readyz` / `/healthz` probes, a kept data volume for SQLite and local files, and one Ingress for the app host and the wildcard content host.
 
 ```yaml
 # my-values.yaml
@@ -89,7 +89,7 @@ Both work on any host name (probes call by IP) and need no sign-in. The image's 
 
 ## Rate limits
 
-Fixed limits, kept in memory (one replica):
+Fixed limits, counted in the app's memory by default, or in the database with `RATE_LIMIT_STORE=database` (needed for several replicas: see below):
 
 | What | Limit |
 |---|---|
@@ -143,9 +143,18 @@ Logs are JSON lines on stdout (pino; `LOG_LEVEL`). For traces and metrics, point
 - **Redaction:** before anything leaves the server, tokens in paths (content links `/t/<token>/`, `/reset/…`, `/verify/…`, `/invite/…`) become `[redacted]` in attributes, span names and error messages; query strings are dropped from URLs and query attributes are replaced (sign-in codes live there); client IP, peer address and user agent are not exported, and the resource carries only the service name (no host or process details). Request headers and bodies are never recorded. SQLite queries aren't traced (no instrumentation for it).
 - **Shutdown:** the image sets `NEXT_MANUAL_SIG_HANDLE=true` so the last spans and metrics are flushed (up to 5 s) before the process exits on SIGTERM. Running without the image, set it too if you use OpenTelemetry.
 
+## Several replicas
+
+One replica handles a team easily. For more (or for zero-downtime upgrades), run several behind the load balancer:
+- Postgres or MySQL/MariaDB, and S3/Azure/GCS storage: replicas can't share SQLite or a local folder.
+- `RATE_LIMIT_STORE=database` on every replica, so the limits and the sign-in lock count across all of them (otherwise each replica allows the full amount).
+- Nothing else: background jobs take turns through the database (each one runs on a single replica per interval; a replica that dies mid-job frees it after a timeout).
+
+Helm: `replicaCount: 3` does this (it refuses SQLite or local storage, switches to rolling updates, and sets `RATE_LIMIT_STORE`).
+
 ## Background jobs
 
-Run inside the app process, so run **one replica**:
+Run inside the app processes; with several replicas, one of them runs each job per interval:
 - Daily cleanup: purges artifacts deleted more than 30 days ago, files nothing references (files of unfinished staged uploads are kept until they expire), audit events older than `AUDIT_RETENTION_DAYS`, expired uploads, `ag login` and OAuth codes, dead refresh tokens, MCP apps nobody signed in with, and week-old expired `MCP:` tokens. By hand: `pnpm admin gc`.
 - Google group sync every `GROUP_SYNC_INTERVAL` minutes, if configured. By hand: `pnpm admin group-sync`.
 

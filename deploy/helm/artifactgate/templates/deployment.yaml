@@ -5,9 +5,13 @@ metadata:
   labels:
     {{- include "ag.labels" . | nindent 4 }}
 spec:
-  replicas: 1   # one on purpose: cleanup, group sync and rate limits run in the process
+  replicas: {{ .Values.replicaCount }}
   strategy:
+    {{- if gt (int .Values.replicaCount) 1 }}
+    type: RollingUpdate   # no data volume (validated): pods replace each other one at a time
+    {{- else }}
     type: Recreate   # the old pod lets go of the data volume (and SQLite) before the new one starts
+    {{- end }}
   selector:
     matchLabels:
       {{- include "ag.selector" . | nindent 6 }}
@@ -52,6 +56,10 @@ spec:
               value: {{ required "appUrl is required (e.g. https://ag.example.com)" .Values.appUrl | quote }}
             - name: CONTENT_DOMAIN
               value: {{ required "contentDomain is required (e.g. usercontent.example.net)" .Values.contentDomain | quote }}
+            {{- if gt (int .Values.replicaCount) 1 }}
+            - name: RATE_LIMIT_STORE
+              value: database   # every replica counts the same rate limits and sign-in attempts
+            {{- end }}
             - name: DB_DIALECT
               value: {{ .Values.database.dialect | quote }}
             {{- if eq .Values.database.dialect "sqlite" }}

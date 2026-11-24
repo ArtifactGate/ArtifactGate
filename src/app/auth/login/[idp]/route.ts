@@ -10,7 +10,7 @@ export async function GET(req: NextRequest, { params }: RouteContext<'/auth/logi
   const ctx = await getCtx();
   // Each start writes a login attempt row: cap per client IP (skipped without a trusted proxy header).
   const ip = clientIp(req.headers, ctx.config.clientIpHeader);
-  const limited = ip ? limitsFor(ctx).loginStartPerIp.hit(ip) : { ok: true as const };
+  const limited = ip ? await limitsFor(ctx).loginStartPerIp.hit(ip) : { ok: true as const };
   // A person in a browser hits this: send them back to the sign-in page with a readable message, not a JSON 429.
   if (!limited.ok) {
     return new Response(null, {

@@ -157,7 +157,7 @@ export const restoreVersionAction: Core<Version> = async (ctx, user, fd) => {
   const expected = optional(fd, 'expectedVersion');
   if (!/^\d+$/.test(v) || (expected !== undefined && !/^\d+$/.test(expected))) throw new InvalidInput('version must be a number', 'version');
   // Same budget as MCP publish/update/restore: Make current writes a new version too.
-  const limited = limitsFor(ctx).publishPerUser.hit(user.userId);
+  const limited = await limitsFor(ctx).publishPerUser.hit(user.userId);
   if (!limited.ok) throw new DomainError('rate_limited', `Too many new versions; try again in ${limited.retryAfterSec}s`);
   // expectedVersion = the latest version when the page rendered: a publish in between becomes a Conflict, not a silent restore on top.
   return restoreVersion(ctx, currentActor(user), { artifactId: req(fd, 'artifactId'), version: Number(v), expectedVersion: expected === undefined ? undefined : Number(expected) });

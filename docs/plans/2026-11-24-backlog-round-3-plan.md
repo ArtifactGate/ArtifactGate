@@ -13,9 +13,9 @@ Order (from the owner): presence → public read-only links → multi-replica �
 - [x] Share dialog section for owners; entity settings toggle; docs.
 
 ## 3. Multi-replica
-- [ ] Background jobs run under a DB lease (`job_leases`): one replica runs each job per interval.
-- [ ] `RATE_LIMIT_STORE=database`: rate limits and the password throttle shared through the DB.
-- [ ] Helm `replicaCount`; docs.
+- [x] Background jobs run under a DB lease (`job_runs`): one replica runs each job per interval.
+- [x] `RATE_LIMIT_STORE=database`: rate limits and the password throttle shared through the DB.
+- [x] Helm `replicaCount`; docs.
 
 ## 4. Per-view analytics
 - [ ] `artifact_views` (artifact, day, viewer key, views, last version, last at): counted when the content host serves the entry page.

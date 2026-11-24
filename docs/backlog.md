@@ -16,7 +16,6 @@ Open items, prioritised. Done list: [roadmap.md](roadmap.md). Tick items in the 
 
 ### Ops
 - [ ] P3 Signed image (cosign) — skipped for now: keyless leaks the private repo name to Sigstore
-- [ ] P3 Multi-replica: leader-locked jobs, shared rate limiter
 - [ ] P3 Per-view analytics
 
 ### Bugs / known limits
@@ -26,7 +25,7 @@ Open items, prioritised. Done list: [roadmap.md](roadmap.md). Tick items in the 
 - Accepted: invite token sits in `login_attempts.return_to` up to 10 min
 
 ## Done
-Ship: health/ready, multi-arch image, rate limits, CI, Helm chart, e2e smoke, backup/restore, SBOM + provenance, OpenTelemetry, MySQL/MariaDB, Google Cloud Storage + Azure Blob storage.
+Ship: several replicas (leased jobs, shared rate limits), health/ready, multi-arch image, rate limits, CI, Helm chart, e2e smoke, backup/restore, SBOM + provenance, OpenTelemetry, MySQL/MariaDB, Google Cloud Storage + Azure Blob storage.
 Agents: presence in the viewer, queued-feedback hint in every tool reply, send feedback to agent, more MCP tools, `expected_version`, staged uploads, MCP OAuth, `ag login`/`connect`.
 Artifacts: file types (image/PDF/media), version download, restore, file-level diff, `fetch()` of data files, partial update, lower-case paths, linked local files (`ag watch`), git export (`ag export`).
 Viewer: comment drafts, live comments, activity tab, image region comments, resolve all, theme toggle, pages menu + deep links, toolbar collapsed by default.

@@ -67,6 +67,7 @@ Holds the artifact files themselves. Files are stored by their SHA-256, never ch
 | `PASSWORD_PEPPER_PREVIOUS`, `PASSWORD_PEPPER_PREVIOUS_VERSION` | — , **secret** | The old pepper during a rotation. |
 | `BCRYPT_ROUNDS` | `12` | bcrypt cost, 4–15. |
 | `CLIENT_IP_HEADER` | — | Header your reverse proxy sets with the client IP (`cf-connecting-ip`, `x-forwarded-for`). Unset = no per-IP sign-in limits. Never a header clients can set directly. |
+| `RATE_LIMIT_STORE` | `memory` | Where rate limits and the sign-in lock count: `memory` (this process; one replica) or `database` (shared by every replica). Set `database` when running more than one replica. |
 | `SINGLE_USER_EMAIL` | off | Single-user mode for a server on your own computer: this account (created as instance admin) is signed in without a sign-in page. Only with a `localhost` / `127.0.0.1` / `[::1]` `APP_URL`, no `CLIENT_IP_HEADER`, and a server reachable from this machine only — see [Deployment › Single-user mode](deployment.md#single-user-mode). |
 
 Details: [Sign-in](sign-in.md).

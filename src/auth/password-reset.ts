@@ -9,7 +9,7 @@ import { requireInstanceAdmin } from '@/domain/users';
 import { sendMail } from './mailer';
 import { checkPasswordPolicy, verifyPassword } from './passwords';
 import { hashWithCheckedPepper } from './pepper-check';
-import { rateLimiter } from '@/ops/rate-limit';
+import { limitsFor } from '@/ops/rate-limit';
 import { clearAttempts, pepperSafe } from './password-login';
 
 // admin_reset = a link an instance admin copies by hand: it resets the password but proves nothing about the mailbox.
@@ -55,18 +55,18 @@ async function consumeToken(trx: Transaction<DB>, token: string, purposes: Purpo
 // Reset-request limits. With a trusted client IP: 3 / hour per (email, IP), so one other IP can't use up someone's
 // budget; a 10 / hour ceiling per email caps mailbox flooding (an attacker with 4+ IPs can still reach that ceiling and
 // block requests for the rest of the hour); 10 / hour per IP. Without a client IP: 3 / hour per email.
-// ponytail: in-memory per process, like the login throttle.
-const perEmail = rateLimiter({ windowMs: 3600e3, max: 3 });
-const perEmailCeiling = rateLimiter({ windowMs: 3600e3, max: 10 });
-const perIp = rateLimiter({ windowMs: 3600e3, max: 10 });
+// The counters are LIMITS.reset* (shared across replicas with RATE_LIMIT_STORE=database).
 
 /** "Forgot password". Always resolves the same way; mails a link only to an active account, in the background. */
 export async function requestPasswordReset(ctx: Ctx, input: { email: string; ip: string | null }): Promise<void> {
   const email = input.email.trim().toLowerCase();
   // Both counters advance before deciding (no short-circuit), so one key can't be probed through the other.
-  const okEmail = perEmail.hit(input.ip ? `${email}\n${input.ip}` : email).ok;
-  const okCeiling = input.ip ? perEmailCeiling.hit(email).ok : true;
-  const okIp = input.ip ? perIp.hit(input.ip).ok : true;
+  const limits = limitsFor(ctx);
+  const [okEmail, okCeiling, okIp] = (await Promise.all([
+    limits.resetPerEmail.hit(input.ip ? `${email}\n${input.ip}` : email),
+    input.ip ? limits.resetPerEmailCeiling.hit(email) : { ok: true as const },
+    input.ip ? limits.resetPerIp.hit(input.ip) : { ok: true as const },
+  ])).map((r) => r.ok);
   if (!okEmail || !okCeiling || !okIp || !ctx.config.password) return;
   const u = await ctx.db.selectFrom('users').select(['id', 'status', 'kind']).where('email', '=', email).executeTakeFirst();
   if (!u || u.status !== 'active' || u.kind !== 'person') return; // service accounts never get a password
@@ -114,7 +114,7 @@ export async function resetPassword(ctx: Ctx, input: { token: string; password: 
     await trx.deleteFrom('mfa_challenges').where('user_id', '=', u.id).execute();
     await recordAudit(ctx, { actor: SYSTEM, action: 'password.reset.completed', targetType: 'user', targetId: u.id, metadata: { via: u.purpose } }, trx);
   });
-  clearAttempts([`email:${u.email}`]); // a fresh password starts with a clean sign-in counter
+  await clearAttempts(ctx, [`email:${u.email}`]); // a fresh password starts with a clean sign-in counter
   return { userId: u.id };
 }
 

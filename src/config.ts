@@ -21,6 +21,8 @@ export type Config = {
   mail?: { url: string; from: string };
   /** Header our reverse proxy sets with the client IP (e.g. cf-connecting-ip, x-forwarded-for). Unset → no per-IP limits. */
   clientIpHeader?: string;
+  /** Where rate limits and the sign-in throttle count: this process, or the database (several replicas). */
+  rateLimitStore: 'memory' | 'database';
   /** Single-user mode: this account is signed in automatically, on this machine only (src/auth/single-user.ts). */
   singleUserEmail?: string;
   /** Google Directory API (group sync): service account with domain-wide delegation, impersonating adminSubject. */
@@ -140,6 +142,9 @@ export function loadConfig(env: Env): Config {
     if (env.CLIENT_IP_HEADER?.trim()) problems.push('SINGLE_USER_EMAIL: not behind a proxy (CLIENT_IP_HEADER is set)');
   }
 
+  const rateLimitStore = (env.RATE_LIMIT_STORE || 'memory').toLowerCase();
+  if (rateLimitStore !== 'memory' && rateLimitStore !== 'database') problems.push('RATE_LIMIT_STORE: memory (one replica) or database (several replicas share the counts)');
+
   const maxUploadBytes = positiveInt(env, 'MAX_UPLOAD_BYTES', 26214400, problems);
   const auditRetentionDays = positiveInt(env, 'AUDIT_RETENTION_DAYS', 365, problems);
 
@@ -210,6 +215,7 @@ export function loadConfig(env: Env): Config {
     ...(google && { google }),
     ...(env.CLIENT_IP_HEADER?.trim() && { clientIpHeader: env.CLIENT_IP_HEADER.trim().toLowerCase() }),
     ...(singleUserEmail && { singleUserEmail }),
+    rateLimitStore: rateLimitStore as Config['rateLimitStore'],
     ...(oidcIssuer && oidcClientId && {
       oidc: { issuer: oidcIssuer, clientId: oidcClientId, clientSecret: oidcSecret, name: env.OIDC_NAME?.trim() || undefined },
     }),

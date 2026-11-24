@@ -14,7 +14,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ entity: 
   const ctx = await getCtx();
   const notFound = () => new Response('Not found', { status: 404, headers: { 'content-type': 'text/plain; charset=utf-8' } });
   if (v !== null && !/^[1-9]\d{0,8}$/.test(v)) return notFound(); // not "the latest" by accident
-  const limited = limitsFor(ctx).downloadPerUser.hit(user.userId);
+  const limited = await limitsFor(ctx).downloadPerUser.hit(user.userId);
   if (!limited.ok) {
     return new Response(`Too many downloads. Try again in ${limited.retryAfterSec} seconds.`, {
       status: 429, headers: { 'content-type': 'text/plain; charset=utf-8', 'retry-after': String(limited.retryAfterSec) },
