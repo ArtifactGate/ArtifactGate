@@ -18,8 +18,13 @@ Order (from the owner): presence → public read-only links → multi-replica �
 - [x] Helm `replicaCount`; docs.
 
 ## 4. Per-view analytics
-- [ ] `artifact_views` (artifact, day, viewer key, views, last version, last at): counted when the content host serves the entry page.
-- [ ] `/e/<entity>/a/<artifact>/views` for editors+: 30 days, per-day bars, who viewed, public-link views. Pruned with `AUDIT_RETENTION_DAYS`.
+- [x] `artifact_views` (artifact, day, viewer key, views, last version, last at): counted when the content host serves the entry page.
+- [x] `/e/<entity>/a/<artifact>/views` for editors+: 30 days, per-day bars, who viewed, public-link views. Pruned with `AUDIT_RETENTION_DAYS`.
 
 ## Verify (each item)
 typecheck, lint, `pnpm test`, `pnpm test:pg`, `pnpm test:mysql`, build + e2e, CI green after push.
+
+## Review
+- All four done, each its own commit with CI green before the next. Checked live: two production servers on one Postgres share the bad-token budget and run built-in docs once; a public link served to a signed-out browser (e2e) with its data file; the Views chart rendered in light and dark (tooltip clipping fixed from the screenshots).
+- Views count an opening of the entry; repeat opens are revalidated (`no-cache`) so they count; public visitors are one bucket (no IPs).
+- Shared rate limits over-refuse a concurrent burst rather than over-allow (insert-then-count); the memory store keeps its exact counts.

@@ -89,6 +89,27 @@ test('public link: allowed in entity settings, created in the Share dialog, open
   await visitor.close();
 });
 
+test('views: opening the artifact counts; the Views page shows totals, the chart (hover) and who viewed', async ({ page }) => {
+  const art = await mcp('publish_artifact', { entity: 'acme', project: 'demo', title: `Viewed ${run}`, kind: 'markdown', content: '# Viewed\n\nRead me.' });
+  await signIn(page);
+  for (let i = 0; i < 3; i++) {
+    await page.goto(art.url);
+    await expect(page.frameLocator('iframe').first().getByText('Read me.')).toBeVisible();
+  }
+  await page.getByRole('button', { name: 'Show toolbar' }).click();
+  await page.getByRole('link', { name: 'Views' }).click();
+  await expect(page.getByRole('heading', { name: 'Views', exact: true })).toBeVisible();
+  await expect(page.getByRole('cell', { name: /e2e@example\.com/ })).toBeVisible();
+  const today = page.getByRole('button', { name: /: 3 views, 1 person$/ });
+  await today.hover();
+  await expect(page.getByRole('status').filter({ hasText: '3 views' })).toBeVisible();
+  await page.screenshot({ path: 'test-results/views-light.png', fullPage: true });
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'));
+  await today.hover();
+  await page.screenshot({ path: 'test-results/views-dark.png', fullPage: true });
+});
+
 test('phone width (375 px): main pages fit without sideways scrolling', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 740 });
   const art = await mcp('publish_artifact', { entity: 'acme', project: 'demo', title: `Phone check ${run}`, kind: 'markdown', content: '# Phone check\n\nSome text.' });

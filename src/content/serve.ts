@@ -8,6 +8,7 @@ import { renderMarkdownPage } from './markdown';
 import { mermaidAsset } from './vendor';
 import { verifyContentToken } from './token';
 import { publicContentAllowed, PUBLIC_PRINCIPAL } from '@/domain/public-links';
+import { recordView } from '@/domain/views';
 
 const NOT_FOUND = () => new Response('Not found', { status: 404, headers: { 'content-type': 'text/plain; charset=utf-8', 'x-content-type-options': 'nosniff' } });
 
@@ -44,11 +45,12 @@ export async function serveContentFile(ctx: Ctx, input: { versionId: string; tok
   if (!auth) return NOT_FOUND();
 
   const v = await ctx.db.selectFrom('versions as v').innerJoin('artifacts as a', 'a.id', 'v.artifact_id')
-    .select(['v.artifact_id', 'a.kind', 'a.title']).where('v.id', '=', input.versionId).executeTakeFirst();
+    .select(['v.artifact_id', 'v.number', 'a.kind', 'a.title']).where('v.id', '=', input.versionId).executeTakeFirst();
   if (!v) return NOT_FOUND();
   // Re-checked on every request so revoked access stops working immediately, not when the token expires.
   // A public link's frame (principal `pub:<linkId>`): only while the link is live and only its current version.
-  const allowed = auth.userId.startsWith(PUBLIC_PRINCIPAL)
+  const isPublic = auth.userId.startsWith(PUBLIC_PRINCIPAL);
+  const allowed = isPublic
     ? await publicContentAllowed(ctx, auth.userId.slice(PUBLIC_PRINCIPAL.length), input.versionId)
     : !!(await effectiveRole(ctx, { userId: auth.userId }, { type: 'artifact', id: v.artifact_id }));
   if (!allowed) return NOT_FOUND();
@@ -66,6 +68,14 @@ export async function serveContentFile(ctx: Ctx, input: { versionId: string; tok
   const file = await ctx.db.selectFrom('version_files').select(['blob_sha256', 'content_type'])
     .where('version_id', '=', input.versionId).where('path', '=', path).executeTakeFirst();
   if (!file) return NOT_FOUND();
+  // A view = the entry served (opening the artifact; a text file artifact opens at its own path). Pages clicked inside
+  // it, its data files, and a media page's image/video request don't count.
+  const counted = input.path === '' || (v.kind === 'file' && path === entry && fileView(file.content_type) === 'inline');
+  // A counted response is revalidated every time (no-cache): an open served from the browser cache would go uncounted.
+  const asCounted = (res: Response) => { if (counted) res.headers.set('cache-control', 'private, no-cache'); return res; };
+  if (counted) {
+    await recordView(ctx, { artifactId: v.artifact_id, version: Number(v.number), viewer: isPublic ? 'public' : { userId: auth.userId } });
+  }
   const bytes = await ctx.blobs.get(file.blob_sha256);
   if (!bytes) {
     ctx.log.error({ sha: file.blob_sha256 }, 'blob missing for version file');
@@ -75,7 +85,7 @@ export async function serveContentFile(ctx: Ctx, input: { versionId: string; tok
   const appOrigin = new URL(ctx.config.appUrl).origin;
   if (v.kind === 'file') {
     const fileResponse = serveSingleFile({ entry: input.path === '', path, contentType: file.content_type, bytes, title: v.title, appOrigin });
-    if (fileResponse) return fileResponse;
+    if (fileResponse) return asCounted(fileResponse);
   }
 
   const isMarkdown = path.toLowerCase().endsWith('.md');
@@ -89,7 +99,7 @@ export async function serveContentFile(ctx: Ctx, input: { versionId: string; tok
   // The bridge also needs the version's file list: links to anything else are handed to the viewer (sibling artifacts).
   const files = isHtml ? await versionPaths(ctx, input.versionId) : [];
   const body = isHtml ? injectAnnotator(html, { appOrigin, file: path, files }) : bytes;
-  return new Response(body as BodyInit, {
+  return asCounted(new Response(body as BodyInit, {
     status: 200,
     headers: {
       'content-type': isHtml ? 'text/html; charset=utf-8' : file.content_type,
@@ -103,7 +113,7 @@ export async function serveContentFile(ctx: Ctx, input: { versionId: string; tok
       // Safe to open: the token in the path is the only credential (no cookies), and anyone holding it can open the file anyway.
       ...(isHtml ? {} : { 'access-control-allow-origin': '*' }),
     },
-  });
+  }));
 }
 
 const sandboxCsp = (appOrigin: string) =>

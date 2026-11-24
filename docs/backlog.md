@@ -16,7 +16,6 @@ Open items, prioritised. Done list: [roadmap.md](roadmap.md). Tick items in the 
 
 ### Ops
 - [ ] P3 Signed image (cosign) — skipped for now: keyless leaks the private repo name to Sigstore
-- [ ] P3 Per-view analytics
 
 ### Bugs / known limits
 - [ ] P2 Google groups never tested against a real Workspace
@@ -28,7 +27,7 @@ Open items, prioritised. Done list: [roadmap.md](roadmap.md). Tick items in the 
 Ship: several replicas (leased jobs, shared rate limits), health/ready, multi-arch image, rate limits, CI, Helm chart, e2e smoke, backup/restore, SBOM + provenance, OpenTelemetry, MySQL/MariaDB, Google Cloud Storage + Azure Blob storage.
 Agents: presence in the viewer, queued-feedback hint in every tool reply, send feedback to agent, more MCP tools, `expected_version`, staged uploads, MCP OAuth, `ag login`/`connect`.
 Artifacts: file types (image/PDF/media), version download, restore, file-level diff, `fetch()` of data files, partial update, lower-case paths, linked local files (`ag watch`), git export (`ag export`).
-Viewer: comment drafts, live comments, activity tab, image region comments, resolve all, theme toggle, pages menu + deep links, toolbar collapsed by default.
+Viewer: per-view analytics (Views page), comment drafts, live comments, activity tab, image region comments, resolve all, theme toggle, pages menu + deep links, toolbar collapsed by default.
 Sharing: public read-only links, single-user mode, per-artifact shares, project rename/archive, comment filters, service accounts, TOTP 2FA, S3 storage, integrity check.
 Bugs and review minors from 2026-11-19/20: fixed (old notes: `git show e416514:docs/roadmap.md`).
 

@@ -117,6 +117,7 @@ Next.js (App Router) + TypeScript, Tailwind v4 + shadcn/ui (Radix base, zinc neu
 - Every new version goes through `insertVersion` in `src/domain/artifacts.ts` (row lock → max+1 → `expectedVersion` check → rows → current → search index → audit). Restore (`restoreVersion`) is a new version reusing the old `version_files` blobs, message `Restored from vN`; never move `current_version_id` back.
 - `expectedVersion` mismatch → `Conflict` (`conflict: artifact is at vN, not vM`).
 - Git export (`src/content/git-export.ts`, `GET /api/artifacts/<id>/git-export` via `src/mcp/export-http.ts`, bearer only, viewer+): a streamed `git fast-import` (marks dedupe blobs; each commit `deleteall` + full file list; tags `vN`; authors `Name <>` — never emails). `ag export` = `git init -b main` + `fast-import --done` + `reset --hard`. Tests run real `git` (`fsck --strict`).
+- Views (`src/domain/views.ts`, `artifact_views` `0020`): `serveContentFile` calls `recordView` when it serves the entry (path `''`, or a `file` artifact's inline file at its own path) — one row per artifact, UTC day and viewer (`u:<id>`, or `public` for every public-link visitor), upserted; that response is `private, no-cache` (a cached open would go uncounted). Never throws. `/e/<e>/a/<a>/views` (editor+, `viewStats`: 30 days, `ViewsChart` in `src/web/views-chart.tsx`). No IPs; GC prunes with `AUDIT_RETENTION_DAYS`.
 - Download: `GET /e/<entity>/a/<artifact>/download?v=N` (session only, viewer+): one file raw, several as ZIP from `src/content/zip.ts` (Node `zlib` only, no zip64).
 
 ## UI

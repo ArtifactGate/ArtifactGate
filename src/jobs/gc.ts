@@ -5,6 +5,7 @@ import { pruneAudit } from '@/domain/audit-log';
 import { SYSTEM, type Ctx } from '@/domain/ctx';
 import { prunePresence } from '@/domain/presence';
 import { pruneRateHits } from '@/ops/rate-limit';
+import { pruneViews } from '@/domain/views';
 
 const RESTORE_WINDOW_MS = 30 * 24 * 3600_000;
 const BLOB_GRACE_MS = 3600_000; // blobs are written before their version commits; never collect fresh ones
@@ -42,6 +43,7 @@ export async function runGc(ctx: Ctx, now = Date.now()): Promise<{ purgedArtifac
   await ctx.db.deleteFrom('cli_logins').where('expires_at', '<', new Date(now - 86_400_000).toISOString()).execute();
   await prunePresence(ctx, now);
   await pruneRateHits(ctx, now);
+  await pruneViews(ctx, now);
   const prunedAuditEvents = await pruneAudit(ctx, now);
   if (prunedAuditEvents) await recordAudit(ctx, { actor: SYSTEM, action: 'audit.pruned', metadata: { deleted: prunedAuditEvents, retentionDays: ctx.config.auditRetentionDays } });
   await recordAudit(ctx, { actor: SYSTEM, action: 'gc.run', metadata: { purgedArtifacts: expired.length, deletedBlobs, prunedAuditEvents } });
