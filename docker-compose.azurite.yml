@@ -1,0 +1,20 @@
+# Azurite, the open-source Azure Storage emulator, for trying STORAGE_DRIVER=azure locally:
+#   docker compose -f docker-compose.yml -f docker-compose.azurite.yml up -d
+# then create the container once (az storage container create, Azure Storage Explorer, or any Shared Key client).
+# The account and key are Azurite's public development ones: never use them for real data.
+services:
+  app:
+    environment:
+      STORAGE_DRIVER: azure
+      AZURE_STORAGE_ACCOUNT: devstoreaccount1
+      AZURE_STORAGE_KEY: Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw==
+      AZURE_STORAGE_CONTAINER: artifactgate
+      AZURE_STORAGE_ENDPOINT: http://azurite:10000/devstoreaccount1
+  azurite:
+    image: mcr.microsoft.com/azure-storage/azurite:3.38.0@sha256:c26024d62bf4a5b88a40968afd217234c00e1fc9a4790dc6105d1ca7979f6eec
+    command: ["azurite-blob", "--blobHost", "0.0.0.0", "--location", "/data"]
+    volumes:
+      - azurite:/data
+    restart: unless-stopped
+volumes:
+  azurite: {}

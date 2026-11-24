@@ -83,6 +83,17 @@ describe('helm chart', () => {
     expect(dep).toMatch(/secretRef:\s+name: my-env/);
   });
 
+  it.runIf(hasHelm || process.env.CI)('mysql + azure needs no volume and passes the AZURE_STORAGE_* settings', () => {
+    const out = render('--set', 'appUrl=https://ag.example.com', '--set', 'contentDomain=usercontent.example.net', '--set', 'database.dialect=mysql', '--set', 'storage.driver=azure',
+      '--set', 'storage.azure.account=agfiles', '--set', 'storage.azure.container=artifacts', '--set', 'persistence.enabled=false', '--set', 'secret.existingSecret=my-env');
+    expect(doc(out, 'PersistentVolumeClaim')).toBe('');
+    const dep = doc(out, 'Deployment');
+    expect(dep).toMatch(/name: DB_DIALECT\s+value: "mysql"/);
+    expect(dep).toMatch(/name: AZURE_STORAGE_ACCOUNT\s+value: "agfiles"/);
+    expect(dep).toMatch(/name: AZURE_STORAGE_CONTAINER\s+value: "artifacts"/);
+    expect(dep).not.toMatch(/AZURE_STORAGE_ENDPOINT|S3_/); // default endpoint; no S3 settings
+  });
+
   it.runIf(hasHelm || process.env.CI)('refuses incomplete settings with a clear message', () => {
     expect(fails('--set', 'contentDomain=usercontent.example.net', '--set', `secret.values.APP_SECRET=${'x'.repeat(40)}`)).toMatch(/appUrl is required/);
     expect(fails('--set', 'appUrl=https://ag.example.com', '--set', 'contentDomain=c.example.net')).toMatch(/APP_SECRET/);
@@ -93,6 +104,8 @@ describe('helm chart', () => {
     expect(fails(...base, '--set', 'database.dialect=oracle')).toMatch(/dialect/);
     expect(fails('--set', 'appUrl=https://ag.example.com', '--set', 'contentDomain=c.example.net', '--set', 'secret.values.APP_SECRET=short')).toMatch(/32\+ random bytes/);
     expect(fails(...base, '--set', 'persistence.enabled=false')).toMatch(/enable persistence/);
-    expect(fails(...base, '--set', 'database.dialect=mysql')).toMatch(/dialect/);
+    expect(fails(...base, '--set', 'storage.driver=azure')).toMatch(/AZURE_STORAGE_KEY|storage.azure.account/);
+    expect(fails(...base, '--set', 'storage.driver=azure', '--set', 'secret.values.AZURE_STORAGE_KEY=k')).toMatch(/storage.azure.account and container/);
+    expect(fails(...base, '--set', 'storage.driver=gcs')).toMatch(/driver/);
   });
 });

@@ -29,7 +29,10 @@ What's done and what's next. Open items: [backlog.md](backlog.md). Plans: [plans
 - Versioned `ag` CLI and skill (`ag version`, `capabilities.clients`)
 - Lower-case file paths (NFC; old versions still matched by any spelling)
 - MySQL 8.0+ / MariaDB 10.11+ (`DB_DIALECT=mysql`)
+- Storage: Google Cloud Storage (S3 driver) and Azure Blob (`STORAGE_DRIVER=azure`)
+- Local installs: single-user mode (`SINGLE_USER_EMAIL`) and linked local files (`ag watch`)
 
 ## Review notes
 Old per-feature review notes (tests, rulings, deferred minors) up to 2026-11-23: `git show e416514:docs/roadmap.md`. New ones: one line per feature here.
 - 2026-11-24 daily reports + toolbar ([plan](plans/2026-11-24-daily-reports-and-toolbar-plan.md)): partial merges onto the current version and refuses (`BaseMoved`, retried ×3 without `expected_version`) if another version lands first; e2e not run locally (no network for Google Fonts in the sandbox), CI covers it.
+- 2026-11-24 MySQL: inline `references` are ignored by MySQL 8 (MariaDB enforces them) — caught by CI's MySQL 8.4 job only; the plugin now emits table-level foreign keys. Azure driver checked against Azurite 3.38 (real signing), not only the fake.

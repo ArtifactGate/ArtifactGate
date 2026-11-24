@@ -17,7 +17,7 @@ spec:
         {{- include "ag.selector" . | nindent 8 }}
       annotations:
         # Restart on config changes. A secret.existingSecret is outside the chart: kubectl rollout restart after changing it.
-        checksum/env: {{ toJson (dict "env" .Values.env "s3" .Values.storage.s3 "secret" (include (print $.Template.BasePath "/secret.yaml") .)) | sha256sum | quote }}
+        checksum/env: {{ toJson (dict "env" .Values.env "s3" .Values.storage.s3 "azure" .Values.storage.azure "secret" (include (print $.Template.BasePath "/secret.yaml") .)) | sha256sum | quote }}
         {{- with .Values.podAnnotations }}
         {{- toYaml . | nindent 8 }}
         {{- end }}
@@ -63,6 +63,17 @@ spec:
             {{- if eq .Values.storage.driver "local" }}
             - name: STORAGE_PATH
               value: /data/blobs
+            {{- else if eq .Values.storage.driver "azure" }}
+            - name: AZURE_STORAGE_ACCOUNT
+              value: {{ .Values.storage.azure.account | quote }}
+            - name: AZURE_STORAGE_CONTAINER
+              value: {{ .Values.storage.azure.container | quote }}
+            {{- with .Values.storage.azure.endpoint }}
+            - name: AZURE_STORAGE_ENDPOINT
+              value: {{ . | quote }}
+            {{- end }}
+            - name: AZURE_STORAGE_PREFIX
+              value: {{ .Values.storage.azure.prefix | quote }}
             {{- else }}
             - name: S3_ENDPOINT
               value: {{ .Values.storage.s3.endpoint | quote }}

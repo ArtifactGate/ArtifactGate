@@ -8,7 +8,8 @@ export type Config = {
   db: { dialect: 'postgres' | 'sqlite' | 'mysql'; url: string };
   storage:
     | { driver: 'local'; path: string }
-    | { driver: 's3'; endpoint: string; bucket: string; region: string; accessKeyId: string; secretAccessKey: string; prefix: string; pathStyle: boolean };
+    | { driver: 's3'; endpoint: string; bucket: string; region: string; accessKeyId: string; secretAccessKey: string; prefix: string; pathStyle: boolean }
+    | { driver: 'azure'; account: string; key: string; container: string; endpoint: string; prefix: string };
   bootstrapAdminEmail?: string;
   maxUploadBytes: number;
   auditRetentionDays: number;
@@ -20,6 +21,8 @@ export type Config = {
   mail?: { url: string; from: string };
   /** Header our reverse proxy sets with the client IP (e.g. cf-connecting-ip, x-forwarded-for). Unset → no per-IP limits. */
   clientIpHeader?: string;
+  /** Single-user mode: this account is signed in automatically, on this machine only (src/auth/single-user.ts). */
+  singleUserEmail?: string;
   /** Google Directory API (group sync): service account with domain-wide delegation, impersonating adminSubject. */
   google?: { clientEmail: string; privateKey: string; adminSubject: string };
   groupSyncIntervalMin: number;
@@ -108,8 +111,33 @@ export function loadConfig(env: Env): Config {
       driver: 's3', endpoint, bucket, region: env.S3_REGION || 'us-east-1',
       accessKeyId: required('S3_ACCESS_KEY_ID'), secretAccessKey: required('S3_SECRET_ACCESS_KEY', true), prefix, pathStyle: pathStyle !== 'false',
     };
+  } else if (driver === 'azure') {
+    const account = required('AZURE_STORAGE_ACCOUNT');
+    if (account && !/^[a-z0-9]{3,24}$/.test(account)) problems.push('AZURE_STORAGE_ACCOUNT: 3-24 lowercase letters and digits');
+    const key = required('AZURE_STORAGE_KEY', true);
+    if (key && !/^[A-Za-z0-9+/]+={0,2}$/.test(key)) problems.push('AZURE_STORAGE_KEY: the base64 account key (Access keys in the Azure portal)');
+    const container = required('AZURE_STORAGE_CONTAINER');
+    if (container && !/^[a-z0-9](?:[a-z0-9]|-(?=[a-z0-9])){2,62}$/.test(container)) problems.push('AZURE_STORAGE_CONTAINER: 3-63 lowercase letters, digits or single dashes');
+    const endpoint = (env.AZURE_STORAGE_ENDPOINT || `https://${account}.blob.core.windows.net`).replace(/\/+$/, '');
+    let u: URL | null = null;
+    try { u = new URL(endpoint); } catch { problems.push('AZURE_STORAGE_ENDPOINT: must be a URL, e.g. https://myaccount.blob.core.windows.net or http://azurite:10000/devstoreaccount1'); }
+    if (u && !['https:', 'http:'].includes(u.protocol)) problems.push('AZURE_STORAGE_ENDPOINT: must be http(s)');
+    if (u && (u.username || u.password || u.search || u.hash)) problems.push('AZURE_STORAGE_ENDPOINT: no credentials, query or fragment (no SAS URLs: use AZURE_STORAGE_KEY)');
+    const prefix = env.AZURE_STORAGE_PREFIX ?? '';
+    if (prefix && !/^(?:[A-Za-z0-9_-][A-Za-z0-9._-]*\/)+$/.test(prefix)) problems.push('AZURE_STORAGE_PREFIX: folder names (letters, digits, . _ -, not starting with a dot) each ending in "/", e.g. artifactgate/');
+    storage = { driver: 'azure', account, key, container, endpoint, prefix };
   } else {
-    problems.push(`STORAGE_DRIVER: "${driver}" not supported; use local or s3`);
+    problems.push(`STORAGE_DRIVER: "${driver}" not supported; use local, s3 (also Google Cloud Storage) or azure`);
+  }
+
+  // Single-user mode signs in without a password, so it is refused anywhere but this machine.
+  const singleUserEmail = env.SINGLE_USER_EMAIL?.trim().toLowerCase() || undefined;
+  if (singleUserEmail) {
+    if (!/^[^@\s]+@[^@\s]+$/.test(singleUserEmail)) problems.push('SINGLE_USER_EMAIL: an email address (the local account)');
+    let host = '';
+    try { host = new URL(appUrl).hostname; } catch { /* APP_URL is reported above */ }
+    if (host && !['localhost', '127.0.0.1', '[::1]'].includes(host)) problems.push(`SINGLE_USER_EMAIL: only for a server on this machine (APP_URL must be http://localhost:<port>, not ${host})`);
+    if (env.CLIENT_IP_HEADER?.trim()) problems.push('SINGLE_USER_EMAIL: not behind a proxy (CLIENT_IP_HEADER is set)');
   }
 
   const maxUploadBytes = positiveInt(env, 'MAX_UPLOAD_BYTES', 26214400, problems);
@@ -181,6 +209,7 @@ export function loadConfig(env: Env): Config {
     groupSyncIntervalMin,
     ...(google && { google }),
     ...(env.CLIENT_IP_HEADER?.trim() && { clientIpHeader: env.CLIENT_IP_HEADER.trim().toLowerCase() }),
+    ...(singleUserEmail && { singleUserEmail }),
     ...(oidcIssuer && oidcClientId && {
       oidc: { issuer: oidcIssuer, clientId: oidcClientId, clientSecret: oidcSecret, name: env.OIDC_NAME?.trim() || undefined },
     }),

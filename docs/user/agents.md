@@ -58,7 +58,7 @@ Any other MCP client: HTTP transport, URL above, header `Authorization: Bearer a
 | `restore_version` | Make an old version current again — published as a new version "Restored from vN" (editor) |
 | `diff_versions` | What changed between two versions (`from`, `to` = latest by default): per file added/removed/changed/renamed, unified diff for text (capped at 200 KB in total), sizes and short hashes for binaries |
 | `delete_artifact` | Delete an artifact (owner); restorable from the entity's Deleted list for 30 days |
-| `get_artifact` | Metadata, file list, pending dispatch count and entry text of a version |
+| `get_artifact` | Metadata, file list (path, type, size, sha256), pending dispatch count and entry text of a version |
 | `read_artifact_file` | One file of a version (text as utf8, others base64) |
 | `set_tags` | Replace tags on a project or artifact |
 | `list_comments` | Review threads with replies, pinned quotes or image regions, resolved state and dispatch status |

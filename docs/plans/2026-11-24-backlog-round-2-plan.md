@@ -19,13 +19,13 @@ Order (from the owner): #2 lower-case paths → #13 MySQL/MariaDB → #11 GCS/Az
 Notes: RETURNING removed everywhere (`claimRow`, `insertIfAbsent`); LIKE escape `!` (`likeContains`); found and fixed an order-dependent invite acceptance (`acceptInvitesForEmail`: share invites before entity ones). Postgres-only race tests now also run on MySQL.
 
 ## #11 GCS / Azure Blob
-- [ ] GCS: its S3-compatible XML API with HMAC keys through the existing S3 driver (no new code path); test + admin docs (endpoint, path-style).
-- [ ] Azure Blob: `STORAGE_DRIVER=azure`, plain `fetch` + Shared Key signing (no SDK), same interface as the S3 store (put/get/has/deleteIfStale/list); tested against Azurite (open-source emulator) and a fake like `fake-s3.ts`.
+- [x] GCS: its S3-compatible XML API with HMAC keys through the existing S3 driver (no new code path); test + admin docs (endpoint, path-style).
+- [x] Azure Blob: `STORAGE_DRIVER=azure`, plain `fetch` + Shared Key signing (no SDK), same interface as the S3 store (put/get/has/deleteIfStale/list); tested against Azurite (open-source emulator) and a fake like `fake-s3.ts`.
 
 ## #3 + #8 Linked local files + single-user mode
-- [ ] Single-user mode: `SINGLE_USER=1` only when the app is bound to loopback (refused otherwise at startup): requests from 127.0.0.1/::1 are signed in as one local admin, no login page; MCP still needs a token (or loopback auto-token for `ag`).
-- [ ] `ag watch <artifact_id> <file|dir>`: watches the files and publishes a partial update (changed/removed files only) after a short quiet period; one version per burst of saves; works against any server, not just local.
-- [ ] Tests, docs (admin: single-user; user: `ag watch`), SKILL.md bump.
+- [x] Single-user mode (`SINGLE_USER_EMAIL`): loopback-only config, Host check, and a self-connect check that the port isn't reachable on other addresses (the app can't see `next start`'s bind address); a normal session cookie, tokens still needed for MCP/`ag`.
+- [x] `ag watch <artifact_id> <file|dir>`: watches the files and publishes a partial update (changed/removed files only) after a short quiet period; one version per burst of saves; works against any server, not just local.
+- [x] Tests, docs (admin: single-user; user: `ag watch`), SKILL.md bump.
 
 ## #6 Queued feedback in tool replies
 - [ ] Every MCP tool reply that touches an artifact/project/entity carries `pending_feedback: {count, hint}` when queued dispatches exist for things the agent can claim (cheap grouped query, rate-limited per token); `ag` prints the hint on stderr.

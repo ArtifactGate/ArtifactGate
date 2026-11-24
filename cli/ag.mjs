@@ -14,7 +14,7 @@ import { parseArgs } from 'node:util';
 
 // Bump whenever this file changes (date; a second change that day: 2026-11-24.2). The server reports the version it
 // ships (capabilities → clients.ag), so older copies know to update; tests/client-versions.test.ts enforces the bump.
-export const VERSION = '2026-11-24';
+export const VERSION = '2026-11-24.2';
 
 /** a newer than b, for versions like 2026-11-24 or 2026-11-24.2 (missing → never newer). */
 export function isNewer(a, b) {
@@ -51,6 +51,10 @@ Usage: ag <command> [args] [options]
   update <artifact_id> [file|dir] --partial [--remove path]...
                                              Change only some files (e.g. data.json): the rest
                                              of the latest version is kept
+  watch <artifact_id> <file|dir> [-m message] [--interval ms] [--quiet ms]
+                                             Keep an artifact in step with local files: each
+                                             burst of saves becomes one version (changed files
+                                             only; a directory's deleted files are removed)
   versions <artifact_id>                     Every version, newest first
   diff <artifact_id> <from> [to]             What changed between versions (to: latest)
   delete <artifact_id>                       Delete (restorable for 30 days)
@@ -104,7 +108,7 @@ const OPTIONS = {
   unresolved: { type: 'boolean' }, quote: { type: 'string' }, region: { type: 'string' }, file: { type: 'string' }, reopen: { type: 'boolean' },
   artifact: { type: 'string' }, status: { type: 'string' }, lease: { type: 'string' },
   limit: { type: 'string' }, archived: { type: 'boolean' }, help: { type: 'boolean', short: 'h' },
-  staged: { type: 'boolean' }, partial: { type: 'boolean' }, remove: { type: 'string', multiple: true }, all: { type: 'boolean' }, profile: { type: 'string' }, scope: { type: 'string' }, keychain: { type: 'boolean' }, 'no-browser': { type: 'boolean' }, print: { type: 'boolean' },
+  staged: { type: 'boolean' }, partial: { type: 'boolean' }, remove: { type: 'string', multiple: true }, interval: { type: 'string' }, quiet: { type: 'string' }, all: { type: 'boolean' }, profile: { type: 'string' }, scope: { type: 'string' }, keychain: { type: 'boolean' }, 'no-browser': { type: 'boolean' }, print: { type: 'boolean' },
 };
 const AGENTS = ['claude', 'codex', 'cursor'];
 const STAGED_OVER = 4 * 1024 * 1024; // bytes: above this, publish/update go through a staged upload
@@ -622,6 +626,79 @@ export async function main(argv, io = {}) {
         out.note = e.message;
       }
       print(out);
+      return 0;
+    },
+
+    /**
+     * Linked local files: scans <file|dir> every --interval ms (default 1000; polling, not fs.watch, so it behaves
+     * the same on every OS and filesystem), and once nothing has changed for --quiet ms (default 1000) sends a partial
+     * update with the files whose bytes differ from the artifact's (sha256 from get_artifact) — one version per burst
+     * of saves. A directory is the whole artifact: files deleted locally are removed. A single file is only that path.
+     * Runs until Ctrl-C (or io.signal); a failed send is reported and retried on the next scan.
+     */
+    async watch(o, pos) {
+      const id = need(pos[0], '<artifact_id>');
+      const src = need(pos[1], '<file|dir>');
+      const every = int(o.interval, 'interval') ?? 1000;
+      const quiet = int(o.quiet, 'quiet') ?? 1000;
+      const st = await fs.stat(src).catch(() => { throw new Usage(`no such file or directory: ${src}`); });
+      const dir = st.isDirectory();
+      const conn = await connection(o);
+      const fold = (p) => p.normalize('NFC').toLowerCase(); // the server stores paths folded
+      const signal = io.signal ?? (() => { const ac = new AbortController(); process.once('SIGINT', () => ac.abort()); return ac.signal; })();
+      const sleep = (ms) => new Promise((r) => { const t = setTimeout(r, ms); signal.addEventListener('abort', () => { clearTimeout(t); r(); }, { once: true }); });
+
+      const scan = async () => {
+        const snap = new Map();
+        for (const rel of dir ? await walk(src) : [path.basename(src)]) {
+          const abs = dir ? path.join(src, rel) : src;
+          const s = await fs.stat(abs).catch(() => null); // deleted between listing and stat
+          if (s) snap.set(fold(rel), { rel, abs, stamp: `${s.mtimeMs}:${s.size}` });
+        }
+        return snap;
+      };
+      const stamp = (snap) => [...snap].map(([k, v]) => `${k}\t${v.stamp}`).sort().join('\n');
+      const remote = new Map((await tool(conn, 'get_artifact', { artifact_id: id })).files.map((f) => [fold(f.path), f.sha256]));
+
+      const sync = async (snap) => {
+        const files = [];
+        for (const [k, v] of snap) {
+          const data = await fs.readFile(v.abs).catch(() => null);
+          if (!data) continue;
+          const sha = crypto.createHash('sha256').update(data).digest('hex');
+          if (remote.get(k) !== sha) files.push({ key: k, sha, file: { path: v.rel, content: data.toString('base64'), encoding: 'base64' } });
+        }
+        const remove = dir ? [...remote.keys()].filter((k) => !snap.has(k)) : [];
+        if (!files.length && !remove.length) return;
+        const args = {
+          artifact_id: id, files: files.map((f) => f.file), partial: true, ...(remove.length ? { remove } : {}), ...(o.message ? { message: o.message } : {}),
+        };
+        const size = files.reduce((n, f) => n + Buffer.byteLength(f.file.content, 'base64'), 0);
+        const out = size > STAGED_OVER ? await staged(conn, args, true) : await tool(conn, 'update_artifact', args);
+        for (const f of files) remote.set(f.key, f.sha);
+        for (const r of remove) remote.delete(r);
+        stdout(`${JSON.stringify({ version: out.version, sent: files.map((f) => f.file.path), removed: remove })}\n`);
+      };
+
+      let snap = await scan();
+      await sync(snap); // start in step: whatever differs right now
+      stderr(`ag: watching ${src} → ${id} (Ctrl-C to stop)\n`);
+      let seen = stamp(snap);
+      let changedAt = null;
+      while (!signal.aborted) {
+        await sleep(every);
+        if (signal.aborted) break;
+        snap = await scan();
+        const now = stamp(snap);
+        if (now !== seen) { seen = now; changedAt = Date.now(); continue; } // still changing: wait for quiet
+        if (changedAt === null || Date.now() - changedAt < quiet) continue;
+        try {
+          await sync(snap);
+          changedAt = null;
+        } catch (e) {
+          stderr(`ag: ${e.message} (retrying)\n`); // keep changedAt: the next scan tries again
+        }
+      }
       return 0;
     },
 

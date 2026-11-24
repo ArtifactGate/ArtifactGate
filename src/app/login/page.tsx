@@ -25,6 +25,8 @@ export default async function LoginPage({ searchParams }: PageProps<'/login'>) {
     redirect(typeof sp.error === 'string' && loginErrorMessage(sp.error) ? `/settings/accounts?error=${encodeURIComponent(sp.error)}` : returnTo);
   }
   const ctx = await getCtx();
+  // Single-user mode: signed in automatically (src/auth/single-user.ts); a refusal comes back here as ?error=.
+  if (ctx.config.singleUserEmail && typeof sp.error !== 'string') redirect(`/login/local?returnTo=${encodeURIComponent(returnTo)}`);
   const idps = await listIdps(ctx, { enabledOnly: true });
   const passwords = !!ctx.config.password;
   const error = loginErrorMessage(sp.error);

@@ -9,7 +9,7 @@
     "storage": {
       "type": "object",
       "properties": {
-        "driver": { "enum": ["local", "s3"] },
+        "driver": { "enum": ["local", "s3", "azure"] },
         "s3": { "type": "object", "properties": { "pathStyle": { "type": "boolean" } } }
       }
     },

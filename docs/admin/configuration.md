@@ -39,7 +39,7 @@ Holds the artifact files themselves. Files are stored by their SHA-256, never ch
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `STORAGE_DRIVER` | `local` | `local` (a folder) or `s3` (any S3-compatible object store: AWS S3, MinIO, Garage, Ceph RGW, Cloudflare R2, …). |
+| `STORAGE_DRIVER` | `local` | `local` (a folder), `s3` (any S3-compatible object store: AWS S3, MinIO, Garage, Ceph RGW, Cloudflare R2, Google Cloud Storage, …) or `azure` (Azure Blob Storage, or the Azurite emulator). |
 | `STORAGE_PATH` | required for `local` | Folder for artifact files, e.g. `./data/blobs`. |
 | `S3_ENDPOINT` | required for `s3` | Store URL, e.g. `https://s3.eu-west-1.amazonaws.com` or `http://minio:9000`. |
 | `S3_BUCKET` | required for `s3` | Bucket name (create it first; ArtifactGate never creates or configures buckets). |
@@ -48,6 +48,11 @@ Holds the artifact files themselves. Files are stored by their SHA-256, never ch
 | `S3_SECRET_ACCESS_KEY` | required for `s3`, **secret** | Its secret key (or `S3_SECRET_ACCESS_KEY_FILE`). |
 | `S3_PREFIX` | empty | Key prefix of folder names each ending in `/`, e.g. `artifactgate/`, to share a bucket. |
 | `S3_PATH_STYLE` | `true` | `true`: `<endpoint>/<bucket>/<key>` (MinIO, most self-hosted). `false`: `<bucket>.<endpoint host>` (AWS virtual-hosted style). |
+| `AZURE_STORAGE_ACCOUNT` | required for `azure` | Storage account name (`devstoreaccount1` for Azurite). |
+| `AZURE_STORAGE_KEY` | required for `azure`, **secret** | The account's base64 access key (or `AZURE_STORAGE_KEY_FILE`). SAS tokens aren't supported. |
+| `AZURE_STORAGE_CONTAINER` | required for `azure` | Blob container (create it first; ArtifactGate never creates containers). |
+| `AZURE_STORAGE_ENDPOINT` | `https://<account>.blob.core.windows.net` | Blob service URL; other clouds or Azurite, e.g. `http://azurite:10000/devstoreaccount1`. |
+| `AZURE_STORAGE_PREFIX` | empty | Blob name prefix of folder names each ending in `/`, e.g. `artifactgate/`, to share a container. |
 
 ## Sign-in
 
@@ -62,6 +67,7 @@ Holds the artifact files themselves. Files are stored by their SHA-256, never ch
 | `PASSWORD_PEPPER_PREVIOUS`, `PASSWORD_PEPPER_PREVIOUS_VERSION` | — , **secret** | The old pepper during a rotation. |
 | `BCRYPT_ROUNDS` | `12` | bcrypt cost, 4–15. |
 | `CLIENT_IP_HEADER` | — | Header your reverse proxy sets with the client IP (`cf-connecting-ip`, `x-forwarded-for`). Unset = no per-IP sign-in limits. Never a header clients can set directly. |
+| `SINGLE_USER_EMAIL` | off | Single-user mode for a server on your own computer: this account (created as instance admin) is signed in without a sign-in page. Only with a `localhost` / `127.0.0.1` / `[::1]` `APP_URL`, no `CLIENT_IP_HEADER`, and a server reachable from this machine only — see [Deployment › Single-user mode](deployment.md#single-user-mode). |
 
 Details: [Sign-in](sign-in.md).
 

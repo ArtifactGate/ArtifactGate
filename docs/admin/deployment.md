@@ -70,6 +70,16 @@ pnpm start            # listens on $PORT (default 3000)
 
 Run it from the repo root: the app reads `docs/`, `cli/`, `skills/` and the Mermaid bundle from there. (`.next/standalone/server.js` alone is only for images: it lacks static files and those folders unless you copy them in as the Dockerfile does.)
 
+### Single-user mode
+
+Just you, on your own computer, with no sign-in page: set `SINGLE_USER_EMAIL` (your address; the account is created as instance admin), keep `APP_URL=http://localhost:3000`, and start the server on this machine only:
+
+```sh
+SINGLE_USER_EMAIL=me@example.com pnpm start -H 127.0.0.1
+```
+
+Opening the app signs you in. Because nothing asks for a password, it refuses to: when `APP_URL` isn't `localhost`, `127.0.0.1` or `[::1]` (the server won't start); when a request's address isn't `APP_URL`'s (a website pointing its name at your computer); and when the port also answers on another address of this machine (the server checks before every sign-in, at most once a minute) — `next start` listens on every interface unless given `-H 127.0.0.1`. What you get is a normal session cookie, so other websites still can't act as you. Agents still use tokens: `ag login` (approved in the browser) and `ag watch` work as usual. Not for Docker: a container's port is published from its own network address.
+
 ## Health checks
 
 - `GET /healthz`: the process answers (liveness).
@@ -121,6 +131,8 @@ Artifacts are untrusted HTML written by agents, so they never run on the app's o
 
 - **Local folder** (`STORAGE_DRIVER=local`, the default, `STORAGE_PATH=./data/blobs`): artifact files on the app's disk.
 - **S3-compatible object storage** (`STORAGE_DRIVER=s3`): AWS S3, MinIO, Garage, Ceph RGW, Cloudflare R2, … Create the bucket first and give the key GetObject, PutObject, DeleteObject **and ListBucket** on it; set `S3_ENDPOINT`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` (and `S3_REGION`, `S3_PREFIX`, `S3_PATH_STYLE` as needed, see [Configuration](configuration.md)). `/readyz` fails when the bucket is missing or the key can't list it. No SDK is involved: plain HTTPS with AWS Signature v4.
+- **Google Cloud Storage**: through its S3-compatible XML API with the S3 driver. Create an HMAC key for a service account (Cloud Storage › Settings › Interoperability) with Storage Object Admin on the bucket, then `STORAGE_DRIVER=s3`, `S3_ENDPOINT=https://storage.googleapis.com`, `S3_REGION=auto`, `S3_PATH_STYLE=true`, `S3_BUCKET`, and the HMAC access ID and secret as `S3_ACCESS_KEY_ID` / `S3_SECRET_ACCESS_KEY`.
+- **Azure Blob Storage** (`STORAGE_DRIVER=azure`): create a container, then set `AZURE_STORAGE_ACCOUNT`, `AZURE_STORAGE_KEY` (an account access key) and `AZURE_STORAGE_CONTAINER` (see [Configuration](configuration.md)). Signed with Shared Key over plain HTTPS, no Azure SDK. Garbage collection deletes with `If-Unmodified-Since`, so a file re-uploaded at the moment GC removes it is always kept. To try it locally, [Azurite](https://github.com/Azure/Azurite) (the open-source emulator): `docker-compose.azurite.yml`.
 
 ## Observability
 

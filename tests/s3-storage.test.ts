@@ -90,13 +90,31 @@ describe('S3 blob store', () => {
     const c = loadConfig({ ...base, STORAGE_DRIVER: 's3', S3_ENDPOINT: 'http://minio:9000/', S3_BUCKET: 'ag-files', S3_ACCESS_KEY_ID: 'k', S3_SECRET_ACCESS_KEY: 's', S3_PREFIX: 'prod/' });
     expect(c.storage).toEqual({ driver: 's3', endpoint: 'http://minio:9000', bucket: 'ag-files', region: 'us-east-1', accessKeyId: 'k', secretAccessKey: 's', prefix: 'prod/', pathStyle: true });
     expect(() => loadConfig({ ...base, STORAGE_DRIVER: 's3', S3_ENDPOINT: 'minio', S3_BUCKET: 'Bad_Bucket', S3_PREFIX: 'x' })).toThrow(/S3_ENDPOINT[\s\S]*S3_BUCKET: 3-63[\s\S]*S3_PREFIX[\s\S]*S3_ACCESS_KEY_ID: required/);
-    expect(() => loadConfig({ ...base, STORAGE_DRIVER: 'gcs' })).toThrow(/use local or s3/);
+    expect(() => loadConfig({ ...base, STORAGE_DRIVER: 'gcs' })).toThrow(/use local, s3 \(also Google Cloud Storage\) or azure/);
     const s3env = { ...base, STORAGE_DRIVER: 's3', S3_BUCKET: 'ag-files', S3_ACCESS_KEY_ID: 'k', S3_SECRET_ACCESS_KEY: 's' };
     for (const prefix of ['../', './', 'a/../', 'a//', '.x/', 'a']) expect(() => loadConfig({ ...s3env, S3_ENDPOINT: 'http://minio:9000', S3_PREFIX: prefix })).toThrow(/S3_PREFIX/);
     expect(loadConfig({ ...s3env, S3_ENDPOINT: 'http://minio:9000', S3_PREFIX: 'a/b.c/' }).storage).toMatchObject({ prefix: 'a/b.c/' });
     expect(() => loadConfig({ ...s3env, S3_ENDPOINT: 'http://u:p@minio:9000' })).toThrow(/no credentials in the URL/);
     expect(() => loadConfig({ ...s3env, S3_ENDPOINT: 'https://acct.r2.cloudflarestorage.com/ag-files' })).toThrow(/should not include the bucket/);
     expect(() => loadConfig({ ...s3env, S3_BUCKET: 'a.b.c', S3_ENDPOINT: 'https://s3.amazonaws.com', S3_PATH_STYLE: 'false' })).toThrow(/dotted bucket/);
+  });
+});
+
+describe('Google Cloud Storage (S3-compatible XML API)', () => {
+  it('works through the S3 driver with an HMAC key, region "auto" and path-style URLs', async () => {
+    const gcs = await fakeS3({ ...creds, region: 'auto' });
+    try {
+      const base = { APP_URL: 'http://localhost:3000', CONTENT_DOMAIN: 'c.localhost', APP_SECRET: 'x'.repeat(32), DB_DIALECT: 'sqlite', DATABASE_URL: 'file:x.db' };
+      // The settings the admin guide gives for GCS, pointed at a local stand-in for storage.googleapis.com.
+      const c = loadConfig({ ...base, STORAGE_DRIVER: 's3', S3_ENDPOINT: gcs.endpoint, S3_REGION: 'auto', S3_BUCKET: creds.bucket, S3_ACCESS_KEY_ID: creds.accessKeyId, S3_SECRET_ACCESS_KEY: creds.secretAccessKey });
+      const store = openBlobStore(c.storage);
+      const sha = await store.put(new TextEncoder().encode('gcs'));
+      expect(new TextDecoder().decode((await store.get(sha))!)).toBe('gcs');
+      await store.check?.();
+      expect(gcs.state.requests.every((r) => r.startsWith('PUT /ag-test/') || r.startsWith('GET /ag-test'))).toBe(true); // path-style
+    } finally {
+      await gcs.close();
+    }
   });
 });
 

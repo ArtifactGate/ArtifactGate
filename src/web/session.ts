@@ -39,6 +39,9 @@ const LOGIN_ERRORS: Record<string, string> = {
   inactive: 'This account has been deactivated. Contact an administrator.',
   rate_limited: 'Too many sign-in attempts from your network. Wait a minute, then try again.',
   provider: 'The sign-in provider is unavailable right now. Please try again later.',
+  single_user_host: 'Single-user mode only signs in at the address in APP_URL. Open the app there.',
+  single_user_exposed: 'Single-user mode is off: this server can be reached from other machines. Restart it on this machine only (next start -H 127.0.0.1).',
+  single_user_inactive: 'The local account has been deactivated.',
 };
 export const loginErrorMessage = (code: unknown): string | null =>
   typeof code === 'string' && code ? (Object.hasOwn(LOGIN_ERRORS, code) ? LOGIN_ERRORS[code] : 'Sign-in failed. Please try again.') : null;

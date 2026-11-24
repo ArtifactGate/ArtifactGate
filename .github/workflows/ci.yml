@@ -26,6 +26,13 @@ jobs:
         ports: ["55432:5432"]
         options: >-
           --health-cmd "pg_isready -U artifactgate" --health-interval 5s --health-timeout 5s --health-retries 10
+      azurite:
+        # Open-source Azure Storage emulator: tests/azure-storage.test.ts checks the Azure driver against it.
+        # Must equal docker-compose.azurite.yml (tests/ci.test.ts).
+        image: mcr.microsoft.com/azure-storage/azurite:3.38.0@sha256:c26024d62bf4a5b88a40968afd217234c00e1fc9a4790dc6105d1ca7979f6eec
+        ports: ["10000:10000"]
+    env:
+      AZURITE_BLOB_URL: http://127.0.0.1:10000/devstoreaccount1
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1

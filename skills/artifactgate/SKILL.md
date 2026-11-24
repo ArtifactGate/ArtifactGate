@@ -2,7 +2,7 @@
 name: artifactgate
 description: Publish HTML or Markdown artifacts (plans, reports, mockups, specs, review docs) to an ArtifactGate server so people can view, diff and comment on them, check queued agent feedback dispatches, and read their review comments back. Use when the user says "publish/share/post this to ArtifactGate", "put this plan where the team can review it", "check ArtifactGate inbox / queued feedback", "check the comments on that artifact", or "address the review feedback". Works over MCP (artifactgate tools) or, when MCP isn't available, the `ag` CLI.
 metadata:
-  version: "2026-11-24.2"
+  version: "2026-11-24.3"
 ---
 
 # ArtifactGate
@@ -60,6 +60,7 @@ When checking queued feedback or asked to address feedback:
 | `publish_artifact {entity, title, kind, content \| files, project?, tags?, message?}` | `ag publish <file\|dir> --entity e --title t [--project p] [--kind k] [--tag t]... [-m msg]` |
 | `update_artifact {artifact_id, content \| files, message?, expected_version?}` | `ag update <artifact_id> <file\|dir> [-m msg] [--expect n]` |
 | Only some files changed (e.g. a daily report's `data.json`): `update_artifact {artifact_id, files: [changed], partial: true, remove?: [paths]}`; the rest of the latest version is kept | `ag update <artifact_id> data.json --partial [--remove path]` |
+| Keep publishing while files are edited locally (`get_artifact` files carry `sha256`: send only what differs) | `ag watch <artifact_id> <file\|dir>` — one version per burst of saves; a folder is the whole artifact |
 | `list_versions {artifact_id}` | `ag versions <artifact_id>` |
 | `restore_version {artifact_id, version, expected_version?}` | `ag restore <artifact_id> <version> [--expect n]` |
 | `diff_versions {artifact_id, from, to?}` | `ag diff <artifact_id> <from> [to]` |

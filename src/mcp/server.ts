@@ -368,7 +368,7 @@ export function buildMcpServer(ctx: Ctx, actor: Actor): McpServer {
       artifact_id: artifact.id, title: artifact.title, kind: artifact.kind, slug: artifact.slug, version: version.number,
       message: version.message, created_at: version.created_at, url: await artifactUrlById(artifact.id),
       pending_dispatches: pendingDispatches,
-      files: files.map((f) => ({ path: f.path, content_type: f.contentType, size: f.size })),
+      files: files.map((f) => ({ path: f.path, content_type: f.contentType, size: f.size, sha256: f.sha256 })), // sha256: compare before re-sending (ag watch)
       // Binary files (a `file` artifact's image, PDF, …) have no entry text: read them with read_artifact_file.
       entry_text: isTextPath(entry) ? new TextDecoder().decode(bytes) : null,
     };

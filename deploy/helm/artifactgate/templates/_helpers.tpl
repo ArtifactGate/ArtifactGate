@@ -31,9 +31,15 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- if and (eq .Values.storage.driver "s3") (not $sv.S3_SECRET_ACCESS_KEY) -}}
 {{- fail "storage.driver=s3 needs secret.values.S3_SECRET_ACCESS_KEY" -}}
 {{- end -}}
+{{- if and (eq .Values.storage.driver "azure") (not $sv.AZURE_STORAGE_KEY) -}}
+{{- fail "storage.driver=azure needs secret.values.AZURE_STORAGE_KEY" -}}
+{{- end -}}
 {{- end -}}
 {{- if and (include "ag.needsVolume" .) (not .Values.persistence.enabled) -}}
-{{- fail "sqlite or local storage keeps data on /data: enable persistence (or use postgres/mysql + s3)" -}}
+{{- fail "sqlite or local storage keeps data on /data: enable persistence (or use postgres/mysql + s3/azure)" -}}
+{{- end -}}
+{{- if and (eq .Values.storage.driver "azure") (or (not .Values.storage.azure.account) (not .Values.storage.azure.container)) -}}
+{{- fail "storage.driver=azure needs storage.azure.account and container (AZURE_STORAGE_KEY goes in the secret)" -}}
 {{- end -}}
 {{- if and (eq .Values.storage.driver "s3") (or (not $s3.endpoint) (not $s3.bucket) (not $s3.accessKeyId)) -}}
 {{- fail "storage.driver=s3 needs storage.s3.endpoint, bucket and accessKeyId (S3_SECRET_ACCESS_KEY goes in the secret)" -}}

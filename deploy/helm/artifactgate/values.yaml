@@ -16,7 +16,7 @@ database:
   dialect: sqlite     # sqlite (file on the data volume), postgres or mysql (MySQL 8.0+ / MariaDB 10.11+; DATABASE_URL in the secret)
 
 storage:
-  driver: local       # local (files on the data volume) or s3 (S3_* settings below, S3_SECRET_ACCESS_KEY in the secret)
+  driver: local       # local (files on the data volume), s3 (S3_* below; also Google Cloud Storage) or azure (azure below, AZURE_STORAGE_KEY in the secret)
   s3:
     endpoint: ""      # https://s3.eu-west-1.amazonaws.com, http://minio.minio:9000, …
     bucket: ""
@@ -24,8 +24,13 @@ storage:
     accessKeyId: ""
     prefix: ""
     pathStyle: true
+  azure:
+    account: ""
+    container: ""
+    endpoint: ""      # empty = https://<account>.blob.core.windows.net
+    prefix: ""
 
-# /data: SQLite database and/or local files. Not needed with postgres + s3.
+# /data: SQLite database and/or local files. Not needed with postgres/mysql + s3/azure.
 persistence:
   enabled: true
   size: 10Gi
@@ -35,7 +40,7 @@ persistence:
 
 # Secrets, as environment variables. Either let the chart create them (values below) or name a Secret you manage
 # (sealed-secrets, external-secrets, …) with the same keys: APP_SECRET (required), DATABASE_URL (postgres),
-# S3_SECRET_ACCESS_KEY (s3), and any other variable marked secret in the Admin guide › Configuration
+# S3_SECRET_ACCESS_KEY (s3), AZURE_STORAGE_KEY (azure), and any other variable marked secret in the Admin guide › Configuration
 # (PASSWORD_PEPPER, OIDC_CLIENT_SECRET, SMTP_URL, GOOGLE_SERVICE_ACCOUNT_JSON, …).
 secret:
   existingSecret: ""
