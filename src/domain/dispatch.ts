@@ -456,3 +456,19 @@ export async function countPendingDispatches(ctx: Ctx, artifactId: string): Prom
     .executeTakeFirstOrThrow();
   return Number(row.n);
 }
+
+/**
+ * Queued feedback this actor could claim right now: queued items (or lapsed leases) on artifacts where it is editor+,
+ * with a write token. Feeds the hint MCP adds to tool replies (src/mcp/server.ts), so agents notice feedback without
+ * polling `list_dispatches`. Looks at the oldest 100 (`listDispatches` caps there).
+ */
+export async function claimableFeedback(ctx: Ctx, actor: Actor, now = Date.now()): Promise<{ count: number; oldest: string | null; more: boolean }> {
+  if (actor.tokenScope === 'read') return { count: 0, oldest: null, more: false };
+  const items = await listDispatches(ctx, actor, { status: 'queued', limit: 100, now });
+  const editable = new Map<string, boolean>();
+  for (const id of new Set(items.map((d) => d.artifactId))) {
+    editable.set(id, roleAtLeast(await effectiveRole(ctx, actor, { type: 'artifact', id }), 'editor'));
+  }
+  const mine = items.filter((d) => editable.get(d.artifactId));
+  return { count: mine.length, oldest: mine[0]?.createdAt ?? null, more: items.length === 100 };
+}

@@ -10,11 +10,12 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { Readable } from 'node:stream';
 import { parseArgs } from 'node:util';
 
 // Bump whenever this file changes (date; a second change that day: 2026-11-24.2). The server reports the version it
 // ships (capabilities → clients.ag), so older copies know to update; tests/client-versions.test.ts enforces the bump.
-export const VERSION = '2026-11-24.2';
+export const VERSION = '2026-11-24.4';
 
 /** a newer than b, for versions like 2026-11-24 or 2026-11-24.2 (missing → never newer). */
 export function isNewer(a, b) {
@@ -51,6 +52,8 @@ Usage: ag <command> [args] [options]
   update <artifact_id> [file|dir] --partial [--remove path]...
                                              Change only some files (e.g. data.json): the rest
                                              of the latest version is kept
+  export <artifact_id> <dir>                 The artifact's history as a git repository: one commit
+                                             per version (tags v1, v2, …); needs git
   watch <artifact_id> <file|dir> [-m message] [--interval ms] [--quiet ms]
                                              Keep an artifact in step with local files: each
                                              burst of saves becomes one version (changed files
@@ -442,10 +445,18 @@ export async function main(argv, io = {}) {
     return msg;
   }
 
+  // Notes the server adds after a result (e.g. queued review feedback): stderr, each once per run, so stdout stays JSON.
+  const hinted = new Set();
+  const hints = (msg) => {
+    for (const c of msg.result?.content?.slice(1) ?? []) {
+      if (c?.type === 'text' && c.text && !hinted.has(c.text)) { hinted.add(c.text); stderr(`ag: ${c.text}\n`); }
+    }
+  };
   const tool = async (conn, name, args) => {
     const msg = await mcp(conn, { method: 'tools/call', params: { name, arguments: args } });
     const text = msg.result?.content?.[0]?.text ?? '';
     if (msg.result?.isError) throw new Failure(text);
+    hints(msg);
     return JSON.parse(text);
   };
 
@@ -702,6 +713,38 @@ export async function main(argv, io = {}) {
       return 0;
     },
 
+    /** Git export: GET /api/artifacts/<id>/git-export (a fast-import stream) → git init + fast-import + checkout. */
+    async export(o, pos) {
+      const id = need(pos[0], '<artifact_id>');
+      const dir = need(pos[1], '<dir>');
+      const entries = await fs.readdir(dir).catch((e) => { if (e.code === 'ENOENT') return null; throw e; });
+      if (entries?.length) throw new Usage(`${dir} is not empty: export into a new folder`);
+      const conn = await connection(o);
+      let res;
+      try {
+        res = await doFetch(`${conn.url}/api/artifacts/${encodeURIComponent(id)}/git-export`, { redirect: 'error', headers: { authorization: `Bearer ${conn.token}` } });
+      } catch (e) {
+        throw new Failure(`cannot reach ${conn.url}: ${e.cause?.code ?? e.message}`);
+      }
+      if (res.status === 401) throw new Failure('unauthorized: the server rejected the token (check AG_TOKEN; it may be revoked or expired)');
+      if (res.status === 404 && !res.headers.get('content-type')?.includes('json')) throw new Failure('this server has no git export: update it');
+      if (!res.ok) throw new Failure(((await res.json().catch(() => ({}))).error) ?? `HTTP ${res.status}`);
+      const git = (args, input) => new Promise((resolve, reject) => {
+        const child = spawn('git', args, { cwd: dir, stdio: [input ? 'pipe' : 'ignore', 'ignore', 'pipe'] });
+        let err = '';
+        child.stderr.on('data', (d) => { err += d; });
+        child.on('error', (e) => reject(new Failure(e.code === 'ENOENT' ? 'git not found: install git' : e.message)));
+        child.on('close', (code) => (code === 0 ? resolve() : reject(new Failure(`git ${args[0]} failed: ${err.trim().split('\n').slice(-2).join(' ')}`))));
+        if (input) Readable.fromWeb(input).on('error', (e) => child.stdin.destroy(e)).pipe(child.stdin);
+      });
+      await fs.mkdir(dir, { recursive: true });
+      await git(['init', '-q', '-b', 'main']);
+      await git(['fast-import', '--quiet', '--done'], res.body);
+      await git(['reset', '-q', '--hard', 'main']); // fill the working tree with the latest version
+      print({ dir: path.resolve(dir), versions: Number(res.headers.get('x-artifactgate-versions') ?? 0), branch: 'main' });
+      return 0;
+    },
+
     async doctor(o, pos) {
       const agent = pos[0];
       if (agent !== undefined && !AGENTS.includes(agent)) throw new Usage(`doctor takes one of: ${AGENTS.join(', ')} (or nothing)`);
@@ -934,6 +977,7 @@ export async function main(argv, io = {}) {
     }
     const out = msg.result?.content?.[0]?.text ?? '';
     if (msg.result?.isError) throw new Failure(out);
+    hints(msg);
 
     if (cmd === 'read' && o.out) {
       const f = JSON.parse(out);

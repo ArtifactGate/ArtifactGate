@@ -4,7 +4,7 @@ What's done and what's next. Open items: [backlog.md](backlog.md). Plans: [plans
 
 ## Next
 - [ ] Google groups against a real Workspace (needs one)
-- [ ] Then P3 items from the backlog
+- [ ] Then the remaining P3 items from the backlog
 
 ## Done
 - Phase 1 — Core + MCP: DB (Postgres/SQLite), blob store, entities/projects/artifacts/versions, roles, API tokens, admin CLI
@@ -31,6 +31,8 @@ What's done and what's next. Open items: [backlog.md](backlog.md). Plans: [plans
 - MySQL 8.0+ / MariaDB 10.11+ (`DB_DIALECT=mysql`)
 - Storage: Google Cloud Storage (S3 driver) and Azure Blob (`STORAGE_DRIVER=azure`)
 - Local installs: single-user mode (`SINGLE_USER_EMAIL`) and linked local files (`ag watch`)
+- Queued-feedback hint in every MCP tool reply
+- Git export of artifact history (`ag export`)
 
 ## Review notes
 Old per-feature review notes (tests, rulings, deferred minors) up to 2026-11-23: `git show e416514:docs/roadmap.md`. New ones: one line per feature here.

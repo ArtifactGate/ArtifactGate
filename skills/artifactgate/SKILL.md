@@ -2,7 +2,7 @@
 name: artifactgate
 description: Publish HTML or Markdown artifacts (plans, reports, mockups, specs, review docs) to an ArtifactGate server so people can view, diff and comment on them, check queued agent feedback dispatches, and read their review comments back. Use when the user says "publish/share/post this to ArtifactGate", "put this plan where the team can review it", "check ArtifactGate inbox / queued feedback", "check the comments on that artifact", or "address the review feedback". Works over MCP (artifactgate tools) or, when MCP isn't available, the `ag` CLI.
 metadata:
-  version: "2026-11-24.3"
+  version: "2026-11-24.5"
 ---
 
 # ArtifactGate
@@ -39,6 +39,8 @@ This skill's version is `metadata.version` above. `capabilities` returns `client
 
 ## Review loop
 
+A tool reply may end with a second note, `Review feedback: N items queued for agents …` (`ag` prints it on stderr). It means reviewers queued feedback you could claim: finish what you are doing, then tell the user and offer to work through it with the steps below. Don't drop the current task for it.
+
 When checking queued feedback or asked to address feedback:
 1. Check `list_dispatches` (`ag inbox`) or claim the next item via `claim_dispatch` (`ag claim [dispatch_id]`) to get a timed lease and the target threads; otherwise inspect `list_comments` with `unresolved_only: true` (`ag comments <id> --unresolved`). Each thread has `body`, `replies`, and maybe an `anchor` — `{file, quote}` for text, or `{file, region: {x, y, w, h}}` for a spot on an image file artifact (fractions 0–1 of its width/height from the top-left; `w = h = 0` is a point) — with `anchor_found` (false = the quoted text, or that image file, no longer exists in the latest version).
 2. Make the changes, then `update_artifact` once with all of them.
@@ -61,6 +63,7 @@ When checking queued feedback or asked to address feedback:
 | `update_artifact {artifact_id, content \| files, message?, expected_version?}` | `ag update <artifact_id> <file\|dir> [-m msg] [--expect n]` |
 | Only some files changed (e.g. a daily report's `data.json`): `update_artifact {artifact_id, files: [changed], partial: true, remove?: [paths]}`; the rest of the latest version is kept | `ag update <artifact_id> data.json --partial [--remove path]` |
 | Keep publishing while files are edited locally (`get_artifact` files carry `sha256`: send only what differs) | `ag watch <artifact_id> <file\|dir>` — one version per burst of saves; a folder is the whole artifact |
+| History as a git repository (to diff or archive versions with git tools) | `ag export <artifact_id> <dir>` — one commit per version, tags `vN` |
 | `list_versions {artifact_id}` | `ag versions <artifact_id>` |
 | `restore_version {artifact_id, version, expected_version?}` | `ag restore <artifact_id> <version> [--expect n]` |
 | `diff_versions {artifact_id, from, to?}` | `ag diff <artifact_id> <from> [to]` |

@@ -28,13 +28,17 @@ Notes: RETURNING removed everywhere (`claimRow`, `insertIfAbsent`); LIKE escape 
 - [x] Tests, docs (admin: single-user; user: `ag watch`), SKILL.md bump.
 
 ## #6 Queued feedback in tool replies
-- [ ] Every MCP tool reply that touches an artifact/project/entity carries `pending_feedback: {count, hint}` when queued dispatches exist for things the agent can claim (cheap grouped query, rate-limited per token); `ag` prints the hint on stderr.
-- [ ] Tests, `agents.md`, SKILL.md bump.
+- [x] Every successful MCP tool reply (except the dispatch tools and capabilities) gets a second text block when queued feedback exists that the agent could claim (editor+, write token); 30 s cache per user; `ag` prints it on stderr. A second block, not a `pending_feedback` field: list tools return arrays, and clients parse the first block as the result.
+- [x] Tests, `agents.md`, SKILL.md bump.
 
 ## #14 Git export
-- [ ] `GET /e/<entity>/a/<artifact>/export.git` (viewer+, session or token): a `git fast-import` stream, one commit per version (author, date, message, files), built on the fly from blobs.
-- [ ] `ag export <artifact_id> <dir>` → `git init` + `git fast-import` (needs `git` on the machine).
-- [ ] Tests (stream parsed by real `git` in CI), docs, SKILL.md bump.
+- [x] `GET /api/artifacts/<id>/git-export` (viewer+, bearer token; like the upload PUT): a `git fast-import` stream, one commit per version (author, date, message, files), built on the fly from blobs.
+- [x] `ag export <artifact_id> <dir>` → `git init` + `git fast-import` (needs `git` on the machine).
+- [x] Tests (real `git`: fast-import, log, tags, renames, `fsck --strict`), docs, SKILL.md bump.
 
 ## Verify (each item)
 typecheck, lint, `pnpm test`, `pnpm test:pg` (+ `pnpm test:mysql` from #13 on), build + e2e, CI green after push.
+
+## Review
+- #2, #13 (+ MySQL 8 foreign-key fix), #11, #3+#8, #6, #14 done; all three DB suites green locally; Azure checked against real Azurite, Helm with helm 4.3.2, single-user mode checked live (127.0.0.1 signs in, 0.0.0.0 refused).
+- #11 and #3+#8 shipped as one commit (they share config/docs files).

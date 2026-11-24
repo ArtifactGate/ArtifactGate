@@ -71,6 +71,10 @@ Any other MCP client: HTTP transport, URL above, header `Authorization: Bearer a
 | `complete_dispatch` | Mark a dispatch completed (optional `summary` and `resolved_version`) |
 | `capabilities` | Upload limit, artifact kinds, rate limits, enabled features and your token's scope |
 
+When reviewers have queued feedback that this agent could claim (editor or owner, write token), every other tool's reply ends with a short second note — `Review feedback: 2 items queued for agents (oldest queued 3 h ago) …` — so the agent notices it without polling. The result itself stays the first block; `ag` prints the note on stderr. Checked at most every 30 s per user.
+
+Git export (no MCP tool: it is a byte stream): `GET /api/artifacts/<artifact_id>/git-export` with the same `Authorization: Bearer ag_…` token returns the history as a `git fast-import` stream (`git init -b main && git fast-import --done < stream`); `ag export` does exactly that.
+
 ## Option 2: the `ag` CLI
 
 For agents (or scripts, CI) that can't use MCP. One file, no dependencies, Node 18+.

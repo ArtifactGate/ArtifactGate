@@ -39,6 +39,7 @@ The token is never printed. Prefer a profile or the env var over `--token` (flag
 | `ag publish <file\|dir> --entity e --title t [--project p] [--kind html\|markdown\|file] [--tag t]... [-m msg] [--staged]` | `publish_artifact`; over 4 MB or with `--staged`: `begin_upload` → `PUT` → `commit_upload` |
 | `ag update <artifact_id> <file\|dir> [-m msg] [--expect n] [--staged]` | `update_artifact` (staged like publish: only changed files are sent) |
 | `ag update <artifact_id> [file\|dir] --partial [--remove path]…` | `update_artifact` with `partial`: the files given replace or add paths (a single file keeps its own name), `--remove` drops paths, everything else in the latest version is kept |
+| `ag export <artifact_id> <dir>` | The artifact's history as a git repository in a new folder: one commit per version on `main` (author = who published it, date, version note, an `ArtifactGate-Version: N` trailer), tags `v1`, `v2`, …, the latest version checked out. Authors have no email address in the export. Read tokens work. Needs `git` 2.28+ |
 | `ag watch <artifact_id> <file\|dir> [-m msg] [--interval ms] [--quiet ms]` | Linked local files: keeps the artifact in step with what's on disk. Each burst of saves becomes one version once nothing has changed for `--quiet` ms (default 1000), with only the files whose content changed (`update_artifact` with `partial`). A directory is the whole artifact (files you delete are removed, and it starts by making the artifact match the folder); a single file manages only that path. Prints one JSON line per version; Ctrl-C stops it |
 | `ag versions <artifact_id>` | `list_versions` |
 | `ag restore <artifact_id> <version> [--expect n]` | `restore_version` |
@@ -89,6 +90,7 @@ ag claim <dispatch_id>
 ag update 8f3c…  plan.md -m "address review"
 ag update 8f3c…  data.json --partial -m "data for 24 Nov"   # daily report: only the data changes
 ag watch 8f3c…  ./report                                   # republish on every save (Ctrl-C to stop)
+ag export 8f3c…  ./report-history                           # git log, git diff v1 v3, …
 ag comments 8f3c… --unresolved
 ag reply <comment_id> "Done: moved the budget table up"
 ag resolve <comment_id>

@@ -6,7 +6,7 @@ import type { Actor, Ctx } from '@/domain/ctx';
 import { listEntities, resolveEntity } from '@/domain/entities';
 import { beginUpload, claimUpload, commitHook, finishUpload, isCommitted, putUploadFile, releaseUpload, type UploadTarget } from '@/domain/uploads';
 import { addComment, resolveThreads, type Anchor, deleteComment, editComment, getThread, listThreads, replyComment, setResolved } from '@/domain/comments';
-import { claimDispatch, completeDispatch, countPendingDispatches, listDispatches, pendingDispatchesForArtifact } from '@/domain/dispatch';
+import { claimableFeedback, claimDispatch, completeDispatch, countPendingDispatches, listDispatches, pendingDispatchesForArtifact } from '@/domain/dispatch';
 import { assertCanUseTags, checkTagNames, matchesTags, setTags, tagsFor } from '@/domain/tags';
 import { DomainError, InvalidInput, NotFound } from '@/domain/errors';
 import { count, inSpan } from '@/ops/telemetry';
@@ -79,16 +79,46 @@ function serializeDiff(files: FileDiff[]): { files: Record<string, unknown>[]; t
 }
 
 /** One MCP server per request/actor; tools are thin wrappers over src/domain. */
+/** The dispatch tools already show the queue; capabilities is a setup call. */
+const NO_HINT = new Set(['list_dispatches', 'claim_dispatch', 'complete_dispatch', 'capabilities']);
+const HINT_TTL_MS = 30_000;
+const hintCache = new WeakMap<Ctx, Map<string, { at: number; text: Promise<string | null> }>>();
+
+/**
+ * The note added after a tool's own result: how much queued review feedback this agent could claim (claimableFeedback),
+ * at most one lookup per user every 30 s. A second content block, so the first stays the plain JSON result.
+ */
+export function feedbackHint(ctx: Ctx, actor: Actor, now = Date.now()): Promise<string | null> {
+  let byUser = hintCache.get(ctx);
+  if (!byUser) hintCache.set(ctx, (byUser = new Map()));
+  const key = `${actor.userId}:${actor.tokenScope ?? ''}:${actor.tokenEntityId ?? ''}:${actor.tokenProjectId ?? ''}`;
+  const hit = byUser.get(key);
+  if (hit && now - hit.at < HINT_TTL_MS) return hit.text;
+  const text = claimableFeedback(ctx, actor, now).then(({ count, oldest, more }) => {
+    if (!count) return null;
+    const age = oldest ? ` (oldest queued ${ago(now - Date.parse(oldest))})` : '';
+    return `Review feedback: ${more ? '100+' : count} item${count === 1 ? '' : 's'} queued for agents${age}. Claim with claim_dispatch (ag claim), or see list_dispatches (ag inbox).`;
+  });
+  byUser.set(key, { at: now, text });
+  text.catch(() => byUser.delete(key));
+  return text;
+}
+const ago = (ms: number) => (ms < 3_600_000 ? `${Math.max(1, Math.round(ms / 60_000))} min ago` : ms < 172_800_000 ? `${Math.round(ms / 3_600_000)} h ago` : `${Math.round(ms / 86_400_000)} days ago`);
+export const forgetFeedbackHints = (ctx: Ctx) => hintCache.delete(ctx);
+
 export function buildMcpServer(ctx: Ctx, actor: Actor): McpServer {
   const server = new McpServer({ name: 'artifactgate', version: '0.1.0' });
   const outcomeOf = (r: Result) => (r.isError ? (/^([a-z_]+):/.exec(r.content[0]?.text ?? '')?.[1] ?? 'error') : 'ok');
   // Every tool call: a span named after the tool and a counter by outcome (no-ops unless OpenTelemetry is on).
+  // Successful replies also carry a short note when review feedback is queued for this agent (feedbackHint).
   const registerTool = server.registerTool.bind(server);
   server.registerTool = ((name: string, config: unknown, handler: (...a: unknown[]) => Promise<Result>) =>
     registerTool(name, config as never, (async (...a: unknown[]) => inSpan(`mcp ${name}`, { 'mcp.tool': name }, async () => {
       const r = await handler(...a);
       count('mcpCalls', { tool: name, outcome: outcomeOf(r) });
-      return r;
+      if (r.isError || NO_HINT.has(name)) return r;
+      const hint = await feedbackHint(ctx, actor).catch((err) => { ctx.log.warn({ err }, 'feedback hint failed'); return null; });
+      return hint ? { ...r, content: [...r.content, { type: 'text' as const, text: hint }] } : r;
     }, (r) => (outcomeOf(r) === 'internal_error' ? 'internal_error' : null))) as never)) as typeof server.registerTool;
 
   // Tool args are validated by each inputSchema (zod) inside the SDK before reaching here.
