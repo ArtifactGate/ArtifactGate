@@ -15,7 +15,7 @@ import type { ActionState } from './actions';
 import { pageUrl, tokenExpiry, type PageTitles } from './pages';
 import { parseOpenMessage, parseRegionMessage, parseSelectionMessage } from './selection';
 import { ActionForm } from './ui';
-import { FRAME_ID, frameWindow, PagesSidebar } from './viewer-chrome';
+import { FRAME_ID, frameWindow, PagesSidebar, PresentButton } from './viewer-chrome';
 import type { AgentPresence } from '@/domain/presence';
 import { AgentPresenceStack } from './presence';
 
@@ -78,10 +78,10 @@ export function CommentsProvider({ hasComments, children }: { hasComments: boole
   return <CommentsCtx.Provider value={{ open, auto: choice === null && hasComments, setOpen }}>{children}</CommentsCtx.Provider>;
 }
 
-export function CommentsToggle({ openCount }: { openCount: number }) {
+export function CommentsToggle({ openCount, className }: { openCount: number; className?: string }) {
   const { open, setOpen } = useContext(CommentsCtx);
   return (
-    <Button variant={open ? 'secondary' : 'outline'} size="sm" onClick={() => setOpen(!open)} aria-pressed={open}>
+    <Button variant={open ? 'secondary' : 'outline'} size="sm" className={className} onClick={() => setOpen(!open)} aria-pressed={open}>
       <MessageSquareIcon />Comments
       {openCount > 0 && <Badge className="h-5 min-w-5 px-1.5 text-xs tabular-nums">{openCount}</Badge>}
     </Button>
@@ -100,6 +100,7 @@ function DraftTextarea({ draftKey: key, ...props }: { draftKey: string } & React
   return <Textarea {...props} ref={ref} onInput={(e) => writeDraft(key, e.currentTarget.value)} />;
 }
 
+const FLOATING = 'rounded-full shadow-md'; // over the artifact: lift off whatever it draws there
 const LIVE_EVERY_MS = 20_000;
 const LIVE_IDLE_STOP_MS = 30 * 60_000; // nobody moved or typed for 30 min: stop polling
 /** Typing (or a dialog) in progress: don't refresh under the person's hands. */
@@ -113,6 +114,7 @@ export type ViewerFile = { name: string; contentType: string; size: number; view
 
 export function ViewerBody({ frameSrc, title, openLink, pages, pageTitles, initialPage, file, pulse, ...panel }: { frameSrc: string; title: string; openLink: OpenLink; pages: string[]; pageTitles?: PageTitles; initialPage?: string; file?: ViewerFile; pulse: { version: number; comments: string; agents: AgentPresence[] } } & PanelProps) {
   const { open, auto } = useContext(CommentsCtx);
+  const openCount = panel.threads.filter((t) => !t.root.resolvedAt).length;
   const router = useRouter();
   // Live updates: poll a small pulse (latest version + comment stamp) while the tab is visible and the person has
   // been active in the last 30 min. New comments → refresh the page data. A new version is only announced: the page
@@ -206,11 +208,16 @@ export function ViewerBody({ frameSrc, title, openLink, pages, pageTitles, initi
             referrerPolicy="no-referrer"
           />
         )}
-        {newer && (
-          <a href={`?v=${newer}`} className="absolute top-3 right-3 z-10 rounded-full border bg-background/95 px-3 py-1.5 text-sm font-medium shadow-md backdrop-blur hover:bg-accent">
-            v{newer} is available · Show
-          </a>
-        )}
+        {/* Floating over the artifact's top-right corner, like the Pages button on the left. */}
+        <div className="absolute top-3 right-3 z-10 flex items-center gap-2">
+          {newer && (
+            <a href={`?v=${newer}`} className="rounded-full border bg-background/95 px-3 py-1.5 text-sm font-medium shadow-md backdrop-blur hover:bg-accent">
+              v{newer} is available · Show
+            </a>
+          )}
+          <CommentsToggle openCount={openCount} className={FLOATING} />
+          {file?.view !== 'download' && <PresentButton className={FLOATING} />}
+        </div>
         <AgentPresenceStack agents={agents} />
       </div>
       {/* Auto mode renders the panel on the server too and lets CSS hide it below 1024 px (= WIDE): no closed-then-open

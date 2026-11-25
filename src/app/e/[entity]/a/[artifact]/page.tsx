@@ -1,6 +1,6 @@
 import { artifactTitle } from '@/web/titles';
 import Link from 'next/link';
-import { DownloadIcon, EyeIcon, GitCompareIcon, RotateCcwIcon, SettingsIcon, Share2Icon, HistoryIcon } from 'lucide-react';
+import { EyeIcon, GitCompareIcon, RotateCcwIcon, SettingsIcon, Share2Icon, HistoryIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Separator } from '@/components/ui/separator';
@@ -18,9 +18,9 @@ import { TagEditor, TagList } from '@/web/tags';
 import {
   addCommentForm, cancelDispatchForm, deleteArtifactForm, deleteCommentForm, editCommentForm, enqueueDispatchForm, moveArtifactForm, NONE, openArtifactLink, replyCommentForm, resolveAllForm, resolveCommentForm, restoreVersionForm, setTagsForm,
 } from '@/web/actions';
-import { CommentsProvider, CommentsToggle, ViewerBody } from '@/web/comments';
-import { ChromeProvider, CollapseToolbarButton, PresentButton, PrintButton, ViewerToolbar } from '@/web/viewer-chrome';
-import { Breadcrumbs, Field } from '@/web/page';
+import { CommentsProvider, ViewerBody } from '@/web/comments';
+import { ChromeProvider, CollapseToolbarButton, PrintButton, ToolbarLabel as Label, ViewerToolbar } from '@/web/viewer-chrome';
+import { Field } from '@/web/page';
 import { currentActor, fmtDate, orNotFound, requireUser } from '@/web/session';
 import { ActionForm, FormSelect, VersionSelect } from '@/web/ui';
 
@@ -51,7 +51,6 @@ export default async function ArtifactPage({ params, searchParams }: PageProps<'
     pendingDispatchesForArtifact(ctx, currentActor(user), artifact.id),
     tagsFor(ctx, [{ type: 'artifact', id: artifact.id }]),
   ]);
-  const openThreads = threads.filter((t) => !t.root.resolvedAt).length;
   const tags = tagMap.get(`artifact:${artifact.id}`) ?? [];
   const tagEditor = roleAtLeast(v.role, 'editor') ? await tagEditorData(ctx, currentActor(user), artifact.entity_id) : null;
 
@@ -68,29 +67,24 @@ export default async function ArtifactPage({ params, searchParams }: PageProps<'
           </h1>
           <span className="shrink-0 text-xs text-muted-foreground">v{version.number}</span>
         </>}
-        pinned={<CommentsToggle openCount={openThreads} />}
       >
-        <div className="mx-auto grid max-w-5xl gap-3 px-4 py-3">
-          <div className="flex items-start justify-between gap-3">
-            <div className="grid min-w-0 gap-0.5">
-              <Breadcrumbs items={[
-                { href: '/', label: 'Home' },
-                { href: `/e/${breadcrumb.entity.slug}`, label: breadcrumb.entity.slug },
-                ...(breadcrumb.project ? [{ href: back, label: breadcrumb.project.slug }] : []),
-              ]} />
-              <h1 className="flex items-center gap-2 truncate text-sm font-semibold tracking-tight">
-                <span className="truncate">{artifact.title}</span>
-                <KindBadge kind={artifact.kind} />
-              </h1>
-              <p className="flex min-w-0 flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                <span className="truncate">v{version.number} · {fmtDate(version.created_at)}{version.message ? ` · ${version.message}` : ''}</span>
-                {archivedProject && <span title="Its project is archived: no new versions until it's unarchived">in an archived project</span>}
-                <TagList tags={tags} />
-              </p>
-            </div>
-            <CollapseToolbarButton />
+        {/* One line on desktop: where it is and what it is on the left, actions on the right. Secondary actions are
+            icon-only (named by aria-label/title) until 2xl; below md the two halves wrap. */}
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-1.5">
+          <div className="flex min-w-0 flex-1 items-center gap-2">
+            <nav aria-label="Breadcrumb" className="hidden shrink-0 items-center gap-1.5 text-xs text-muted-foreground lg:flex">
+              <Link href={`/e/${breadcrumb.entity.slug}`} className="hover:text-foreground">{breadcrumb.entity.slug}</Link>
+              <span aria-hidden>/</span>
+              {breadcrumb.project && <><Link href={back} className="max-w-40 truncate hover:text-foreground">{breadcrumb.project.slug}</Link><span aria-hidden>/</span></>}
+            </nav>
+            <h1 className="flex min-w-0 items-center gap-2 text-sm font-semibold tracking-tight" title={version.message ? `v${version.number}: ${version.message}` : undefined}>
+              <span className="truncate">{artifact.title}</span>
+              <KindBadge kind={artifact.kind} />
+            </h1>
+            {archivedProject && <span className="shrink-0 text-xs text-muted-foreground" title="Its project is archived: no new versions until it's unarchived">archived project</span>}
+            <TagList tags={tags} className="hidden shrink-0 flex-nowrap xl:flex" />
           </div>
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex shrink-0 flex-wrap items-center gap-1.5">
             <VersionSelect
               base={self}
               current={version.number}
@@ -98,7 +92,7 @@ export default async function ArtifactPage({ params, searchParams }: PageProps<'
             />
             {prev && (
               <Button variant="outline" size="sm" asChild>
-                <Link href={`${self}/diff?from=${prev.number}&to=${version.number}`}><GitCompareIcon />Diff</Link>
+                <Link href={`${self}/diff?from=${prev.number}&to=${version.number}`} aria-label="Diff" title="Diff with the previous version"><GitCompareIcon /><Label>Diff</Label></Link>
               </Button>
             )}
             {canRestore && (
@@ -114,20 +108,15 @@ export default async function ArtifactPage({ params, searchParams }: PageProps<'
               </ActionForm>
             )}
             <Button variant="outline" size="sm" asChild>
-              <a href={`${self}/download?v=${version.number}`} download><DownloadIcon />Download</a>
-            </Button>
-            <Button variant="outline" size="sm" asChild>
-              <Link href={`${self}/activity`}><HistoryIcon />Activity</Link>
+              <Link href={`${self}/activity`} aria-label="Activity" title="Activity"><HistoryIcon /><Label>Activity</Label></Link>
             </Button>
             {roleAtLeast(v.role, 'editor') && (
               <Button variant="outline" size="sm" asChild>
-                <Link href={`${self}/views`}><EyeIcon />Views</Link>
+                <Link href={`${self}/views`} aria-label="Views" title="Views"><EyeIcon /><Label>Views</Label></Link>
               </Button>
             )}
-            <CommentsToggle openCount={openThreads} />
             {tagEditor && <TagEditor type="artifact" id={artifact.id} current={tags} {...tagEditor} action={setTagsForm} triggerSize="sm" />}
             <PrintButton />
-            <PresentButton />
             <Button size="sm" asChild><Link href={`${self}/share${requested ? `?v=${version.number}` : ''}`} scroll={false}><Share2Icon />Share</Link></Button>
             {isOwner && (
               <Popover>
@@ -159,6 +148,7 @@ export default async function ArtifactPage({ params, searchParams }: PageProps<'
                 </PopoverContent>
               </Popover>
             )}
+            <CollapseToolbarButton />
           </div>
         </div>
       </ViewerToolbar>

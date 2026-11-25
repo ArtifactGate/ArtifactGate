@@ -110,6 +110,32 @@ test('views: opening the artifact counts; the Views page shows totals, the chart
   await page.screenshot({ path: 'test-results/views-dark.png', fullPage: true });
 });
 
+test('viewer toolbar: one line on a laptop, no Download, Comments and Present float at the artifact\'s top right', async ({ page }) => {
+  const art = await mcp('publish_artifact', { entity: 'acme', project: 'demo', title: `Toolbar ${run}`, kind: 'markdown', content: '# Toolbar\n\nBody.', tags: ['monthly', 'product-okr'] });
+  await mcp('update_artifact', { artifact_id: art.artifact_id, content: '# Toolbar\n\nBody two.', message: 'Move each definition next to its chart' });
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await signIn(page);
+  await page.goto(art.url);
+  await page.getByRole('button', { name: 'Show toolbar' }).click();
+  const bar = page.locator('#viewer-toolbar');
+  await expect(bar.getByRole('link', { name: 'Diff' })).toBeVisible();
+  expect((await bar.boundingBox())!.height).toBeLessThan(56); // one row of sm buttons + padding
+  await expect(page.getByRole('link', { name: /Download/ })).toHaveCount(0);
+  await expect(bar.getByRole('button', { name: /Comments|Present/ })).toHaveCount(0);
+
+  const frame = (await page.locator('iframe').first().boundingBox())!;
+  for (const name of [/Comments/, /Present/]) {
+    const b = (await page.getByRole('button', { name }).boundingBox())!;
+    expect(b.y - frame.y).toBeLessThan(24); // over the frame's top edge…
+    expect(frame.x + frame.width - (b.x + b.width)).toBeLessThan(160); // …at its right end
+  }
+  await page.screenshot({ path: 'test-results/toolbar-1280.png' });
+  await page.setViewportSize({ width: 1600, height: 800 });
+  await page.screenshot({ path: 'test-results/toolbar-1600.png' });
+  await page.getByRole('button', { name: 'Hide toolbar' }).click();
+  await page.screenshot({ path: 'test-results/toolbar-collapsed.png' });
+});
+
 test('phone width (375 px): main pages fit without sideways scrolling', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 740 });
   const art = await mcp('publish_artifact', { entity: 'acme', project: 'demo', title: `Phone check ${run}`, kind: 'markdown', content: '# Phone check\n\nSome text.' });

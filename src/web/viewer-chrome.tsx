@@ -54,7 +54,7 @@ const COLLAPSE_AFTER = 80; // px scrolled down before an open toolbar tucks away
 const TOP = 8; // back at the top → an open toolbar comes back
 
 /**
- * Viewer toolbar state. Collapsed by default (a one-line strip: title, Comments, "Show toolbar"); the reader's
+ * Viewer toolbar state. Collapsed by default (a one-line strip: title, "Show toolbar"); the reader's
  * choice is remembered per browser. An open toolbar still tucks away while the reader scrolls down inside the
  * artifact and comes back at the top. Scroll positions come from the bridge script in the frame; accepted only from
  * our own frame and validated (the frame runs untrusted code). The server renders it collapsed, so hydration matches.
@@ -83,24 +83,21 @@ export function ChromeProvider({ children }: { children: ReactNode }) {
 }
 
 /**
- * The toolbar, or (collapsed) a one-line strip with `summary` (title) and `pinned` (actions kept in reach) next to a
- * labelled "Show toolbar" in the same spot as "Hide toolbar". The full toolbar stays mounted while collapsed
- * (hidden), so open popovers/forms keep their state.
+ * The toolbar, or (collapsed) a one-line strip with `summary` (title) and "Show toolbar" at the right end, where
+ * "Hide toolbar" sits. Comments and Present float over the artifact (ViewerBody), so they stay in reach either way.
+ * The full toolbar stays mounted while collapsed (hidden), so open popovers/forms keep their state.
  */
-export function ViewerToolbar({ summary, pinned, children }: { summary: ReactNode; pinned?: ReactNode; children: ReactNode }) {
+export function ViewerToolbar({ summary, children }: { summary: ReactNode; children: ReactNode }) {
   const { collapsed, setOpen } = useContext(ChromeCtx);
   return (
     <>
       {collapsed && (
         <div className="border-b bg-background">
-          <div className="mx-auto flex max-w-5xl items-center justify-between gap-3 px-4 py-1.5">
+          <div className="flex items-center justify-between gap-3 px-4 py-1.5">
             <div className="flex min-w-0 items-center gap-2">{summary}</div>
-            <div className="flex shrink-0 items-center gap-2">
-              {pinned}
-              <Button variant="outline" size="sm" aria-expanded={false} aria-controls={TOOLBAR_ID} onClick={() => setOpen(true)}>
-                <ChevronDownIcon />Show toolbar
-              </Button>
-            </div>
+            <Button variant="outline" size="sm" className="shrink-0" aria-expanded={false} aria-controls={TOOLBAR_ID} onClick={() => setOpen(true)}>
+              <ChevronDownIcon />Show toolbar
+            </Button>
           </div>
         </div>
       )}
@@ -109,12 +106,17 @@ export function ViewerToolbar({ summary, pinned, children }: { summary: ReactNod
   );
 }
 
-/** Top-right of the open toolbar: the same spot and wording as the collapsed strip's "Show toolbar". */
+/** A toolbar button's text, shown only on very wide screens (the button carries aria-label + title for the rest). */
+export function ToolbarLabel({ children }: { children: ReactNode }) {
+  return <span className="hidden 2xl:inline">{children}</span>;
+}
+
+/** Right end of the open toolbar, where the collapsed strip's "Show toolbar" sits. */
 export function CollapseToolbarButton() {
   const { setOpen } = useContext(ChromeCtx);
   return (
-    <Button variant="outline" size="sm" className="shrink-0" aria-expanded aria-controls={TOOLBAR_ID} onClick={() => setOpen(false)}>
-      <ChevronUpIcon />Hide toolbar
+    <Button variant="ghost" size="sm" className="shrink-0" aria-label="Hide toolbar" title="Hide toolbar" aria-expanded aria-controls={TOOLBAR_ID} onClick={() => setOpen(false)}>
+      <ChevronUpIcon />
     </Button>
   );
 }
@@ -122,16 +124,16 @@ export function CollapseToolbarButton() {
 /** Asks the bridge script in the frame to print the artifact (the frame is cross-origin; only it can). */
 export function PrintButton() {
   return (
-    <Button variant="outline" size="sm" onClick={() => frameWindow()?.postMessage({ type: 'ag:print' }, '*')}>
-      <PrinterIcon />Print
+    <Button variant="outline" size="sm" aria-label="Print" title="Print" onClick={() => frameWindow()?.postMessage({ type: 'ag:print' }, '*')}>
+      <PrinterIcon /><ToolbarLabel>Print</ToolbarLabel>
     </Button>
   );
 }
 
-/** Fullscreen the artifact frame alone (Esc exits). */
-export function PresentButton() {
+/** Fullscreen the artifact frame alone (Esc exits). Floats over the artifact's top-right corner (ViewerBody). */
+export function PresentButton({ className }: { className?: string }) {
   return (
-    <Button variant="outline" size="sm" onClick={() => void frameElement()?.requestFullscreen?.().catch(() => toast.error('Your browser didn’t allow fullscreen.'))}>
+    <Button variant="outline" size="sm" className={className} onClick={() => void frameElement()?.requestFullscreen?.().catch(() => toast.error('Your browser didn’t allow fullscreen.'))}>
       <MaximizeIcon />Present
     </Button>
   );
