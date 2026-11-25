@@ -136,6 +136,38 @@ test('viewer toolbar: one line on a laptop, no Download, Comments and Present fl
   await page.screenshot({ path: 'test-results/toolbar-collapsed.png' });
 });
 
+test('tokens: Rotate shows the new token in a dialog, and the new one works while the old one doesn\'t', async ({ page }) => {
+  const callAs = async (token: string) => (await fetch(`${state().appUrl}/mcp`, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'list_entities', arguments: {} } }),
+  })).status;
+  await signIn(page);
+  await page.goto('/settings/tokens');
+  const name = `rotate ${run}`;
+  await page.getByLabel('Name').fill(name);
+  await page.getByRole('button', { name: 'Create token' }).click();
+  const first = (await page.getByLabel('Token', { exact: true }).locator('code').textContent())!;
+  expect(first).toMatch(/^ag_/);
+
+  await page.getByRole('row', { name: new RegExp(name) }).getByRole('button', { name: 'Rotate' }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Rotate' }).click();
+  const dialog = page.getByRole('dialog', { name: `New token for “${name}”` });
+  await expect(dialog).toBeVisible();
+  const rotated = (await dialog.getByRole('status', { name: 'New token' }).locator('code').textContent())!;
+  expect(rotated).toMatch(/^ag_/);
+  expect(rotated).not.toBe(first);
+  expect(await callAs(rotated)).toBe(200);
+  expect(await callAs(first)).toBe(401);
+  await page.waitForTimeout(500);
+  await expect(dialog).toBeVisible();
+  await page.screenshot({ path: 'test-results/token-rotated.png' });
+  await dialog.getByRole('button', { name: 'Close' }).click();
+  await expect(dialog).toHaveCount(0);
+  // Behind the dialog the page refreshed: the old token's row now reads "revoked".
+  await expect(page.getByRole('row', { name: new RegExp(name) }).filter({ hasText: 'revoked' })).toHaveCount(1);
+});
+
 test('phone width (375 px): main pages fit without sideways scrolling', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 740 });
   const art = await mcp('publish_artifact', { entity: 'acme', project: 'demo', title: `Phone check ${run}`, kind: 'markdown', content: '# Phone check\n\nSome text.' });

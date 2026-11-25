@@ -125,6 +125,7 @@ Next.js (App Router) + TypeScript, Tailwind v4 + shadcn/ui (Radix base, zinc neu
 - Page building blocks in `src/web/page.tsx` (Page, PageHeader, Section, SectionGrid, Row/RowList, Field, LinkTabs, AuthCard); client pieces in `src/web/ui.tsx` (ActionForm with toasts + confirm dialog, CopyButton, FormSelect, VersionSelect) and `src/web/topbar.tsx`.
 - Forms post to server actions. Use `FormSelect` (Radix Select with `name`) for selects; Radix can't carry an empty value, so "none/all" options use the `NONE` sentinel from `src/web/actions.ts`.
 - `cacheComponents` keeps visited pages alive in a hidden `<Activity>` and reveals them unchanged on Back: client state survives navigation. One-time secrets must be retired on hide (see `ActionForm`'s `retired`), and effects re-run on reveal, so make them idempotent.
+- A secret from an action whose own form disappears on the refresh (Rotate: its row turns "revoked") can't live in that form's state: hand it up from inside the action call (`src/web/rotate-token.tsx`, `RotatedTokenProvider` dialog above `TokenTable`).
 - Row padding uses `px-(--card-spacing)` so content lines up with card titles.
 
 ## Audit log

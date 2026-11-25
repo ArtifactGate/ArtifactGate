@@ -5,13 +5,15 @@ import type { listApiTokens } from '@/auth/tokens';
 import { revokeTokenForm, rotateTokenForm } from '@/web/actions';
 import { Empty } from '@/web/page';
 import { fmtDate, isPast } from '@/web/session';
+import { RotatedTokenProvider, RotateTokenButton } from '@/web/rotate-token';
 import { ActionForm } from '@/web/ui';
 
 type Row = Pick<Awaited<ReturnType<typeof listApiTokens>>[number], 'id' | 'name' | 'scope' | 'projectName' | 'lastUsedAt' | 'expiresAt' | 'revokedAt' | 'createdAt'> & { entitySlug?: string | null };
 
 /** Token list with Revoke (and Rotate where `rotate`), shared by Account settings, the admin user page and service accounts. */
 export function TokenTable({ tokens, rotate = false }: { tokens: Row[]; rotate?: boolean }) {
-  return tokens.length ? (
+  if (!tokens.length) return <Empty>No tokens yet.</Empty>;
+  const table = (
     <Table className="min-w-[54rem]">
       <TableHeader>
         <TableRow>
@@ -36,12 +38,7 @@ export function TokenTable({ tokens, rotate = false }: { tokens: Row[]; rotate?:
                 : isPast(t.expiresAt) ? <Badge variant="secondary">expired</Badge>
                   : (
                     <div className="flex justify-end gap-1">
-                      {rotate && (
-                        <ActionForm action={rotateTokenForm} confirm={{ title: `Rotate “${t.name}”?`, description: 'You get a new token with the same settings; the old one stops working immediately.', action: 'Rotate', safe: true }}>
-                          <input type="hidden" name="tokenId" value={t.id} />
-                          <Button variant="ghost" size="sm" type="submit">Rotate</Button>
-                        </ActionForm>
-                      )}
+                      {rotate && <RotateTokenButton tokenId={t.id} name={t.name} action={rotateTokenForm} />}
                       <ActionForm action={revokeTokenForm} confirm={{ title: `Revoke “${t.name}”?`, description: 'Agents using it stop working immediately.', action: 'Revoke' }}>
                         <input type="hidden" name="tokenId" value={t.id} />
                         <Button variant="ghost" size="sm" className="text-destructive" type="submit">Revoke</Button>
@@ -53,5 +50,7 @@ export function TokenTable({ tokens, rotate = false }: { tokens: Row[]; rotate?:
         ))}
       </TableBody>
     </Table>
-  ) : <Empty>No tokens yet.</Empty>;
+  );
+  // The new token outlives the row it was rotated from (that row turns "revoked" on refresh).
+  return rotate ? <RotatedTokenProvider>{table}</RotatedTokenProvider> : table;
 }
