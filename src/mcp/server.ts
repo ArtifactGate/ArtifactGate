@@ -192,7 +192,7 @@ export function buildMcpServer(ctx: Ctx, actor: Actor): McpServer {
     // Latest client files on this server: an older `ag` or skill should be downloaded again.
     clients: await clientVersions().then((v) => ({
       ag: { version: v.ag, download: `${ctx.config.appUrl}/downloads/ag.mjs` },
-      skill: { version: v.skill, download: `${ctx.config.appUrl}/downloads/SKILL.md` },
+      skill: { version: v.skill, download: `${ctx.config.appUrl}/downloads/SKILL.md`, package: `${ctx.config.appUrl}/downloads/artifactgate.skill` },
     })),
   })));
 

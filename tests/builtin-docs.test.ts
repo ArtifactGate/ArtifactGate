@@ -10,7 +10,7 @@ import { getSetting, setSetting } from '@/domain/instance-settings';
 import { listProjects } from '@/domain/projects';
 import { omniSearch } from '@/domain/search';
 import { ensureUser } from '@/domain/users';
-import { seedBuiltinDocs } from '@/jobs/builtin-docs';
+import { readGuide, seedBuiltinDocs } from '@/jobs/builtin-docs';
 import { admitLogin } from '@/auth/admission';
 import { testCtx } from './helpers/seed';
 
@@ -210,5 +210,14 @@ describe('seedBuiltinDocs', () => {
   it('does nothing without a docs folder', async () => {
     expect(await seedBuiltinDocs(ctx, { docsRoot: path.join(root, 'nope') })).toEqual({ seeded: false, updated: [] });
     expect(await ctx.db.selectFrom('instance_settings').select('key').execute()).toEqual([]);
+  });
+});
+
+describe('the real User guide', () => {
+  it('links every download to the app, the skill package included', async () => {
+    const files = (await readGuide(path.resolve(__dirname, '..', 'docs'), 'user', 'https://ag.example.com'))!;
+    const all = files.map((f) => f.content as string).join('\n');
+    for (const file of ['ag.mjs', 'SKILL.md', 'artifactgate.skill']) expect(all).toContain(`](https://ag.example.com/downloads/${file})`);
+    expect(all).not.toMatch(/\]\(\.\.\/\.\.\//); // no repo-relative link survives
   });
 });

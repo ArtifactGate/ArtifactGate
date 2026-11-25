@@ -15,7 +15,7 @@ import { testCtx } from './helpers/seed';
  */
 const PINS = {
   'cli/ag.mjs': { version: '2026-11-24.4', sha256: 'b08584a688c113251f323bf8e7f926ee873c006ee7a965a8f995e466df312b0c' },
-  'skills/artifactgate/SKILL.md': { version: '2026-11-24.5', sha256: '5dbc4c1c33f44e2f1eae28596922408be1acf5b1f907b364e663a27db7f671b1' },
+  'skills/artifactgate/SKILL.md': { version: '2026-11-25', sha256: '8272db9c264ab7e8fa35525e9d92a84b7605e6d4aa5902f433f92fe2e39f70ca' },
 };
 
 describe('client file versions', () => {
@@ -57,7 +57,7 @@ describe('client file versions', () => {
       const caps = JSON.parse(((await client.callTool({ name: 'capabilities', arguments: {} })) as { content: { text: string }[] }).content[0].text);
       expect(caps.clients).toEqual({
         ag: { version: VERSION, download: 'http://localhost:3000/downloads/ag.mjs' },
-        skill: { version: PINS['skills/artifactgate/SKILL.md'].version, download: 'http://localhost:3000/downloads/SKILL.md' },
+        skill: { version: PINS['skills/artifactgate/SKILL.md'].version, download: 'http://localhost:3000/downloads/SKILL.md', package: 'http://localhost:3000/downloads/artifactgate.skill' },
       });
 
       // A fake server answering with a newer ag: `ag version` and `ag doctor` say so.

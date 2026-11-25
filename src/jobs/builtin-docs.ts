@@ -19,7 +19,11 @@ const GUIDES: Record<Guide, { project: string; projectKey: string; title: string
 // Can't sign in: no identity, no password, and `.invalid` is never a verified address.
 const SYSTEM_EMAIL = 'docs@artifactgate.invalid';
 // Repo-relative download links in docs/user (they work on GitHub) → the app's download route.
-const DOWNLOADS: [string, string][] = [['../../cli/ag.mjs', 'ag.mjs'], ['../../skills/artifactgate/SKILL.md', 'SKILL.md']];
+const DOWNLOADS: [string, string][] = [
+  ['../../cli/ag.mjs', 'ag.mjs'],
+  ['../../skills/artifactgate/SKILL.md', 'SKILL.md'],
+  ['../../skills/artifactgate', 'artifactgate.skill'], // the folder on GitHub, the package in the app
+];
 
 async function mdFiles(dir: string, rel = ''): Promise<string[]> {
   const out: string[] = [];

@@ -4,7 +4,7 @@ import path from 'node:path';
 
 // The User and Admin guides are published into the app as one artifact each, so links must stay inside their folder.
 const ROOT = path.resolve(__dirname, '..', 'docs');
-const DOWNLOADS = new Set(['../../cli/ag.mjs', '../../skills/artifactgate/SKILL.md']);
+const DOWNLOADS = new Set(['../../cli/ag.mjs', '../../skills/artifactgate/SKILL.md', '../../skills/artifactgate']);
 const slug = (h: string) => h.replace(/`/g, '').trim().toLowerCase().replace(/[^\w\- ]/g, '').replace(/ /g, '-');
 
 function mdFiles(dir: string): string[] {

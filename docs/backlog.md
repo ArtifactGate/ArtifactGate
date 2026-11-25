@@ -6,10 +6,6 @@ Open items, prioritised. Done list: [roadmap.md](roadmap.md). Tick items in the 
 
 ## Open
 
-### Documentation / Skils
-- [ ] P1 Compact SKILLS.md and ag.mjs into `.skill` packages
-- [ ] P1 Skills download should be via non auth link 
-
 ### Artifacts
 
 ### Agents
@@ -29,7 +25,7 @@ Open items, prioritised. Done list: [roadmap.md](roadmap.md). Tick items in the 
 
 ## Done
 Ship: several replicas (leased jobs, shared rate limits), health/ready, multi-arch image, rate limits, CI, Helm chart, e2e smoke, backup/restore, SBOM + provenance, OpenTelemetry, MySQL/MariaDB, Google Cloud Storage + Azure Blob storage.
-Agents: presence in the viewer, queued-feedback hint in every tool reply, send feedback to agent, more MCP tools, `expected_version`, staged uploads, MCP OAuth, `ag login`/`connect`.
+Agents: `.skill` package (SKILL.md + ag.mjs) and public downloads, presence in the viewer, queued-feedback hint in every tool reply, send feedback to agent, more MCP tools, `expected_version`, staged uploads, MCP OAuth, `ag login`/`connect`.
 Artifacts: file types (image/PDF/media), version download, restore, file-level diff, `fetch()` of data files, partial update, lower-case paths, linked local files (`ag watch`), git export (`ag export`).
 Viewer: per-view analytics (Views page), comment drafts, live comments, activity tab, image region comments, resolve all, theme toggle, pages menu + deep links, toolbar collapsed by default.
 Sharing: public read-only links, single-user mode, per-artifact shares, project rename/archive, comment filters, service accounts, TOTP 2FA, S3 storage, integrity check.

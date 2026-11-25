@@ -81,7 +81,7 @@ Git export (no MCP tool: it is a byte stream): `GET /api/artifacts/<artifact_id>
 
 For agents (or scripts, CI) that can't use MCP. One file, no dependencies, Node 18+.
 
-[Download `ag.mjs`](../../cli/ag.mjs) (sign-in needed), then:
+[Download `ag.mjs`](../../cli/ag.mjs) (no sign-in needed, so `curl -O` works too), then:
 
 ```sh
 mv ~/Downloads/ag.mjs ~/.local/bin/ag && chmod +x ~/.local/bin/ag   # any folder on your PATH
@@ -97,12 +97,16 @@ Updating: `ag` and `SKILL.md` each carry a version (the date they last changed).
 
 ## The agent skill
 
-[`SKILL.md`](../../skills/artifactgate/SKILL.md) (download, sign-in needed) teaches an agent when to publish, to update instead of re-publishing, and how to run the review loop — over MCP, or with `ag` when MCP isn't there. Install it where your agent looks for skills:
+The skill teaches an agent when to publish, to update instead of re-publishing, and how to run the review loop — over MCP, or with `ag` when MCP isn't there. Two downloads, neither needs a sign-in:
 
-| Agent | Save it as |
+- [`artifactgate.skill`](../../skills/artifactgate): the package. A zip holding `artifactgate/SKILL.md` and `artifactgate/scripts/ag.mjs` (the CLI, so the agent has it even when `ag` isn't installed).
+- [`SKILL.md`](../../skills/artifactgate/SKILL.md): the skill on its own.
+
+| Agent | Install |
 |---|---|
-| Claude Code | `~/.claude/skills/artifactgate/SKILL.md` (all projects) or `.claude/skills/artifactgate/SKILL.md` (one repo) |
-| Codex | `~/.codex/skills/artifactgate/SKILL.md` |
+| Claude apps (claude.ai, desktop) | Upload `artifactgate.skill` under Settings → Capabilities → Skills |
+| Claude Code | `unzip artifactgate.skill -d ~/.claude/skills` (all projects) or `-d .claude/skills` (one repo) |
+| Codex | `unzip artifactgate.skill -d ~/.codex/skills` |
 | Others | Any skills folder the agent reads, or paste `SKILL.md` into its instructions file (`AGENTS.md`, `.cursor/rules/…`) |
 
 ## Review loop

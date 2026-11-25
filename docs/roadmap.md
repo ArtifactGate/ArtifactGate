@@ -15,7 +15,7 @@ What's done and what's next. Open items: [backlog.md](backlog.md). Plans: [plans
 - Phase 6 — Tags, browse, search
 - Phase 7 — Audit UI, health/ready, rate limits, Docker image, CI, Helm, e2e smoke, backup/restore, SBOM + provenance
 - Password login (+ TOTP 2FA later)
-- Docs, `ag` CLI, agent skill, built-in guides
+- Docs, `ag` CLI, agent skill, built-in guides; `.skill` package + public downloads ([plan](plans/2026-11-25-skill-package-plan.md))
 - Mermaid, links between artifacts, pages sidebar, share dialog
 - Version tools: restore, download, file diff, `expected_version`
 - Agent feedback dispatch queue

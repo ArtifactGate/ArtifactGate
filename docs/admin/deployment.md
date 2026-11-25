@@ -167,7 +167,7 @@ On first start ArtifactGate publishes its own documentation into a built-in enti
 
 On every start the guides are compared with `docs/`; if anything changed (including `APP_URL`, which appears in the download links), a new version is published, so edits made in the app are replaced by the repo version (history is kept). Delete a guide and it is never recreated; remove someone's access to "How to use" and it isn't re-added. `pnpm admin seed-docs` runs the check by hand. Without a `docs/` folder nothing is published.
 
-The User guide links to `/downloads/ag.mjs` and `/downloads/SKILL.md` (signed-in users only), so people without repo access can install the CLI and the agent skill.
+The User guide links to `/downloads/ag.mjs`, `/downloads/SKILL.md` and `/downloads/artifactgate.skill` (both files as one skill package), so people without repo access can install the CLI and the agent skill. These three are public (no sign-in): they hold no instance data, and agents and `curl` can fetch them by link.
 
 The app reads `docs/`, `cli/ag.mjs`, `skills/artifactgate/SKILL.md` and `node_modules/mermaid/dist/mermaid.min.js` from its working folder: a container image must include them.
 

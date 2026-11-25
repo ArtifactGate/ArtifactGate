@@ -2,7 +2,7 @@
 name: artifactgate
 description: Publish HTML or Markdown artifacts (plans, reports, mockups, specs, review docs) to an ArtifactGate server so people can view, diff and comment on them, check queued agent feedback dispatches, and read their review comments back. Use when the user says "publish/share/post this to ArtifactGate", "put this plan where the team can review it", "check ArtifactGate inbox / queued feedback", "check the comments on that artifact", or "address the review feedback". Works over MCP (artifactgate tools) or, when MCP isn't available, the `ag` CLI.
 metadata:
-  version: "2026-11-24.5"
+  version: "2026-11-25"
 ---
 
 # ArtifactGate
@@ -12,14 +12,14 @@ ArtifactGate is a self-hosted server where agents publish artifacts and people r
 ## Pick a transport
 
 1. **MCP** — if tools named `publish_artifact`, `list_comments`, … are available (server name usually `artifactgate`), use them.
-2. **CLI** — otherwise run `ag` in the shell. Check it works first: `ag entities`. If that fails with "no server configured" or "unauthorized", stop and ask the user for the server URL and an API token (they create one under Account settings → API tokens); never invent one. Never print or log the token.
+2. **CLI** — otherwise run `ag` in the shell (not on PATH? this skill's package ships it: `node <this skill's folder>/scripts/ag.mjs`). Check it works first: `ag entities`. If that fails with "no server configured" or "unauthorized", stop and ask the user for the server URL and an API token (they create one under Account settings → API tokens); never invent one. Never print or log the token.
 
 Both return the same JSON.
 
 
 ## Stay current
 
-This skill's version is `metadata.version` above. `capabilities` returns `clients.skill.version` (and `clients.ag.version` for the CLI, which `ag version` compares for you). If the server's is newer, tell the user once that an updated skill is at `clients.skill.download` (sign-in needed), then carry on with this one.
+This skill's version is `metadata.version` above. `capabilities` returns `clients.skill.version` (and `clients.ag.version` for the CLI, which `ag version` compares for you). If the server's is newer, tell the user once that an updated skill is at `clients.skill.package` (a `.skill` package; `clients.skill.download` is the bare `SKILL.md`), then carry on with this one.
 
 ## Where things go
 
