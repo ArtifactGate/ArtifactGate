@@ -100,7 +100,9 @@ function DraftTextarea({ draftKey: key, ...props }: { draftKey: string } & React
   return <Textarea {...props} ref={ref} onInput={(e) => writeDraft(key, e.currentTarget.value)} />;
 }
 
-const FLOATING = 'rounded-full shadow-md'; // over the artifact: lift off whatever it draws there
+// Over the artifact: opaque in both themes (the outline variant's dark background is see-through, and artifact frames
+// keep following the OS, so a dark app can sit over a white page).
+const FLOATING = 'rounded-full shadow-md bg-background dark:bg-background hover:bg-muted dark:hover:bg-muted';
 const LIVE_EVERY_MS = 20_000;
 const LIVE_IDLE_STOP_MS = 30 * 60_000; // nobody moved or typed for 30 min: stop polling
 /** Typing (or a dialog) in progress: don't refresh under the person's hands. */
@@ -215,7 +217,7 @@ export function ViewerBody({ frameSrc, title, openLink, pages, pageTitles, initi
               v{newer} is available · Show
             </a>
           )}
-          <CommentsToggle openCount={openCount} className={FLOATING} />
+          <CommentsToggle openCount={openCount} className={open ? 'rounded-full shadow-md' : FLOATING} />
           {file?.view !== 'download' && <PresentButton className={FLOATING} />}
         </div>
         <AgentPresenceStack agents={agents} />

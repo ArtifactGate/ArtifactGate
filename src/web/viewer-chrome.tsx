@@ -235,7 +235,7 @@ export function PagesSidebar({ pages, frameSrc, titles = {}, initial }: { pages:
         size="sm"
         onClick={() => setOpen(true)}
         title="Show pages"
-        className="absolute top-3 left-3 z-10 max-w-56 rounded-full bg-background/95 shadow-md backdrop-blur"
+        className="absolute top-3 left-3 z-10 max-w-56 rounded-full bg-background/95 shadow-md backdrop-blur dark:bg-background/95 dark:hover:bg-muted"
       >
         <PanelLeftOpenIcon /><span className="truncate">Pages · {pageLabel(current, pages[0], titles)}</span>
       </Button>

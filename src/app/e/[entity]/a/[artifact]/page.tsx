@@ -82,7 +82,7 @@ export default async function ArtifactPage({ params, searchParams }: PageProps<'
               <KindBadge kind={artifact.kind} />
             </h1>
             {archivedProject && <span className="shrink-0 text-xs text-muted-foreground" title="Its project is archived: no new versions until it's unarchived">archived project</span>}
-            <TagList tags={tags} className="hidden shrink-0 flex-nowrap xl:flex" />
+            <TagList tags={tags} className="hidden shrink-0 flex-nowrap 2xl:flex" />
           </div>
           <div className="flex shrink-0 flex-wrap items-center gap-1.5">
             <VersionSelect
