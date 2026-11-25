@@ -6,6 +6,10 @@ Open items, prioritised. Done list: [roadmap.md](roadmap.md). Tick items in the 
 
 ## Open
 
+### Documentation / Skils
+- [ ] P1 Compact SKILLS.md and ag.mjs into `.skill` packages
+- [ ] P1 Skills download should be via non auth link 
+
 ### Artifacts
 
 ### Agents
