@@ -37,8 +37,10 @@ What's done and what's next. Open items: [backlog.md](backlog.md). Plans: [plans
 - Public read-only links (off unless an entity admin allows them)
 - Several replicas: leased background jobs, rate limits in the database
 - Per-view analytics (Views page)
+- Review 2026-11-28 fixes: security, limits, storage race, read-only image, flakes ([plan](plans/2026-11-28-review-fixes-plan.md))
 
 ## Review notes
 Old per-feature review notes (tests, rulings, deferred minors) up to 2026-11-23: `git show e416514:docs/roadmap.md`. New ones: one line per feature here.
 - 2026-11-24 daily reports + toolbar ([plan](plans/2026-11-24-daily-reports-and-toolbar-plan.md)): partial merges onto the current version and refuses (`BaseMoved`, retried ×3 without `expected_version`) if another version lands first; e2e not run locally (no network for Google Fonts in the sandbox), CI covers it.
 - 2026-11-24 MySQL: inline `references` are ignored by MySQL 8 (MariaDB enforces them) — caught by CI's MySQL 8.4 job only; the plugin now emits table-level foreign keys. Azure driver checked against Azurite 3.38 (real signing), not only the fake.
+- 2026-11-28 review fixes ([plan](plans/2026-11-28-review-fixes-plan.md)): all three suites + e2e green locally; e2e now runs the server on a read-only tree; MySQL flakes were 1 600 leaked `t_` databases (helper now drops stale ones). Password reset now revokes API tokens (changed an earlier ruling).

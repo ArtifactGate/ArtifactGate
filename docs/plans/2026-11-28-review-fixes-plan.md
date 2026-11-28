@@ -52,3 +52,7 @@ Findings from the 2026-11-28 code review (security, data layer, interface/ops). 
 - [x] MCP server version from package.json; `capabilities.tools` = `FAMILIES` whose tools/params are registered (adds `staged_upload`, `paged_lists`, `partial_reads`).
 
 ## Review notes
+- Verification (2026-11-28, dev host): typecheck, lint, `pnpm test` / `test:pg` / `test:mysql` (MariaDB 11.8) all green; `pnpm build && pnpm e2e` 12/12 on a read-only app tree; `pnpm audit --prod` clean. Not run here: Docker image build, Helm render (no docker/helm on the host) — CI covers both.
+- Every fix with a regression test; the security fix (1) and the S3 race (8) were mutation-checked (test fails without the fix).
+- Behaviour changes to know: replies are compact JSON; lists cut at 200/100 with a "More results" block; `read_artifact_file` returns ≤ 200 KB per call; a password reset revokes API tokens; `CONTENT_DOMAIN` equal to / inside / around the app host refuses to start.
+- Found along the way: the MySQL test helper leaked every pooled database (vitest ends workers without `beforeExit`), which made information_schema slow and `migrate is idempotent` time out; Next wrote revalidated prerenders under `.next/server` at runtime.
