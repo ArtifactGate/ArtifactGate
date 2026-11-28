@@ -25,7 +25,7 @@ Open items, prioritised. Done list: [roadmap.md](roadmap.md). Tick items in the 
 - [x] P1 MCP output size: `read_artifact_file` `max_bytes`/`offset`, `get_artifact` reads only text entries, `limit`/`cursor` on list tools, compact JSON
 - [x] P2 GC prunes expired `sessions` and spent/expired `auth_tokens`
 - [x] P2 Indexes: `rate_hits(at)`, `login_attempts(created_at)`, `audit_events(actor_id, at)`, `sessions(expires_at)`
-- [ ] P2 Queued-feedback hint and `claim_dispatch` scale with the instance: dispatches first, then batch-authorize
+- [x] P2 Queued-feedback hint and `claim_dispatch` scale with the instance: dispatches first, then batch-authorize
 - [ ] P2 S3 GC delete race (HEAD then DELETE): re-check references right before deleting
 - [ ] P2 `ag`: request timeout; raw buffers (no triple copy); bounded file reads
 - [ ] P2 Image: app code root-owned; Helm `readOnlyRootFilesystem`

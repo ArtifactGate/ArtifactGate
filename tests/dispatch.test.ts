@@ -4,8 +4,9 @@ import type { Ctx } from '@/domain/ctx';
 import { deleteArtifact, publishArtifact, updateArtifact } from '@/domain/artifacts';
 import { addComment, replyComment, setResolved } from '@/domain/comments';
 import {
-  cancelDispatch, claimDispatch, completeDispatch, countPendingDispatches, enqueueDispatch, listDispatches, pendingDispatchesForArtifact,
+  cancelDispatch, claimDispatch, claimableFeedback, completeDispatch, countPendingDispatches, enqueueDispatch, listDispatches, pendingDispatchesForArtifact,
 } from '@/domain/dispatch';
+import { artifactsAtLeast, effectiveRole, roleAtLeast, type Role } from '@/domain/access';
 import { Conflict, Forbidden, InvalidInput, NotFound } from '@/domain/errors';
 import { seed, testCtx } from './helpers/seed';
 
@@ -194,5 +195,39 @@ describe('feedback dispatch queue', () => {
 
     // Project members still see the project slug.
     expect((await listDispatches(ctx, editor, { artifactId: art2Id, status: 'done' }))[0].projectSlug).toBe('p2');
+  });
+
+  it('claimable feedback reads the queue, not every visible artifact: older items the agent cannot edit are skipped page by page', async () => {
+    await seed(ctx.db).project('p3', 'e1', 'owner'); // editor has no role here
+    await seed(ctx.db).share('project', 'p3', 'owner', 'owner');
+    const hidden = (await publishArtifact(ctx, owner, { entityId: 'e1', projectId: 'p3', title: 'Hidden', kind: 'html', files: html('h') })).artifact.id;
+    const ver = async (id: string) => (await ctx.db.selectFrom('artifacts').select('current_version_id').where('id', '=', id).executeTakeFirstOrThrow()).current_version_id!;
+    const [hv, av] = [await ver(hidden), await ver(artId)];
+    const row = (i: number, artifact: string, version: string) => ({
+      id: `d${String(i).padStart(4, '0')}`, entity_id: 'e1', artifact_id: artifact, version_id: version, comment_id: null, note: null, status: 'queued' as const,
+      created_by: 'owner', claimed_by_user: null, claimed_by_token: null, lease_expires_at: null, summary: null, resolved_version: null,
+      created_at: new Date(1_000_000 + i).toISOString(), updated_at: new Date(1_000_000 + i).toISOString(), completed_at: null,
+    });
+    // 450 older items the editor can't touch (past two scan pages), then two of theirs.
+    for (let i = 0; i < 450; i += 150) await ctx.db.insertInto('feedback_dispatches').values(Array.from({ length: 150 }, (_, j) => row(i + j, hidden, hv))).execute();
+    await ctx.db.insertInto('feedback_dispatches').values([row(500, artId, av), row(501, artId, av)]).execute();
+    expect(await claimableFeedback(ctx, editor, 2_000_000)).toEqual({ count: 2, oldest: new Date(1_000_500).toISOString(), more: false });
+    expect((await claimableFeedback(ctx, owner, 2_000_000)).count).toBe(100);
+    expect((await claimableFeedback(ctx, owner, 2_000_000)).more).toBe(true);
+    expect((await claimableFeedback(ctx, { ...editor, tokenId: 't', tokenScope: 'read' }, 2_000_000)).count).toBe(0);
+    const claimed = await claimDispatch(ctx, editor, { leaseSeconds: 60, now: 2_000_000 });
+    expect(claimed?.dispatch.id).toBe('d0500');
+  });
+
+  it('artifactsAtLeast agrees with effectiveRole for every role, token narrowing and scope', async () => {
+    const rows = await ctx.db.selectFrom('artifacts').select(['id', 'entity_id', 'project_id']).execute();
+    const actors = [owner, editor, commenter, viewer, stranger, { userId: 'editor', tokenId: 't', tokenScope: 'read' as const },
+      { userId: 'editor', tokenId: 't', tokenProjectId: 'p2' }, { userId: 'owner', tokenId: 't', tokenEntityId: 'e2' }];
+    for (const a of actors) {
+      for (const min of ['viewer', 'commenter', 'editor', 'owner'] as Role[]) {
+        const batch = await artifactsAtLeast(ctx, a, rows, min);
+        for (const r of rows) expect(batch.has(r.id), `${JSON.stringify(a)} ${min} ${r.id}`).toBe(roleAtLeast(await effectiveRole(ctx, a, { type: 'artifact', id: r.id }), min));
+      }
+    }
   });
 });

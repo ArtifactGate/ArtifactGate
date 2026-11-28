@@ -27,6 +27,8 @@ Findings from the 2026-11-28 code review (security, data layer, interface/ops). 
 - [x] GC: `pruneSessions` (absolute or idle expiry), `pruneAuthTokens`. `0022`: `rate_hits(at)`, `login_attempts(created_at)`, `audit_events(actor_id, at)`, `sessions(expires_at)` (checked on a MariaDB upgrade from 0021 in a fresh process). `startsWith` for the audit group filter and `pruneOauth`. GC purge: `lockRow` + re-check `deleted_at` in the transaction.
 
 ## 7. Dispatch scaling (P2)
+- [x] `artifactsAtLeast` (access.ts: batch `roleAtLeast(effectiveRole)` across entities; `ownedArtifacts` now uses it; test checks it against `effectiveRole` for every role/token kind).
+- [x] `claimableRows`: reads queued dispatches first (pages of 200, ≤ 10), batch-authorizes editor; feeds `claimableFeedback` and FIFO `claimDispatch`.
 ## 8. S3 GC race (P2)
 ## 9. CLI robustness (P2)
 ## 10. Image / Helm / CI (P2)

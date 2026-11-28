@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import type { FeedbackDispatchesTable } from '@/db/types';
-import { effectiveRole, requireRole, roleAtLeast, visibleProjectId } from './access';
+import { artifactsAtLeast, requireRole, roleAtLeast, visibleProjectId } from './access';
 import { getArtifact, listArtifacts } from './artifacts';
 import { recordAudit } from './audit';
 import { listThreads, type Thread } from './comments';
@@ -357,22 +357,9 @@ export async function claimDispatch(
   if (actor.tokenScope === 'read') throw new Forbidden('read-only token');
   if (input.artifactId) await requireRole(ctx, actor, { type: 'artifact', id: input.artifactId }, 'editor');
 
-  const candidates = await listDispatches(ctx, actor, {
-    entityId: input.entityId,
-    projectId: input.projectId,
-    artifactId: input.artifactId,
-    status: 'queued',
-    limit: 100,
-    now: nowMs,
-  });
+  const candidates = await claimableRows(ctx, actor, nowIso, 100, { entityId: input.entityId, projectId: input.projectId, artifactId: input.artifactId });
   for (const c of candidates) {
-    const role = await effectiveRole(ctx, actor, { type: 'artifact', id: c.artifactId });
-    if (!roleAtLeast(role, 'editor')) continue;
-    const won = await claimCandidate(
-      ctx, actor,
-      { id: c.id, artifactId: c.artifactId, entityId: c.entityId, commentId: c.commentId },
-      nowIso, leaseExpiresAt,
-    );
+    const won = await claimCandidate(ctx, actor, c, nowIso, leaseExpiresAt);
     if (won) return hydrateClaim(ctx, actor, c.id, nowIso);
   }
   return null;
@@ -458,17 +445,49 @@ export async function countPendingDispatches(ctx: Ctx, artifactId: string): Prom
 }
 
 /**
+ * Queued dispatches (or lapsed leases) this actor may claim — editor+ on the artifact, inside the token's narrowing —
+ * oldest first, at most `want`. Reads the queue first and authorizes each page in one batch, so the cost follows the
+ * queue (≤ SCAN_PAGES pages), not how many artifacts the actor can see (every one, for an instance admin).
+ */
+const SCAN_PAGE = 200;
+const SCAN_PAGES = 10;
+async function claimableRows(
+  ctx: Ctx, actor: Actor, nowIso: string, want: number,
+  scope: { entityId?: string; projectId?: string; artifactId?: string } = {},
+): Promise<{ id: string; artifactId: string; entityId: string; commentId: string | null; createdAt: string }[]> {
+  const out: { id: string; artifactId: string; entityId: string; commentId: string | null; createdAt: string }[] = [];
+  if (actor.tokenScope === 'read') return out;
+  let after: { createdAt: string; id: string } | null = null;
+  for (let page = 0; page < SCAN_PAGES && out.length < want; page++) {
+    let q = ctx.db.selectFrom('feedback_dispatches as d').innerJoin('artifacts as a', 'a.id', 'd.artifact_id')
+      .select(['d.id', 'd.artifact_id', 'd.entity_id', 'd.comment_id', 'd.created_at', 'a.project_id'])
+      .where('a.deleted_at', 'is', null)
+      .where((eb) => eb.or([eb('d.status', '=', 'queued'), eb.and([eb('d.status', '=', 'claimed'), eb('d.lease_expires_at', '<=', nowIso)])]));
+    const entityId = scope.entityId ?? actor.tokenEntityId;
+    if (entityId) q = q.where('a.entity_id', '=', entityId);
+    if (scope.projectId) q = q.where('a.project_id', '=', scope.projectId);
+    if (scope.artifactId) q = q.where('d.artifact_id', '=', scope.artifactId);
+    if (after) {
+      const { createdAt, id } = after;
+      q = q.where((eb) => eb.or([eb('d.created_at', '>', createdAt), eb.and([eb('d.created_at', '=', createdAt), eb('d.id', '>', id)])]));
+    }
+    const rows = await q.orderBy('d.created_at').orderBy('d.id').limit(SCAN_PAGE).execute();
+    const ok = await artifactsAtLeast(ctx, actor, rows.map((r) => ({ id: r.artifact_id, entity_id: r.entity_id, project_id: r.project_id })), 'editor');
+    for (const r of rows) {
+      if (ok.has(r.artifact_id) && out.length < want) out.push({ id: r.id, artifactId: r.artifact_id, entityId: r.entity_id, commentId: r.comment_id, createdAt: r.created_at });
+    }
+    if (rows.length < SCAN_PAGE) break;
+    after = { createdAt: rows[rows.length - 1].created_at, id: rows[rows.length - 1].id };
+  }
+  return out;
+}
+
+/**
  * Queued feedback this actor could claim right now: queued items (or lapsed leases) on artifacts where it is editor+,
  * with a write token. Feeds the hint MCP adds to tool replies (src/mcp/server.ts), so agents notice feedback without
- * polling `list_dispatches`. Looks at the oldest 100 (`listDispatches` caps there).
+ * polling `list_dispatches`. Counts up to 100.
  */
 export async function claimableFeedback(ctx: Ctx, actor: Actor, now = Date.now()): Promise<{ count: number; oldest: string | null; more: boolean }> {
-  if (actor.tokenScope === 'read') return { count: 0, oldest: null, more: false };
-  const items = await listDispatches(ctx, actor, { status: 'queued', limit: 100, now });
-  const editable = new Map<string, boolean>();
-  for (const id of new Set(items.map((d) => d.artifactId))) {
-    editable.set(id, roleAtLeast(await effectiveRole(ctx, actor, { type: 'artifact', id }), 'editor'));
-  }
-  const mine = items.filter((d) => editable.get(d.artifactId));
-  return { count: mine.length, oldest: mine[0]?.createdAt ?? null, more: items.length === 100 };
+  const mine = await claimableRows(ctx, actor, new Date(now).toISOString(), 101);
+  return { count: Math.min(mine.length, 100), oldest: mine[0]?.createdAt ?? null, more: mine.length > 100 };
 }

@@ -59,30 +59,41 @@ export async function effectiveRole(ctx: Ctx, actor: Actor, target: Target, opts
 }
 
 /**
- * Batch form of `effectiveRole(…) === 'owner'` for artifacts of one entity (deleted ones included): same order of
- * rules, a fixed number of queries instead of several per artifact. Returns the ids the actor owns.
+ * Batch form of `roleAtLeast(effectiveRole(…), min)` for artifacts (any entities; the caller has already left out
+ * deleted ones, or wants them counted): same order of rules, a fixed number of queries instead of several per
+ * artifact. Returns the ids where the actor has at least `min`.
  */
-export async function ownedArtifacts(ctx: Ctx, actor: Actor, entityId: string, rows: { id: string; project_id: string | null }[]): Promise<Set<string>> {
+export async function artifactsAtLeast(
+  ctx: Ctx, actor: Actor, rows: { id: string; entity_id: string; project_id: string | null }[], min: Role,
+): Promise<Set<string>> {
   const out = new Set<string>();
   if (!rows.length) return out;
   const user = await ctx.db.selectFrom('users').select(['status', 'is_instance_admin']).where('id', '=', actor.userId).executeTakeFirst();
   if (!user || user.status !== 'active') return out;
-  if (actor.tokenEntityId && actor.tokenEntityId !== entityId) return out;
-  if (actor.tokenScope === 'read') return out; // read tokens cap at viewer
-  const inScope = rows.filter((r) => !actor.tokenProjectId || actor.tokenProjectId === r.project_id);
-  if (Number(user.is_instance_admin) === 1 || (await isEntityMember(ctx, actor.userId, entityId)) === 'admin') {
+  if (actor.tokenScope === 'read' && RANK[min] > RANK.viewer) return out; // read tokens cap at viewer
+  const inScope = rows.filter((r) => (!actor.tokenEntityId || actor.tokenEntityId === r.entity_id) && (!actor.tokenProjectId || actor.tokenProjectId === r.project_id));
+  if (Number(user.is_instance_admin) === 1) {
     for (const r of inScope) out.add(r.id);
     return out;
   }
-  const artifactIds = inScope.map((r) => r.id);
-  const projectIds = [...new Set(inScope.map((r) => r.project_id).filter((p): p is string => !!p))];
-  const owned = async (type: 'artifact' | 'project', ids: string[]) => new Set((await inChunks(ids, (chunk) => ctx.db.selectFrom('share_members')
-    .select('target_id').where('user_id', '=', actor.userId).where('role', '=', 'owner')
-    .where('target_type', '=', type).where('target_id', 'in', chunk).execute())).map((r) => r.target_id));
-  const ownA = await owned('artifact', artifactIds);
-  const ownP = await owned('project', projectIds);
-  for (const r of inScope) if (ownA.has(r.id) || (r.project_id && ownP.has(r.project_id))) out.add(r.id);
+  const adminOf = new Set((await inChunks([...new Set(inScope.map((r) => r.entity_id))], (chunk) => ctx.db.selectFrom('entity_members')
+    .select('entity_id').where('user_id', '=', actor.userId).where('role', '=', 'admin').where('entity_id', 'in', chunk).execute())).map((r) => r.entity_id));
+  const rest = inScope.filter((r) => !adminOf.has(r.entity_id));
+  const enough = new Set((Object.keys(RANK) as Role[]).filter((r) => RANK[r] >= RANK[min]));
+  const granted = async (type: 'artifact' | 'project', ids: string[]) => new Set((await inChunks(ids, (chunk) => ctx.db.selectFrom('share_members')
+    .select(['target_id', 'role']).where('user_id', '=', actor.userId).where('target_type', '=', type).where('target_id', 'in', chunk).execute()))
+    .filter((r) => enough.has(r.role)).map((r) => r.target_id));
+  const viaArtifact = await granted('artifact', rest.map((r) => r.id));
+  const viaProject = await granted('project', [...new Set(rest.map((r) => r.project_id).filter((p): p is string => !!p))]);
+  for (const r of inScope) {
+    if (adminOf.has(r.entity_id) || viaArtifact.has(r.id) || (r.project_id && viaProject.has(r.project_id))) out.add(r.id);
+  }
   return out;
+}
+
+/** `effectiveRole(…) === 'owner'` for artifacts of one entity (deleted ones included), batched. */
+export async function ownedArtifacts(ctx: Ctx, actor: Actor, entityId: string, rows: { id: string; project_id: string | null }[]): Promise<Set<string>> {
+  return artifactsAtLeast(ctx, actor, rows.map((r) => ({ ...r, entity_id: entityId })), 'owner');
 }
 
 /**
