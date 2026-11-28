@@ -31,23 +31,23 @@ The token is never printed. Prefer a profile or the env var over `--token` (flag
 |---|---|
 | `ag entities` | `list_entities` |
 | `ag search <query> [--entity e] [--limit n]` | `search` |
-| `ag projects <entity> [--tag t]... [--any] [--archived]` | `list_projects` |
+| `ag projects <entity> [--tag t]... [--any] [--archived] [--limit n] [--offset n]` | `list_projects` |
 | `ag project create <entity> <name>` | `create_project` |
 | `ag project rename <entity> <project> <name>` | `rename_project` |
 | `ag project archive\|unarchive <entity> <project>` | `archive_project` / `unarchive_project` |
-| `ag list <entity> [--project p] [--tag t]... [--any]` | `list_artifacts` |
+| `ag list <entity> [--project p] [--tag t]... [--any] [--limit n] [--offset n]` | `list_artifacts` |
 | `ag publish <file\|dir> --entity e --title t [--project p] [--kind html\|markdown\|file] [--tag t]... [-m msg] [--staged]` | `publish_artifact`; over 4 MB or with `--staged`: `begin_upload` → `PUT` → `commit_upload` |
 | `ag update <artifact_id> <file\|dir> [-m msg] [--expect n] [--staged]` | `update_artifact` (staged like publish: only changed files are sent) |
 | `ag update <artifact_id> [file\|dir] --partial [--remove path]…` | `update_artifact` with `partial`: the files given replace or add paths (a single file keeps its own name), `--remove` drops paths, everything else in the latest version is kept |
 | `ag export <artifact_id> <dir>` | The artifact's history as a git repository in a new folder: one commit per version on `main` (author = who published it, date, version note, an `ArtifactGate-Version: N` trailer), tags `v1`, `v2`, …, the latest version checked out. Authors have no email address in the export. Read tokens work. Needs `git` 2.28+ |
 | `ag watch <artifact_id> <file\|dir> [-m msg] [--interval ms] [--quiet ms]` | Linked local files: keeps the artifact in step with what's on disk. Each burst of saves becomes one version once nothing has changed for `--quiet` ms (default 1000), with only the files whose content changed (`update_artifact` with `partial`). A directory is the whole artifact (files you delete are removed, and it starts by making the artifact match the folder); a single file manages only that path. Prints one JSON line per version; Ctrl-C stops it |
-| `ag versions <artifact_id>` | `list_versions` |
+| `ag versions <artifact_id> [--limit n] [--offset n]` | `list_versions` |
 | `ag restore <artifact_id> <version> [--expect n]` | `restore_version` |
 | `ag diff <artifact_id> <from> [to]` | `diff_versions` |
 | `ag delete <artifact_id>` | `delete_artifact` |
 | `ag get <artifact_id> [--version n]` | `get_artifact` |
-| `ag read <artifact_id> <path> [--version n] [--out file]` | `read_artifact_file` |
-| `ag comments <artifact_id> [--unresolved] [--version n]` | `list_comments` |
+| `ag read <artifact_id> <path> [--version n] [--offset n] [--max-bytes n] [--out file]` (200 KB per call; `--out` writes the whole file) | `read_artifact_file` |
+| `ag comments <artifact_id> [--unresolved] [--version n] [--limit n] [--offset n]` | `list_comments` |
 | `ag comment <artifact_id> <body> [--quote text \| --region x,y,w,h] [--file path] [--version n]` | `add_comment` (`--region`: fractions 0–1 of an image, `w,h = 0,0` = a point) |
 | `ag reply <comment_id> <body>` | `reply_comment` |
 | `ag resolve <comment_id> [--reopen]` | `resolve_comment` |

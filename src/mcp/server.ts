@@ -30,7 +30,37 @@ const body = {
 };
 
 type Result = { content: { type: 'text'; text: string }[]; isError?: boolean };
-const ok = (data: unknown): Result => ({ content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] });
+
+/** A cut list: the JSON array in the first block (what clients parse), how to get the rest as a second text block. */
+class Page {
+  constructor(readonly items: unknown[], readonly nextOffset: number | null) {}
+}
+/** Compact JSON: every reply lands in an agent's context, and indentation costs tokens (`ag` pretty-prints). */
+const ok = (data: unknown): Result => {
+  if (!(data instanceof Page)) return { content: [{ type: 'text', text: JSON.stringify(data) }] };
+  const content: Result['content'] = [{ type: 'text', text: JSON.stringify(data.items) }];
+  if (data.nextOffset !== null) content.push({ type: 'text', text: `More results: call again with offset ${data.nextOffset}.` });
+  return { content };
+};
+const pageArgs = (defaultLimit: number) => ({
+  limit: z.number().int().min(1).max(1000).optional().describe(`Maximum items (default ${defaultLimit}, max 1000); when more exist, a second text block gives the next offset`),
+  offset: z.number().int().min(0).optional().describe('Skip this many items (from a previous reply\'s next offset)'),
+});
+function page<T>(items: T[], a: { limit?: number; offset?: number }, defaultLimit: number): Page {
+  const from = a.offset ?? 0;
+  const to = from + (a.limit ?? defaultLimit);
+  return new Page(items.slice(from, to), to < items.length ? to : null);
+}
+
+/** Text a reply carries inline at most (get_artifact entry_text, read_artifact_file by default): ~50k tokens. */
+const INLINE_BYTES = 200 * 1024;
+/** Cuts `bytes` to at most `max` without splitting a UTF-8 character (text replies are decoded). */
+function cutUtf8(bytes: Uint8Array, max: number): Uint8Array {
+  if (bytes.byteLength <= max) return bytes;
+  let end = max;
+  while (end > 0 && (bytes[end] & 0xc0) === 0x80) end--; // never end just before a continuation byte
+  return bytes.subarray(0, end);
+}
 
 function toFiles(kind: 'html' | 'markdown' | 'file', a: { content?: string; files?: FileInput[] }): FileInput[] {
   if ((a.content === undefined) === (a.files === undefined)) throw new InvalidInput('give exactly one of content or files');
@@ -146,6 +176,11 @@ export function buildMcpServer(ctx: Ctx, actor: Actor): McpServer {
   /** For an artifact the caller already passed an access check on. */
   const artifactUrlById = async (id: string) => `${ctx.config.appUrl}${await artifactPathById(ctx, id)}`;
 
+  // Shared, described parameters: agents can't guess that `entity` is a slug from list_entities.
+  const entityArg = z.string().describe('Entity slug (from list_entities)');
+  const artifactIdArg = z.string().describe('Artifact id (artifact_id from list_artifacts, search or a publish)');
+  const versionArg = z.number().int().positive().optional().describe('Version number (default: the latest)');
+
   server.registerTool('list_entities', { description: 'Entities (organizations) you belong to or have content shared from.', inputSchema: {} },
     run(async () => (await listEntities(ctx, actor)).map(({ slug, name, role }) => ({ slug, name, role }))));
 
@@ -156,23 +191,23 @@ export function buildMcpServer(ctx: Ctx, actor: Actor): McpServer {
 
   server.registerTool('list_projects', {
     description: 'Projects you can see in an entity, with their tags. Optionally filter by tags. Archived projects are left out unless include_archived.',
-    inputSchema: { entity: z.string(), ...tagFilter, include_archived: z.boolean().optional().describe('Also list archived projects (read-only: no new artifacts or versions)') },
+    inputSchema: { entity: entityArg, ...tagFilter, include_archived: z.boolean().optional().describe('Also list archived projects (read-only: no new artifacts or versions)'), ...pageArgs(200) },
   }, run(async (a) => {
     const e = await resolveEntity(ctx, actor, a.entity);
     const projects = (await listProjects(ctx, actor, e.id)).filter((p) => a.include_archived || !p.archived_at);
     const tags = await tagsFor(ctx, projects.map((p) => ({ type: 'project' as const, id: p.id })));
-    return projects
+    return page(projects
       .map(({ id, slug, name, archived_at }) => ({ slug, name, tags: tags.get(`project:${id}`) ?? [], archived: !!archived_at }))
-      .filter((p) => matchesTags(p.tags, a.tags, a.match));
+      .filter((p) => matchesTags(p.tags, a.tags, a.match)), a, 200);
   }));
 
-  const projectRef = { entity: z.string(), project: z.string().describe('Project slug or name') };
+  const projectRef = { entity: entityArg, project: z.string().describe('Project slug or name') };
   const findProject = async (a: { entity: string; project: string }) =>
     resolveProject(ctx, actor, { entityId: (await resolveEntity(ctx, actor, a.entity)).id, projectSlug: a.project, createIfMissing: false });
 
   server.registerTool('create_project', {
     description: 'Create a project in an entity (you become its owner). publish_artifact also creates unknown projects; use this to set one up first.',
-    inputSchema: { entity: z.string(), name: z.string() },
+    inputSchema: { entity: entityArg, name: z.string() },
   }, run(async (a) => {
     await publishAllowed(); // creates something: same budget as publishing
     const e = await resolveEntity(ctx, actor, a.entity);
@@ -220,21 +255,21 @@ export function buildMcpServer(ctx: Ctx, actor: Actor): McpServer {
 
   server.registerTool('list_artifacts', {
     description: 'Artifacts you can see in an entity, optionally within one project, with their tags. Optionally filter by tags.',
-    inputSchema: { entity: z.string(), project: z.string().optional(), ...tagFilter },
+    inputSchema: { entity: entityArg, project: z.string().optional().describe('Project slug or name; omit for every artifact in the entity'), ...tagFilter, ...pageArgs(200) },
   }, run(async (a) => {
     const e = await resolveEntity(ctx, actor, a.entity);
     const p = a.project ? await resolveProject(ctx, actor, { entityId: e.id, projectSlug: a.project, createIfMissing: false }) : undefined;
     const rows = await listArtifacts(ctx, actor, { entityId: e.id, projectId: p?.id });
     const tags = await tagsFor(ctx, rows.map((r) => ({ type: 'artifact' as const, id: r.id })));
-    return rows
+    return page(rows
       .map((r) => ({ artifact_id: r.id, slug: r.slug, title: r.title, kind: r.kind, tags: tags.get(`artifact:${r.id}`) ?? [], updated_at: r.updated_at, url: artifactUrl(e.slug, r.slug) }))
-      .filter((r) => matchesTags(r.tags, a.tags, a.match));
+      .filter((r) => matchesTags(r.tags, a.tags, a.match)), a, 200);
   }));
 
   server.registerTool('publish_artifact', {
     description: 'Publish a new artifact: an HTML or Markdown site, or kind "file" for a single file of any type (image, PDF, audio/video show in the browser; anything else is offered as a download). Omit project for an entity-level artifact; an unknown project name is created.',
     inputSchema: {
-      entity: z.string(), project: z.string().optional(), title: z.string(), kind: z.enum(['html', 'markdown', 'file']), ...body,
+      entity: entityArg, project: z.string().optional(), title: z.string(), kind: z.enum(['html', 'markdown', 'file']), ...body,
       tags: z.array(z.string()).optional().describe('Tags to apply (entity-scoped; new names are created if you are an entity member)'),
     },
   }, run(async (a) => {
@@ -267,7 +302,7 @@ export function buildMcpServer(ctx: Ctx, actor: Actor): McpServer {
   server.registerTool('update_artifact', {
     description: 'Publish a new version of an existing artifact. Old versions are kept. By default the new version holds exactly the files sent; with partial: true, only changed files need sending.',
     inputSchema: {
-      artifact_id: z.string(), ...body, expected_version: expectedVersion, ...partial,
+      artifact_id: artifactIdArg, ...body, expected_version: expectedVersion, ...partial,
       path: z.string().optional().describe('Kind "file" with `content`: the file name for it (default: the current name). ag update sends it'),
     },
   }, run(async (a) => {
@@ -357,13 +392,13 @@ export function buildMcpServer(ctx: Ctx, actor: Actor): McpServer {
 
   server.registerTool('list_versions', {
     description: 'Every version of an artifact, newest first: number, date, author, message, file count.',
-    inputSchema: { artifact_id: z.string() },
-  }, run(async (a) => (await listVersions(ctx, actor, { artifactId: a.artifact_id }))
-    .map((v) => ({ version: v.number, created_at: v.created_at, author: v.author, message: v.message, files: v.files }))));
+    inputSchema: { artifact_id: artifactIdArg, ...pageArgs(100) },
+  }, run(async (a) => page((await listVersions(ctx, actor, { artifactId: a.artifact_id }))
+    .map((v) => ({ version: v.number, created_at: v.created_at, author: v.author, message: v.message, files: v.files })), a, 100)));
 
   server.registerTool('diff_versions', {
     description: 'What changed between two versions: each added/removed/changed/renamed file, with a unified diff for text files (+ added, - removed; all diffs together capped at 200 KB, then truncated: true). Binary files show sizes and short hashes.',
-    inputSchema: { artifact_id: z.string(), from: z.number().int().positive(), to: z.number().int().positive().optional().describe('Default: the latest version') },
+    inputSchema: { artifact_id: artifactIdArg, from: z.number().int().positive(), to: z.number().int().positive().optional().describe('Default: the latest version') },
   }, run(async (a) => {
     const lim = await limitsFor(ctx).diffPerUser.hit(actor.userId); // each diff can read and compare many files
     if (!lim.ok) throw new DomainError('rate_limited', `too many diffs; try again in ${lim.retryAfterSec}s`);
@@ -374,7 +409,7 @@ export function buildMcpServer(ctx: Ctx, actor: Actor): McpServer {
 
   server.registerTool('delete_artifact', {
     description: 'Delete an artifact. It can be restored from the entity\'s Deleted list for 30 days, then it is purged. Requires owner.',
-    inputSchema: { artifact_id: z.string() },
+    inputSchema: { artifact_id: artifactIdArg },
   }, run(async (a) => {
     await deleteArtifact(ctx, actor, a.artifact_id);
     return { artifact_id: a.artifact_id, deleted: true, restorable_days: 30 };
@@ -382,7 +417,7 @@ export function buildMcpServer(ctx: Ctx, actor: Actor): McpServer {
 
   server.registerTool('restore_version', {
     description: 'Make an old version current again: publishes its files as a new version ("Restored from vN"). Nothing is deleted. Requires editor access.',
-    inputSchema: { artifact_id: z.string(), version: z.number().int().positive(), expected_version: expectedVersion },
+    inputSchema: { artifact_id: artifactIdArg, version: z.number().int().positive(), expected_version: expectedVersion },
   }, run(async (a) => {
     await publishAllowed();
     const version = await restoreVersion(ctx, actor, { artifactId: a.artifact_id, version: a.version, expectedVersion: a.expected_version });
@@ -390,33 +425,50 @@ export function buildMcpServer(ctx: Ctx, actor: Actor): McpServer {
   }));
 
   server.registerTool('get_artifact', {
-    description: 'Artifact metadata, file list, and the entry file text for one version (latest by default). entry_text is null when the entry is binary (a "file" artifact\'s image, PDF, …): read it with read_artifact_file.',
-    inputSchema: { artifact_id: z.string(), version: z.number().int().positive().optional() },
+    description: 'Artifact metadata, file list (path, type, size, sha256), and the entry file text for one version (latest by default). entry_text is null when the entry is binary (a "file" artifact\'s image, PDF, …), and cut at 200 KB (entry_truncated: true): read files with read_artifact_file.',
+    inputSchema: { artifact_id: artifactIdArg, version: versionArg },
   }, run(async (a) => {
     const { artifact, version, files } = await getArtifact(ctx, actor, { artifactId: a.artifact_id, version: a.version });
     const entry = entryPath(artifact.kind, files.map((f) => f.path));
-    const [{ bytes }, pendingDispatches] = await Promise.all([
-      readArtifactFile(ctx, actor, { artifactId: a.artifact_id, version: version.number, path: entry }),
+    // Binary entries aren't read at all: a 25 MB video would be loaded only to be dropped.
+    const [bytes, pendingDispatches] = await Promise.all([
+      isTextPath(entry) ? readArtifactFile(ctx, actor, { artifactId: a.artifact_id, version: version.number, path: entry }).then((r) => r.bytes) : null,
       countPendingDispatches(ctx, artifact.id),
     ]);
+    const shown = bytes && cutUtf8(bytes, INLINE_BYTES);
     return {
       artifact_id: artifact.id, title: artifact.title, kind: artifact.kind, slug: artifact.slug, version: version.number,
       message: version.message, created_at: version.created_at, url: await artifactUrlById(artifact.id),
       pending_dispatches: pendingDispatches,
       files: files.map((f) => ({ path: f.path, content_type: f.contentType, size: f.size, sha256: f.sha256 })), // sha256: compare before re-sending (ag watch)
-      // Binary files (a `file` artifact's image, PDF, …) have no entry text: read them with read_artifact_file.
-      entry_text: isTextPath(entry) ? new TextDecoder().decode(bytes) : null,
+      entry_text: shown ? new TextDecoder().decode(shown) : null,
+      ...(bytes && shown && shown.byteLength < bytes.byteLength && { entry_truncated: true }),
     };
   }));
 
   server.registerTool('read_artifact_file', {
-    description: 'Read one file of an artifact version. Text files come back as utf8, others as base64.',
-    inputSchema: { artifact_id: z.string(), path: z.string(), version: z.number().int().positive().optional() },
+    description: 'Read one file of an artifact version: text as utf8, anything else as base64. Returns at most max_bytes (default 200 KB) from offset; size is the whole file, and truncated: true with next_offset means there is more. Prefer small reads of large binaries: base64 is 4/3 the bytes.',
+    inputSchema: {
+      artifact_id: artifactIdArg, path: z.string().describe('File path as listed by get_artifact'), version: versionArg,
+      offset: z.number().int().min(0).optional().describe('First byte to return (default 0)'),
+      max_bytes: z.number().int().min(1).optional().describe(`Most bytes to return (default ${INLINE_BYTES}); text is cut at a character boundary`),
+    },
   }, run(async (a) => {
     const { bytes, contentType } = await readArtifactFile(ctx, actor, { artifactId: a.artifact_id, version: a.version, path: a.path });
-    return isTextPath(a.path)
-      ? { path: a.path, content_type: contentType, encoding: 'utf8', content: new TextDecoder().decode(bytes) }
-      : { path: a.path, content_type: contentType, encoding: 'base64', content: Buffer.from(bytes).toString('base64') };
+    const text = isTextPath(a.path);
+    const from = Math.min(a.offset ?? 0, bytes.byteLength);
+    if (text && from > 0 && (bytes[from] & 0xc0) === 0x80) throw new InvalidInput('offset is inside a character: use a next_offset from an earlier reply', 'offset');
+    const rest = bytes.subarray(from);
+    const max = a.max_bytes ?? INLINE_BYTES;
+    const part = text ? cutUtf8(rest, max) : rest.subarray(0, max);
+    const end = from + part.byteLength;
+    return {
+      path: a.path, content_type: contentType, size: bytes.byteLength,
+      encoding: text ? 'utf8' : 'base64',
+      content: text ? new TextDecoder().decode(part) : Buffer.from(part).toString('base64'),
+      ...(from > 0 && { offset: from }),
+      ...(end < bytes.byteLength && { truncated: true, next_offset: end }),
+    };
   }));
 
   server.registerTool('set_tags', {
@@ -480,7 +532,7 @@ export function buildMcpServer(ctx: Ctx, actor: Actor): McpServer {
 
   server.registerTool('list_comments', {
     description: 'Review comments on an artifact: threads (with replies) visible on a version, latest by default. Threads from older versions carry forward; anchor_found tells whether the quoted text (or, for a region anchor, that image file) still exists in this version.',
-    inputSchema: { artifact_id: z.string(), version: z.number().int().positive().optional(), unresolved_only: z.boolean().optional() },
+    inputSchema: { artifact_id: artifactIdArg, version: versionArg, unresolved_only: z.boolean().optional().describe('Only threads not resolved yet'), ...pageArgs(100) },
   }, run(async (a) => {
     const [threads, pending] = await Promise.all([
       listThreads(ctx, actor, { artifactId: a.artifact_id, version: a.version, unresolvedOnly: a.unresolved_only }),
@@ -488,19 +540,19 @@ export function buildMcpServer(ctx: Ctx, actor: Actor): McpServer {
     ]);
     const batch = pending.find((d) => d.commentId === null);
     const byComment = new Map(pending.filter((d) => d.commentId).map((d) => [d.commentId!, d]));
-    return threads.map((t) => {
+    return page(threads.map((t) => {
       const match = byComment.get(t.root.id) ?? (!t.root.resolvedAt ? batch : undefined);
       return {
         ...serializeThread(t),
         dispatch_id: match?.id ?? null,
         dispatch_status: match?.status ?? null,
       };
-    });
+    }), a, 100);
   }));
 
   server.registerTool('add_comment', {
     description: 'Start a comment thread on an artifact (latest version by default). Optionally pin it to a quote from one of its files, or to a point/region of an image file artifact. Body is markdown.',
-    inputSchema: { artifact_id: z.string(), body: z.string(), version: z.number().int().positive().optional(), anchor: anchorSchema.optional() },
+    inputSchema: { artifact_id: artifactIdArg, body: z.string(), version: versionArg, anchor: anchorSchema.optional() },
   }, run(async (a) => {
     const c = await addComment(ctx, actor, { artifactId: a.artifact_id, version: a.version, body: a.body, anchor: a.anchor as Anchor | undefined });
     return { comment_id: c.id };
@@ -546,8 +598,8 @@ export function buildMcpServer(ctx: Ctx, actor: Actor): McpServer {
   server.registerTool('resolve_comments', {
     description: 'Resolve several comment threads at once: the given thread ids (first comments), or every open thread visible on the version (latest by default). At most 500. Use after addressing feedback in a new version.',
     inputSchema: {
-      artifact_id: z.string(), comment_ids: z.array(z.string()).optional().describe('Thread ids; omit for all open threads'),
-      version: z.number().int().positive().optional(),
+      artifact_id: artifactIdArg, comment_ids: z.array(z.string()).optional().describe('Thread ids; omit for all open threads'),
+      version: versionArg,
     },
   }, run(async (a) => {
     const r = await resolveThreads(ctx, actor, { artifactId: a.artifact_id, commentIds: a.comment_ids, version: a.version });

@@ -44,24 +44,24 @@ Any other MCP client: HTTP transport, URL above, header `Authorization: Bearer a
 |---|---|
 | `list_entities` | Entities you belong to or have content shared from |
 | `search` | Find entities, projects and artifacts by title and content (`query`, optional `entity`, `limit` ≤ 50); title matches rank first, content hits carry a snippet |
-| `list_projects` | Projects in an entity (filter: `tags`, `match` = `all`/`any`; archived ones only with `include_archived`) |
+| `list_projects` | Projects in an entity (filter: `tags`, `match` = `all`/`any`; archived ones only with `include_archived`; paged: `limit`, `offset`) |
 | `create_project` | Create a project in an entity (you own it) |
 | `rename_project` | Change a project's name (owner; slug and links stay) |
 | `archive_project`, `unarchive_project` | Archive (hidden, no new artifacts or versions) or unarchive a project (owner) |
-| `list_artifacts` | Artifacts in an entity or project (same filters) |
+| `list_artifacts` | Artifacts in an entity or project (same filters and paging) |
 | `publish_artifact` | New artifact (`content` or `files`, `kind` = `html`/`markdown`, or `file` with exactly one file of any type in `files`, usually base64; optional `project`, `tags`, `message`). Unknown project names are created. |
 | `update_artifact` | New version of an existing artifact (optional `expected_version`: refused with `conflict` if someone published in between). `partial: true` keeps the files you don't send (send only `data.json`, say); `remove` drops paths. `begin_upload` with `artifact_id` takes the same two fields |
 | `begin_upload` | Staged upload for big or many files: declare `files: [{path, sha256, size}]` plus the `publish_artifact` fields (or `artifact_id` for a new version) and an optional `idempotency_key`. Returns `upload_id`, `upload_url` and `missing` (only contents the server doesn't have yet) |
 | `upload_file` | One missing file of a staged upload as base64, for clients that can't `PUT` the raw bytes to `upload_url` (`Authorization: Bearer <token>`) |
 | `commit_upload` | Publishes the staged upload (same result as `publish_artifact` / `update_artifact`); repeating it returns the first result |
-| `list_versions` | Every version, newest first (number, date, author, message, file count) |
+| `list_versions` | Every version, newest first (number, date, author, message, file count; paged) |
 | `restore_version` | Make an old version current again — published as a new version "Restored from vN" (editor) |
 | `diff_versions` | What changed between two versions (`from`, `to` = latest by default): per file added/removed/changed/renamed, unified diff for text (capped at 200 KB in total), sizes and short hashes for binaries |
 | `delete_artifact` | Delete an artifact (owner); restorable from the entity's Deleted list for 30 days |
-| `get_artifact` | Metadata, file list (path, type, size, sha256), pending dispatch count and entry text of a version |
-| `read_artifact_file` | One file of a version (text as utf8, others base64) |
+| `get_artifact` | Metadata, file list (path, type, size, sha256), pending dispatch count and entry text of a version (text entries only, cut at 200 KB: `entry_truncated`) |
+| `read_artifact_file` | One file of a version (text as utf8, others base64): at most `max_bytes` (default 200 KB) from `offset`; `truncated` + `next_offset` when there is more |
 | `set_tags` | Replace tags on a project or artifact |
-| `list_comments` | Review threads with replies, pinned quotes or image regions, resolved state and dispatch status |
+| `list_comments` | Review threads with replies, pinned quotes or image regions, resolved state and dispatch status (paged) |
 | `add_comment`, `reply_comment`, `resolve_comment` | Comment, reply, resolve/reopen |
 | `resolve_comments` | Resolve several threads at once (given ids, or every open one; at most 500) |
 | `get_comment` | One thread, from any comment id in it |

@@ -22,7 +22,7 @@ Open items, prioritised. Done list: [roadmap.md](roadmap.md). Tick items in the 
 - [x] P1 Single-user mode: probe the real listen port (`PORT`) too
 - [x] P1 Non-ASCII search loads every visible artifact's body: SQL pre-filter, bounded rows
 - [x] P1 `storeFiles` writes every file at once: bounded concurrency; staged commit doesn't re-PUT stored content
-- [ ] P1 MCP output size: `read_artifact_file` `max_bytes`/`offset`, `get_artifact` reads only text entries, `limit`/`cursor` on list tools, compact JSON
+- [x] P1 MCP output size: `read_artifact_file` `max_bytes`/`offset`, `get_artifact` reads only text entries, `limit`/`cursor` on list tools, compact JSON
 - [ ] P2 GC prunes expired `sessions` and spent/expired `auth_tokens`
 - [ ] P2 Indexes: `rate_hits(at)`, `login_attempts(created_at)`, `audit_events(actor_id, at)`
 - [ ] P2 Queued-feedback hint and `claim_dispatch` scale with the instance: dispatches first, then batch-authorize

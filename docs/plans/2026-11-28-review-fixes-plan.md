@@ -18,10 +18,10 @@ Findings from the 2026-11-28 code review (security, data layer, interface/ops). 
 - [x] `mapLimit` (`src/lib/concurrency.ts`, 16 in flight); staged commit passes `sha256` with the bytes, so `storeFiles` doesn't re-PUT (the upload keeps them from GC until the version commits).
 
 ## 5. MCP output size (P1)
-- [ ] `read_artifact_file` `max_bytes` (default 256 KB text / refuse binary above it with a hint) + `offset`, `truncated`, `size`.
-- [ ] `get_artifact` reads the entry only when text; `entry_text` capped.
-- [ ] `limit`/`cursor` on `list_artifacts`, `list_versions`, `list_comments`, `list_projects`.
-- [ ] Compact JSON. CLI, docs, SKILL.md, version pins.
+- [x] `read_artifact_file` `max_bytes` (default 200 KB, text cut on a character boundary) + `offset`, `truncated`, `next_offset`, `size`.
+- [x] `get_artifact` reads the entry only when text; `entry_text` capped (`entry_truncated`).
+- [x] `limit`/`offset` on `list_artifacts`, `list_projects` (default 200), `list_versions`, `list_comments` (100); arrays stay arrays (no breaking change), the "more" note is a second block like the feedback hint.
+- [x] Compact JSON (`ag` pretty-prints). Described shared params. CLI flags, docs, SKILL.md, version pins (2026-11-28).
 
 ## 6. Data hygiene (P2/P3)
 - [ ] GC: sessions, auth_tokens. Migration: indexes. Audit `likePrefix`; `pruneOauth` exact case. GC purge re-check.

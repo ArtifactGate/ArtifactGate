@@ -55,6 +55,44 @@ describe('mcp tools', () => {
     expect(json(await call(c, 'list_artifacts', { entity: 'acme', project: 'roadmap' }))).toHaveLength(1);
   });
 
+  it('replies stay small: compact JSON, file reads cut at 200 KB (UTF-8 safe) with offset, lists paged with a note', async () => {
+    const c = await connect({ userId: 'm' });
+    const big = 'é'.repeat(150 * 1024); // 300 KB of 2-byte characters
+    const pub = json(await call(c, 'publish_artifact', { entity: 'acme', title: 'Big', kind: 'markdown', content: big }));
+    const raw = await call(c, 'get_artifact', { artifact_id: pub.artifact_id });
+    expect(raw.content[0].text).not.toMatch(/\n {2}"/); // not pretty-printed
+    const got = json(raw);
+    expect(got.entry_truncated).toBe(true);
+    expect(Buffer.byteLength(got.entry_text)).toBeLessThanOrEqual(200 * 1024);
+    expect(got.entry_text).toBe('é'.repeat(got.entry_text.length)); // no broken character at the cut
+
+    let text = '';
+    let r = json(await call(c, 'read_artifact_file', { artifact_id: pub.artifact_id, path: 'index.md', max_bytes: 100_001 }));
+    expect(r).toMatchObject({ size: 300 * 1024, truncated: true, next_offset: 100_000 }); // cut back to a character boundary
+    text += r.content;
+    while (r.truncated) {
+      r = json(await call(c, 'read_artifact_file', { artifact_id: pub.artifact_id, path: 'index.md', offset: r.next_offset, max_bytes: 100_001 }));
+      text += r.content;
+    }
+    expect(text).toBe(big);
+    expect((await call(c, 'read_artifact_file', { artifact_id: pub.artifact_id, path: 'index.md', offset: 1 })).content[0].text).toMatch(/inside a character/);
+
+    // A binary entry is listed, never loaded into entry_text.
+    const png = json(await call(c, 'publish_artifact', { entity: 'acme', title: 'Pic', kind: 'file', files: [{ path: 'a.png', content: Buffer.alloc(300_000, 7).toString('base64'), encoding: 'base64' }] }));
+    expect(json(await call(c, 'get_artifact', { artifact_id: png.artifact_id }))).toMatchObject({ entry_text: null, files: [{ path: 'a.png', size: 300_000 }] });
+    const bin = json(await call(c, 'read_artifact_file', { artifact_id: png.artifact_id, path: 'a.png' }));
+    expect(bin).toMatchObject({ encoding: 'base64', truncated: true, next_offset: 200 * 1024 });
+    expect(Buffer.from(bin.content, 'base64').byteLength).toBe(200 * 1024);
+
+    for (let i = 0; i < 3; i++) await call(c, 'publish_artifact', { entity: 'acme', title: `N${i}`, kind: 'markdown', content: '# n' });
+    const first = await call(c, 'list_artifacts', { entity: 'acme', limit: 2 });
+    expect(json(first)).toHaveLength(2);
+    expect(first.content[1].text).toBe('More results: call again with offset 2.');
+    const last = await call(c, 'list_artifacts', { entity: 'acme', limit: 2, offset: 4 });
+    expect(json(last)).toHaveLength(1);
+    expect(last.content.slice(1).map((b) => b.text).join('')).not.toMatch(/More results/);
+  });
+
   it('publish with a tag list that would be refused publishes nothing', async () => {
     const c = await connect({ userId: 'm' });
     const tooMany = Array.from({ length: 21 }, (_, i) => `t${i}`);

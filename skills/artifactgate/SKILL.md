@@ -2,7 +2,7 @@
 name: artifactgate
 description: Publish HTML or Markdown artifacts (plans, reports, mockups, specs, review docs) to an ArtifactGate server so people can view, diff and comment on them, check queued agent feedback dispatches, and read their review comments back. Use when the user says "publish/share/post this to ArtifactGate", "put this plan where the team can review it", "check ArtifactGate inbox / queued feedback", "check the comments on that artifact", or "address the review feedback". Works over MCP (artifactgate tools) or, when MCP isn't available, the `ag` CLI.
 metadata:
-  version: "2026-11-25"
+  version: "2026-11-28"
 ---
 
 # ArtifactGate
@@ -35,6 +35,7 @@ This skill's version is `metadata.version` above. `capabilities` returns `client
 - Always pass a short version note (`message` / `-m`) saying what changed.
 - If others may publish to the same artifact, pass `expected_version` (`--expect n`) = the version you read. A `conflict:` error means someone published in between: re-read (`get_artifact`, `list_comments`), merge, retry.
 - `conflict: project is archived` means the project takes no new work: ask the user before unarchiving it or publishing elsewhere.
+- Lists (`list_artifacts`, `list_projects`, `list_versions`, `list_comments`) return at most 200 (versions/comments 100) items; a second reply block "More results: call again with offset N" means there are more. Big files: read them in parts (`offset`, `max_bytes`) rather than whole.
 - To roll back, `restore_version` (`ag restore <id> <n>`) — it publishes the old content as a new version; `list_versions` shows the numbers.
 
 ## Review loop
@@ -53,24 +54,24 @@ When checking queued feedback or asked to address feedback:
 |---|---|
 | `list_entities` | `ag entities` |
 | `search {query, entity?, limit?}` | `ag search <query> [--entity e] [--limit n]` |
-| `list_projects {entity, tags?, match?, include_archived?}` | `ag projects <entity> [--tag t]... [--any] [--archived]` |
+| `list_projects {entity, tags?, match?, include_archived?, limit?, offset?}` | `ag projects <entity> [--tag t]... [--any] [--archived]` |
 | `create_project {entity, name}` | `ag project create <entity> <name>` |
 | `rename_project {entity, project, name}` | `ag project rename <entity> <project> <name>` |
 | `archive_project` / `unarchive_project {entity, project}` | `ag project archive\|unarchive <entity> <project>` |
-| `list_artifacts {entity, project?, tags?, match?}` | `ag list <entity> [--project p] [--tag t]... [--any]` |
+| `list_artifacts {entity, project?, tags?, match?, limit?, offset?}` | `ag list <entity> [--project p] [--tag t]... [--any] [--limit n] [--offset n]` |
 | Big or many files: `begin_upload {…publish fields or artifact_id (+ partial?, remove?), files: [{path, sha256, size}], idempotency_key?}` → send each `missing` file (HTTP `PUT` raw bytes to `upload_url` with the Bearer token, or `upload_file` base64) → `commit_upload {upload_id}`. Only changed contents are sent | `ag publish` / `ag update` do this by themselves over 4 MB (or `--staged`) |
 | `publish_artifact {entity, title, kind, content \| files, project?, tags?, message?}` | `ag publish <file\|dir> --entity e --title t [--project p] [--kind k] [--tag t]... [-m msg]` |
 | `update_artifact {artifact_id, content \| files, message?, expected_version?}` | `ag update <artifact_id> <file\|dir> [-m msg] [--expect n]` |
 | Only some files changed (e.g. a daily report's `data.json`): `update_artifact {artifact_id, files: [changed], partial: true, remove?: [paths]}`; the rest of the latest version is kept | `ag update <artifact_id> data.json --partial [--remove path]` |
 | Keep publishing while files are edited locally (`get_artifact` files carry `sha256`: send only what differs) | `ag watch <artifact_id> <file\|dir>` — one version per burst of saves; a folder is the whole artifact |
 | History as a git repository (to diff or archive versions with git tools) | `ag export <artifact_id> <dir>` — one commit per version, tags `vN` |
-| `list_versions {artifact_id}` | `ag versions <artifact_id>` |
+| `list_versions {artifact_id, limit?, offset?}` | `ag versions <artifact_id>` |
 | `restore_version {artifact_id, version, expected_version?}` | `ag restore <artifact_id> <version> [--expect n]` |
 | `diff_versions {artifact_id, from, to?}` | `ag diff <artifact_id> <from> [to]` |
 | `delete_artifact {artifact_id}` | `ag delete <artifact_id>` |
 | `get_artifact {artifact_id, version?}` | `ag get <artifact_id> [--version n]` |
-| `read_artifact_file {artifact_id, path, version?}` | `ag read <artifact_id> <path> [--version n] [--out file]` |
-| `list_comments {artifact_id, version?, unresolved_only?}` | `ag comments <artifact_id> [--unresolved]` |
+| `read_artifact_file {artifact_id, path, version?, offset?, max_bytes?}` — 200 KB per call by default; `truncated` + `next_offset` = more | `ag read <artifact_id> <path> [--version n] [--out file]` (`--out` writes the whole file) |
+| `list_comments {artifact_id, version?, unresolved_only?, limit?, offset?}` | `ag comments <artifact_id> [--unresolved] [--version n]` |
 | `add_comment {artifact_id, body, anchor?}` | `ag comment <artifact_id> <body> [--quote text \| --region x,y,w,h] [--file path]` |
 | `reply_comment {comment_id, body}` | `ag reply <comment_id> <body>` |
 | `resolve_comment {comment_id, resolved}` | `ag resolve <comment_id> [--reopen]` |

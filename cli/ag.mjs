@@ -15,7 +15,7 @@ import { parseArgs } from 'node:util';
 
 // Bump whenever this file changes (date; a second change that day: 2026-11-24.2). The server reports the version it
 // ships (capabilities → clients.ag), so older copies know to update; tests/client-versions.test.ts enforces the bump.
-export const VERSION = '2026-11-24.4';
+export const VERSION = '2026-11-28';
 
 /** a newer than b, for versions like 2026-11-24 or 2026-11-24.2 (missing → never newer). */
 export function isNewer(a, b) {
@@ -35,13 +35,13 @@ Usage: ag <command> [args] [options]
 
   entities                                   Entities you can see
   search <query> [--entity e] [--limit n]    Search titles and artifact content
-  projects <entity> [--tag t]... [--any] [--archived]
+  projects <entity> [--tag t]... [--any] [--archived] [--limit n] [--offset n]
                                              Projects in an entity (--archived: include archived)
   project create <entity> <name>             Create a project (you own it)
   project rename <entity> <project> <name>   Rename a project (slug and links stay)
   project archive|unarchive <entity> <project>
                                              Archived = hidden, no new artifacts or versions
-  list <entity> [--project p] [--tag t]... [--any]
+  list <entity> [--project p] [--tag t]... [--any] [--limit n] [--offset n]
                                              Artifacts in an entity / project
   publish <file|dir> --entity e --title t [--project p] [--kind html|markdown|file]
           [--tag t]... [-m message] [--staged]
@@ -58,15 +58,17 @@ Usage: ag <command> [args] [options]
                                              Keep an artifact in step with local files: each
                                              burst of saves becomes one version (changed files
                                              only; a directory's deleted files are removed)
-  versions <artifact_id>                     Every version, newest first
+  versions <artifact_id> [--limit n] [--offset n]
+                                             Every version, newest first
   diff <artifact_id> <from> [to]             What changed between versions (to: latest)
   delete <artifact_id>                       Delete (restorable for 30 days)
   restore <artifact_id> <version> [--expect n]
                                              Make an old version current (as a new version)
   get <artifact_id> [--version n]            Metadata, files and entry text
-  read <artifact_id> <path> [--version n] [--out file]
-                                             Read one file (--out writes raw bytes)
-  comments <artifact_id> [--unresolved] [--version n]
+  read <artifact_id> <path> [--version n] [--offset n] [--max-bytes n] [--out file]
+                                             Read one file: up to 200 KB per call (truncated,
+                                             next_offset); --out writes the whole file's raw bytes
+  comments <artifact_id> [--unresolved] [--version n] [--limit n] [--offset n]
                                              Review threads
   comment <artifact_id> <body> [--quote text | --region x,y,w,h] [--file path] [--version n]
                                              Start a thread (optionally pinned to a quote)
@@ -99,7 +101,8 @@ Usage: ag <command> [args] [options]
 Connection: --url/--token, else AG_URL/AG_TOKEN, else a profile (--profile, AG_PROFILE, or the default one)
 in ~/.config/artifactgate/config.json, written by "ag login". Tokens go in that file (mode 600), or in the
 OS keychain with --keychain (macOS Keychain, or secret-tool on Linux). The old {"url", "token"} file still works.
-Output is JSON on stdout. Exit codes: 0 ok, 1 server/tool error, 2 usage error.
+Output is JSON on stdout; notes (more results, queued feedback) on stderr. Exit codes: 0 ok, 1 server/tool
+error, 2 usage error.
 A single file must be UTF-8 .html/.md/.txt; a directory is sent whole (dotfiles and node_modules skipped).
 Over 4 MB (or with --staged), publish/update send files one by one and skip those the server already has.`;
 
@@ -110,7 +113,7 @@ const OPTIONS = {
   message: { type: 'string', short: 'm' }, version: { type: 'string' }, out: { type: 'string' }, expect: { type: 'string' },
   unresolved: { type: 'boolean' }, quote: { type: 'string' }, region: { type: 'string' }, file: { type: 'string' }, reopen: { type: 'boolean' },
   artifact: { type: 'string' }, status: { type: 'string' }, lease: { type: 'string' },
-  limit: { type: 'string' }, archived: { type: 'boolean' }, help: { type: 'boolean', short: 'h' },
+  limit: { type: 'string' }, offset: { type: 'string' }, 'max-bytes': { type: 'string' }, archived: { type: 'boolean' }, help: { type: 'boolean', short: 'h' },
   staged: { type: 'boolean' }, partial: { type: 'boolean' }, remove: { type: 'string', multiple: true }, interval: { type: 'string' }, quiet: { type: 'string' }, all: { type: 'boolean' }, profile: { type: 'string' }, scope: { type: 'string' }, keychain: { type: 'boolean' }, 'no-browser': { type: 'boolean' }, print: { type: 'boolean' },
 };
 const AGENTS = ['claude', 'codex', 'cursor'];
@@ -249,6 +252,11 @@ const int = (v, name) => {
   if (!Number.isInteger(n) || n < 1) throw new Usage(`--${name} must be a positive integer`);
   return n;
 };
+const nonneg = (v, name) => (v === undefined ? undefined : v === '0' ? 0 : int(v, name));
+const paging = (o) => ({ limit: int(o.limit, 'limit'), offset: nonneg(o.offset, 'offset') });
+/** The server answers compact JSON (tokens); people read it indented. */
+const pretty = (text) => { try { return JSON.stringify(JSON.parse(text), null, 2); } catch { return text; } };
+const READ_CHUNK = 2 * 1024 * 1024; // ag read --out: bytes per call (a reply carries them as base64 or text)
 const need = (v, what) => {
   if (!v) throw new Usage(`missing ${what}`);
   return v;
@@ -821,7 +829,7 @@ export async function main(argv, io = {}) {
     switch (cmd) {
       case 'entities': call = ['list_entities', {}]; break;
       case 'search': call = ['search', { query: need(pos[0], '<query>'), ...(o.entity ? { entity: o.entity } : {}), limit: int(o.limit, 'limit') }]; break;
-      case 'projects': call = ['list_projects', { entity: need(pos[0], '<entity>'), ...tagFilter(o), ...(o.archived ? { include_archived: true } : {}) }]; break;
+      case 'projects': call = ['list_projects', { entity: need(pos[0], '<entity>'), ...tagFilter(o), ...(o.archived ? { include_archived: true } : {}), ...paging(o) }]; break;
       case 'project': {
         const [sub, entity, project, name] = pos;
         if (sub === 'create') {
@@ -834,7 +842,7 @@ export async function main(argv, io = {}) {
         else throw new Usage('project create <entity> <name> | rename|archive|unarchive <entity> <project> [name]');
         break;
       }
-      case 'list': call = ['list_artifacts', { entity: need(pos[0], '<entity>'), ...(o.project ? { project: o.project } : {}), ...tagFilter(o) }]; break;
+      case 'list': call = ['list_artifacts', { entity: need(pos[0], '<entity>'), ...(o.project ? { project: o.project } : {}), ...tagFilter(o), ...paging(o) }]; break;
       case 'publish': {
         const src = need(pos[0], '<file|dir>');
         need(o.entity, '--entity');
@@ -871,7 +879,7 @@ export async function main(argv, io = {}) {
         }];
         break;
       }
-      case 'versions': call = ['list_versions', { artifact_id: need(pos[0], '<artifact_id>') }]; break;
+      case 'versions': call = ['list_versions', { artifact_id: need(pos[0], '<artifact_id>'), ...paging(o) }]; break;
       case 'diff': {
         const pn = (v, name) => { const n = Number(v); if (!Number.isInteger(n) || n < 1) throw new Usage(`<${name}> must be a version number`); return n; };
         const from = pn(need(pos[1], '<from>'), 'from');
@@ -885,8 +893,8 @@ export async function main(argv, io = {}) {
         call = ['restore_version', { artifact_id: need(pos[0], '<artifact_id>'), version: int(need(pos[1], '<version>'), 'version'), expected_version: int(o.expect, 'expect') }];
         break;
       case 'get': call = ['get_artifact', { artifact_id: need(pos[0], '<artifact_id>'), version: int(o.version, 'version') }]; break;
-      case 'read': call = ['read_artifact_file', { artifact_id: need(pos[0], '<artifact_id>'), path: need(pos[1], '<path>'), version: int(o.version, 'version') }]; break;
-      case 'comments': call = ['list_comments', { artifact_id: need(pos[0], '<artifact_id>'), version: int(o.version, 'version'), unresolved_only: o.unresolved }]; break;
+      case 'read': call = ['read_artifact_file', { artifact_id: need(pos[0], '<artifact_id>'), path: need(pos[1], '<path>'), version: int(o.version, 'version'), offset: nonneg(o.offset, 'offset'), max_bytes: int(o['max-bytes'], 'max-bytes') }]; break;
+      case 'comments': call = ['list_comments', { artifact_id: need(pos[0], '<artifact_id>'), version: int(o.version, 'version'), unresolved_only: o.unresolved, ...paging(o) }]; break;
       case 'comment': {
         if (o.quote !== undefined && o.region !== undefined) throw new Usage('use --quote or --region, not both');
         const pin = o.quote ?? o.region;
@@ -969,22 +977,33 @@ export async function main(argv, io = {}) {
         }
       }
     }
+    if (cmd === 'read' && o.out) {
+      // The whole file, chunk by chunk (one reply holds at most READ_CHUNK bytes), from --offset if given.
+      const conn = await connection(o);
+      const fh = await fs.open(o.out, 'w');
+      let f;
+      try {
+        for (let at = call[1].offset ?? 0; ; at = f.next_offset) {
+          f = await tool(conn, 'read_artifact_file', { ...call[1], offset: at, max_bytes: READ_CHUNK });
+          await fh.write(Buffer.from(f.content, f.encoding === 'base64' ? 'base64' : 'utf8'));
+          if (!f.truncated) break;
+        }
+      } finally {
+        await fh.close();
+      }
+      stdout(`${JSON.stringify({ path: f.path, content_type: f.content_type, size: f.size, written: o.out })}\n`);
+      return 0;
+    }
     const rpc = call ? { method: 'tools/call', params: { name: call[0], arguments: call[1] } } : { method: 'tools/list', params: {} };
     const msg = await mcp(await connection(o), rpc);
     if (!call) {
       stdout(`${JSON.stringify(msg.result.tools.map(({ name, description, inputSchema }) => ({ name, description, inputSchema })), null, 2)}\n`);
       return 0;
     }
-    const out = msg.result?.content?.[0]?.text ?? '';
-    if (msg.result?.isError) throw new Failure(out);
+    const raw = msg.result?.content?.[0]?.text ?? '';
+    if (msg.result?.isError) throw new Failure(raw);
     hints(msg);
-
-    if (cmd === 'read' && o.out) {
-      const f = JSON.parse(out);
-      await fs.writeFile(o.out, Buffer.from(f.content, f.encoding === 'base64' ? 'base64' : 'utf8'));
-      stdout(`${JSON.stringify({ path: f.path, content_type: f.content_type, written: o.out })}\n`);
-      return 0;
-    }
+    const out = pretty(raw);
     stdout(out.endsWith('\n') ? out : `${out}\n`);
     return 0;
   } catch (e) {

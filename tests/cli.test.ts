@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -5,7 +6,7 @@ import path from 'node:path';
 import type { Ctx } from '@/domain/ctx';
 import { handleMcp } from '@/mcp/http';
 import { createApiToken } from '@/auth/tokens';
-import { readArtifactFile } from '@/domain/artifacts';
+import { publishArtifact, readArtifactFile } from '@/domain/artifacts';
 import { main } from '../cli/ag.mjs';
 import { seed, testCtx } from './helpers/seed';
 
@@ -62,6 +63,26 @@ describe('ag cli', () => {
     const outFile = path.join(dir, 'out.png');
     expect((await ag(['read', artifact_id, 'logo.png', '--out', outFile])).code).toBe(0);
     expect(Buffer.compare(await fs.readFile(outFile), png)).toBe(0);
+  });
+
+  it('read --out fetches a large file in chunks; lists take --limit/--offset and note more on stderr; output is indented', async () => {
+    const bytes = crypto.randomBytes(5 * 1024 * 1024 + 123); // three 2 MB reads
+    const { artifact: { id: artifact_id } } = await publishArtifact(ctx, { userId: 'm' }, { entityId: 'acme', title: 'Big', kind: 'file', files: [{ path: 'big.bin', bytes }] });
+    const ents = await ag(['entities']);
+    expect(ents.out).toMatch(/^\[\n {2}\{/); // pretty-printed for people (the server sends compact JSON)
+    const outFile = path.join(dir, 'big.out');
+    const read = await ag(['read', artifact_id, 'big.bin', '--out', outFile]);
+    expect(read.code).toBe(0);
+    expect(read.json()).toMatchObject({ size: bytes.byteLength, written: outFile });
+    expect(Buffer.compare(await fs.readFile(outFile), bytes)).toBe(0);
+    const part = (await ag(['read', artifact_id, 'big.bin', '--max-bytes', '10', '--offset', '0'])).json();
+    expect(part).toMatchObject({ truncated: true, next_offset: 10 });
+
+    await publishArtifact(ctx, { userId: 'm' }, { entityId: 'acme', title: 'Big2', kind: 'markdown', files: [{ path: 'index.md', content: '# b', encoding: 'utf8' }] });
+    const page = await ag(['list', 'acme', '--limit', '1']);
+    expect(page.json()).toHaveLength(1);
+    expect(page.err).toBe('ag: More results: call again with offset 1.\n');
+    expect((await ag(['list', 'acme', '--offset', '-1'])).code).toBe(2);
   });
 
   it('publishes a markdown file and updates it', async () => {
