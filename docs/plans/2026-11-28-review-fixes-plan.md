@@ -8,8 +8,8 @@ Findings from the 2026-11-28 code review (security, data layer, interface/ops). 
 - [x] Test: declare a foreign sha, skip PUT, commit → "not uploaded yet".
 
 ## 2. Single-user mode port (P1, security)
-- [ ] Probe both the APP_URL port and `PORT`; refuse if they differ, or if `/.dockerenv` / `KUBERNETES_SERVICE_HOST` exist.
-- [ ] Docs: Host-rewriting tunnels defeat the check.
+- [x] Probe both the APP_URL port and `PORT` (no mismatch refusal: `next start -p` can leave a stale `PORT`, which would refuse a safe setup; a forwarder in front of a 0.0.0.0 listener is caught by the probe itself).
+- [x] Docs: Host-rewriting tunnels defeat the check.
 
 ## 3. Search memory (P1)
 - [ ] Non-ASCII queries: SQL `LIKE` on the query as is (lower case; DB-side case folding varies, JS re-checks) OR on longest ASCII run; rows bounded.

@@ -45,6 +45,10 @@ describe('single-user mode', () => {
     expect(await singleUserSignIn(ctx, 'evil.example:3000', notExposed)).toEqual({ refused: 'single_user_host' });
     expect(await singleUserSignIn(ctx, null, notExposed)).toEqual({ refused: 'single_user_host' });
     expect(await singleUserSignIn(ctx, 'localhost:3000', async () => '192.168.1.20')).toEqual({ refused: 'single_user_exposed' });
+    // docker run -p 8080:3000 (APP_URL :8080, PORT 3000): nothing answers on 8080 inside, the server does on 3000.
+    const onlyOn = (open: number) => async (p: number) => (p === open ? '172.17.0.2' : null);
+    expect(await singleUserSignIn(ctx, 'localhost:3000', onlyOn(8080), '8080')).toEqual({ refused: 'single_user_exposed' });
+    expect('cookieValue' in await singleUserSignIn(ctx, 'localhost:3000', onlyOn(8080))).toBe(true); // a stale PORT? not probed without it
     await ctx.db.updateTable('users').set({ status: 'deactivated' }).where('email', '=', 'me@local.test').execute();
     expect(await singleUserSignIn(ctx, 'localhost:3000', notExposed)).toEqual({ refused: 'single_user_inactive' });
   });
@@ -75,6 +79,7 @@ describe('single-user mode', () => {
   it('the /login/local route sets a session cookie and redirects; a refusal goes back to /login with the reason', async () => {
     const { GET } = await import('@/app/login/local/route');
     // Port 1: nothing listens there on any address, so the exposure check passes for real (no stub).
+    vi.stubEnv('PORT', '1'); // the server's own port, also probed (a PORT from the shell may be open here)
     runtime.ctx = { ...ctx, config: { ...ctx.config, appUrl: 'http://localhost:1' } };
     const ok = await GET(new NextRequest('http://localhost:1/login/local?returnTo=/e/acme', { headers: { host: 'localhost:1' } }));
     expect(ok.status).toBe(303);
@@ -86,5 +91,6 @@ describe('single-user mode', () => {
     // Off: the route is just a way back to the sign-in page.
     runtime.ctx = { ...ctx, config: { ...ctx.config, singleUserEmail: undefined } };
     expect((await GET(new NextRequest('http://localhost:3000/login/local', { headers: { host: 'localhost:3000' } }))).headers.get('location')).toBe('http://localhost:3000/login');
+    vi.unstubAllEnvs();
   });
 });

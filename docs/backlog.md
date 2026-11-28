@@ -19,7 +19,7 @@ Open items, prioritised. Done list: [roadmap.md](roadmap.md). Tick items in the 
 
 ### Review 2026-11-28 ([plan](plans/2026-11-28-review-fixes-plan.md))
 - [x] P1 Staged upload commit reads any blob in the store: accept only received or own-artifact shas, real size = declared
-- [ ] P1 Single-user mode: probe the real listen port (`PORT`), refuse on port mismatch / inside a container
+- [x] P1 Single-user mode: probe the real listen port (`PORT`) too
 - [ ] P1 Non-ASCII search loads every visible artifact's body: SQL pre-filter, bounded rows
 - [ ] P1 `storeFiles` writes every file at once: bounded concurrency; staged commit doesn't re-PUT stored content
 - [ ] P1 MCP output size: `read_artifact_file` `max_bytes`/`offset`, `get_artifact` reads only text entries, `limit`/`cursor` on list tools, compact JSON

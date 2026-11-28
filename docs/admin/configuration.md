@@ -69,6 +69,7 @@ Holds the artifact files themselves. Files are stored by their SHA-256, never ch
 | `CLIENT_IP_HEADER` | — | Header your reverse proxy sets with the client IP (`cf-connecting-ip`, `x-forwarded-for`). Unset = no per-IP sign-in limits. Never a header clients can set directly. |
 | `RATE_LIMIT_STORE` | `memory` | Where rate limits and the sign-in lock count: `memory` (this process; one replica) or `database` (shared by every replica). Set `database` when running more than one replica. |
 | `SINGLE_USER_EMAIL` | off | Single-user mode for a server on your own computer: this account (created as instance admin) is signed in without a sign-in page. Only with a `localhost` / `127.0.0.1` / `[::1]` `APP_URL`, no `CLIENT_IP_HEADER`, and a server reachable from this machine only — see [Deployment › Single-user mode](deployment.md#single-user-mode). |
+| `PORT` | `3000` | Port the server listens on (read by Next; the image sets `3000`). Single-user mode also checks that this port can't be reached from other machines. |
 
 Details: [Sign-in](sign-in.md).
 
