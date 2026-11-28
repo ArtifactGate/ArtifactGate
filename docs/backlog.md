@@ -28,8 +28,8 @@ Open items, prioritised. Done list: [roadmap.md](roadmap.md). Tick items in the 
 - [x] P2 Queued-feedback hint and `claim_dispatch` scale with the instance: dispatches first, then batch-authorize
 - [x] P2 S3 GC delete race (HEAD then DELETE): closed from both sides (`blob_deletions`)
 - [x] P2 `ag`: request timeout; raw buffers (no triple copy); bounded file reads
-- [ ] P2 Image: app code root-owned; Helm `readOnlyRootFilesystem`
-- [ ] P2 CI: image needs `test-mysql`; `timeout-minutes`; dev compose Postgres pinned like CI
+- [x] P2 Image: app code root-owned; Helm `readOnlyRootFilesystem`
+- [x] P2 CI: image needs `test-mysql`; `timeout-minutes`; dev compose Postgres pinned like CI
 - [ ] P2 Server actions log the error object (stack), not only the message
 - [ ] P2 App-host download: `CSP: sandbox` on the response
 - [ ] P2 Password reset revokes API tokens too

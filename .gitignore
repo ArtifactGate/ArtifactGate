@@ -61,4 +61,5 @@ next-env.d.ts
 /playwright-report/
 /test-results/
 /e2e/.state.json
+/e2e/.write-errors.log
 /.e2e-data/

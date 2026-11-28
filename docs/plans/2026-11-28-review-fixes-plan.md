@@ -36,6 +36,8 @@ Findings from the 2026-11-28 code review (security, data layer, interface/ops). 
 - [x] Files carry raw `data`; `wire()` base64-encodes only inline requests (a staged upload never holds a base64 copy); directory reads 16 at a time.
 - [x] Upload errors print the server's message, not `[object Object]`.
 ## 10. Image / Helm / CI (P2)
+- [x] Next wrote revalidated prerenders under `.next/server/route-cache` (found by running e2e on a read-only tree: 92 EACCES). `isrFlushToDisk: false`; app files root-owned; Helm `readOnlyRootFilesystem: true` (`/tmp` emptyDir was already there). e2e now always runs read-only and fails on EACCES/EROFS (checked both ways). No Docker on the dev host: the image itself is built by CI.
+- [x] CI: `timeout-minutes` (30/30/90, runs take ~9/3.5 min), image `needs: [test, test-mysql]`, build.yml 90; dev compose Postgres pinned (tested).
 ## 11. Small hardening (P2/P3): action logging, download CSP, reset revokes tokens, CONTENT_DOMAIN check
 ## 12. Tests and code health (P3)
 

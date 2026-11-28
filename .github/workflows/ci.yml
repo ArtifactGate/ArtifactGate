@@ -15,6 +15,7 @@ concurrency:
 jobs:
   test:
     runs-on: ubuntu-26.04
+    timeout-minutes: 30   # a hung job would otherwise run for GitHub's 6 h default
     services:
       postgres:
         # Must equal docker-compose.postgres.yml (Dependabot bumps that one; tests/ci.test.ts fails until this matches).
@@ -54,6 +55,7 @@ jobs:
   # docker-compose.mariadb.yml (Dependabot bumps those; tests/ci.test.ts fails until these match).
   test-mysql:
     runs-on: ubuntu-26.04
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -90,8 +92,9 @@ jobs:
   image:
     # Publishes ghcr.io/<owner>/artifactgate (latest + sha-<short>) after tests pass on main. Never from PRs.
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: test
+    needs: [test, test-mysql]   # an image never ships while a database job is red
     runs-on: ubuntu-26.04
+    timeout-minutes: 90   # amd64 + arm64 (QEMU) builds
     permissions:
       contents: read
       packages: write

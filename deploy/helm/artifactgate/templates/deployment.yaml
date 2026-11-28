@@ -44,7 +44,9 @@ spec:
           image: "{{ .Values.image.repository }}:{{ include "ag.tag" . }}"
           imagePullPolicy: {{ include "ag.pullPolicy" . }}
           securityContext:
-            # readOnlyRootFilesystem stays off until verified with the image (Next writes under /app/.next at runtime).
+            # Only /data and /tmp are written at runtime (isrFlushToDisk off in next.config.ts; e2e runs the server on a
+            # read-only tree, scripts/e2e-server.mts). The app files are root-owned in the image.
+            readOnlyRootFilesystem: true
             allowPrivilegeEscalation: false
             capabilities:
               drop: [ALL]

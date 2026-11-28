@@ -21,6 +21,21 @@ fs.mkdirSync(dir, { recursive: true });
 // What the Dockerfile adds next to the standalone server (static assets, guides, downloads, mermaid bundle).
 const standalone = path.join(ROOT, '.next', 'standalone');
 if (!fs.existsSync(path.join(standalone, 'server.js'))) throw new Error('no .next/standalone/server.js: run pnpm build first');
+/**
+ * The image's app files are root-owned and the Helm chart mounts the root filesystem read-only (only /data and /tmp
+ * are writable): the server runs on a read-only tree here too, so a runtime write into it shows up as EACCES.
+ * Write access comes back when the server exits (and at the next start), so `pnpm build` can replace the tree.
+ */
+function setWritable(p: string, writable: boolean): void {
+  const st = fs.lstatSync(p);
+  if (st.isSymbolicLink()) return;
+  if (st.isDirectory()) {
+    if (writable) fs.chmodSync(p, st.mode | 0o200); // before its entries: a read-only folder can't be listed into changes
+    for (const e of fs.readdirSync(p)) setWritable(path.join(p, e), writable);
+  }
+  fs.chmodSync(p, writable ? st.mode | 0o200 : st.mode & ~0o222);
+}
+setWritable(standalone, true);
 for (const [from, to] of [['.next/static', '.next/static'], ['public', 'public'], ['docs/user', 'docs/user'], ['docs/admin', 'docs/admin'],
   ['cli/ag.mjs', 'cli/ag.mjs'], ['skills/artifactgate', 'skills/artifactgate'], ['node_modules/mermaid/dist/mermaid.min.js', 'node_modules/mermaid/dist/mermaid.min.js']]) {
   fs.rmSync(path.join(standalone, to), { recursive: true, force: true });
@@ -62,11 +77,22 @@ await confirmTwoFactor(ctx, { userId: mfaUser.id }, { password: MFA_PASSWORD, co
 await ctx.db.destroy();
 fs.writeFileSync(path.join(import.meta.dirname, '..', 'e2e', '.state.json'), JSON.stringify({ appUrl: process.env.APP_URL, token, email: EMAIL, mfa: { email: MFA_EMAIL, password: MFA_PASSWORD, seed: mfaSeed } }));
 
-const server = spawn(process.execPath, [path.join(standalone, 'server.js')], { stdio: 'inherit', env: { ...process.env, PORT: String(APP_PORT), HOSTNAME: '0.0.0.0', NEXT_MANUAL_SIG_HANDLE: 'true' } }); // as the image runs it
+setWritable(standalone, false);
+// Any write the read-only tree refuses fails the run (e2e/global-teardown.ts): Next only logs it and carries on.
+const writeErrors = path.join(ROOT, 'e2e', '.write-errors.log');
+fs.rmSync(writeErrors, { force: true });
+const server = spawn(process.execPath, [path.join(standalone, 'server.js')], { stdio: ['inherit', 'pipe', 'pipe'], env: { ...process.env, PORT: String(APP_PORT), HOSTNAME: '0.0.0.0', NEXT_MANUAL_SIG_HANDLE: 'true' } }); // as the image runs it
 const stop = () => { server.kill('SIGTERM'); };
+for (const [from, to] of [[server.stdout, process.stdout], [server.stderr, process.stderr]] as const) {
+  from.on('data', (chunk: Buffer) => {
+    to.write(chunk);
+    for (const line of chunk.toString().split('\n')) if (/\b(EACCES|EROFS)\b/.test(line)) fs.appendFileSync(writeErrors, `${line}\n`);
+  });
+}
 process.on('SIGTERM', stop);
 process.on('SIGINT', stop);
 server.on('exit', async (code) => {
+  setWritable(standalone, true);
   await idp.close();
   fs.rmSync(dir, { recursive: true, force: true });
   process.exit(code ?? 0);

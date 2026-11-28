@@ -25,8 +25,10 @@ ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 NEXT_MANUAL_SIG_HANDLE=true PO
 WORKDIR /app
 # npm isn't used at runtime. Removing it doesn't shrink the image (it's in the base layer), but it's gone from what runs and what scanners see.
 RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx
-COPY --from=build --chown=node:node /app/.next/standalone ./
-COPY --from=build --chown=node:node /app/.next/static ./.next/static
+# App files stay root-owned: the server (user node) can read but never rewrite its own code. It writes only /data
+# (and /tmp); the Helm chart mounts the rest read-only.
+COPY --from=build /app/.next/standalone ./
+COPY --from=build /app/.next/static ./.next/static
 COPY --from=build /app/public ./public
 # Read at runtime from the working folder: built-in guides, downloads, mermaid bundle, admin CLI.
 COPY --from=build /app/docs/user ./docs/user

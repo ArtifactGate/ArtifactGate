@@ -34,6 +34,8 @@ describe('helm chart', () => {
     expect(dep).toMatch(/replicas: 1\b/);
     expect(dep).toMatch(/type: Recreate/);
     expect(dep).toMatch(/runAsNonRoot: true/);
+    expect(dep).toMatch(/readOnlyRootFilesystem: true/);
+    expect(dep).toMatch(/name: tmp\s+mountPath: \/tmp/); // the one writable path besides /data
     expect(dep).toMatch(/path: \/readyz/);
     expect(dep).toMatch(/name: DATABASE_URL\s+value: file:\/data\/artifactgate.db/);
     expect(dep).toMatch(/name: STORAGE_PATH\s+value: \/data\/blobs/);

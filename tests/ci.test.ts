@@ -33,4 +33,17 @@ describe('CI and image pins', () => {
   it('every third-party action is pinned by commit SHA', () => {
     for (const m of read('.github/workflows/ci.yml').matchAll(/uses:\s*(\S+)/g)) expect(m[1], m[1]).toMatch(/@[0-9a-f]{40}$/);
   });
+
+  it('the dev compose Postgres is the same pinned image', () => {
+    const pin = read('docker-compose.postgres.yml').match(/image:\s*(postgres:\S+)/)?.[1];
+    expect(read('docker-compose.dev.yml').match(/image:\s*(postgres:\S+)/)?.[1]).toBe(pin);
+  });
+
+  it('every CI job has a timeout, and the image waits for every database job', () => {
+    const ci = read('.github/workflows/ci.yml');
+    const jobs = ci.slice(ci.indexOf('\njobs:')).split(/\n {2}(?=[a-z][\w-]*:\n)/).slice(1);
+    expect(jobs.map((j) => j.split(':')[0])).toEqual(['test', 'test-mysql', 'image']);
+    for (const j of jobs) expect(j, j.split(':')[0]).toMatch(/\n {4}timeout-minutes: \d+/);
+    expect(ci).toMatch(/needs: \[test, test-mysql\]/);
+  });
 });

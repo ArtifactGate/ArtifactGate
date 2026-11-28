@@ -26,6 +26,10 @@ const nextConfig: NextConfig = {
   // Instant-navigation insights would flag each of them; only validate segments that opt in with `instant`.
   experimental: {
     instantInsights: { validationLevel: 'manual-warning' },
+    // Revalidated prerenders stay in memory (bounded by cacheMaxMemorySize) instead of being written under
+    // .next/server: the image's app files are root-owned and the Helm chart mounts them read-only. Build-time
+    // prerenders are still read from disk. e2e runs the server on a read-only tree (scripts/e2e-server.mts).
+    isrFlushToDisk: false,
     // The proxy middleware runs on every request, including /api/uploads and /mcp.
     // Next.js buffers the body through the proxy with a default 10 MB cap — raise it to
     // match MAX_UPLOAD_BYTES plus the base64 overhead the MCP path adds (see formula above).
