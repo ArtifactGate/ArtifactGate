@@ -21,9 +21,9 @@ class S3Error extends Error {
  * Objects live at `<prefix><sha[0:2]>/<sha>`. S3 has no atomic rename, so the local store's move-aside dance has
  * no equivalent: `put` always writes the whole object (refreshing LastModified, which is what GC's grace looks at)
  * and `deleteIfStale` is HEAD (fresh → keep) then DELETE, skipped when the two are more than 5 s apart.
- * ponytail: a put of the same bytes landing inside that HEAD→DELETE gap (content unreferenced for 30+ days and an
- * hour old, republished in the same seconds GC looks at it) loses the object. A conditional delete on
- * LastModified (`x-amz-if-match-last-modified-time`) would close it where stores support it.
+ * A put of the same bytes landing inside that HEAD→DELETE gap would lose the object (no portable conditional delete:
+ * an ETag can't tell a re-put of the same bytes from the original), so the store says `racyDelete` and GC + publishes
+ * close the gap between them (src/jobs/gc.ts).
  */
 export function createS3BlobStore(cfg: S3Config, doFetch: typeof fetch = fetch): BlobStore & { check(): Promise<void> } {
   const endpoint = new URL(cfg.endpoint);
@@ -123,6 +123,7 @@ export function createS3BlobStore(cfg: S3Config, doFetch: typeof fetch = fetch):
       const res = await send('DELETE', urlFor(keyFor(sha)));
       if (!res.ok && res.status !== 404) await fail('delete', res);
     },
+    racyDelete: true,
     async deleteIfStale(sha, cutoffMs) {
       assertSha(sha);
       const started = Date.now();

@@ -42,11 +42,12 @@ export async function runGc(ctx: Ctx, now = Date.now()): Promise<{ purgedArtifac
   await pruneUploads(ctx, now);
   await pruneOauth(ctx, now);
   await ctx.blobs.sweepLeftovers(now - BLOB_GRACE_MS);
+  await ctx.db.deleteFrom('blob_deletions').where('at', '<', new Date(now - 86_400_000).toISOString()).execute();
   let deletedBlobs = 0;
   for await (const b of ctx.blobs.list()) {
     if (referenced.has(b.sha) || now - b.mtimeMs < BLOB_GRACE_MS) continue;
     // Not delete(): an upload of the same content may have refreshed it since list() looked.
-    if (await ctx.blobs.deleteIfStale(b.sha, now - BLOB_GRACE_MS)) deletedBlobs++;
+    if (ctx.blobs.racyDelete ? await deleteRacy(ctx, b.sha, now - BLOB_GRACE_MS) : await ctx.blobs.deleteIfStale(b.sha, now - BLOB_GRACE_MS)) deletedBlobs++;
   }
   // ponytail: loads every referenced sha into memory; switch to batched existence checks past ~millions of files.
   // `ag login` codes live 2 minutes; keep a day of them for support, then drop.
@@ -60,4 +61,32 @@ export async function runGc(ctx: Ctx, now = Date.now()): Promise<{ purgedArtifac
   if (prunedAuditEvents) await recordAudit(ctx, { actor: SYSTEM, action: 'audit.pruned', metadata: { deleted: prunedAuditEvents, retentionDays: ctx.config.auditRetentionDays } });
   await recordAudit(ctx, { actor: SYSTEM, action: 'gc.run', metadata: { purgedArtifacts: purged, deletedBlobs, prunedAuditEvents } });
   return { purgedArtifacts: purged, deletedBlobs, prunedAuditEvents };
+}
+
+/**
+ * A delete that can lose a racing put of the same bytes (S3's HEAD then DELETE), made safe from both sides:
+ * GC marks the sha in `blob_deletions` first, keeps the bytes, deletes, then looks for references again and writes
+ * the bytes back if a version (or staged upload) now uses them. A publish, once its version has committed, re-writes
+ * any of its contents that carry a mark (`keepStored` in src/domain/artifacts.ts). A version committed before GC's
+ * second look is restored by GC; one committed after it is restored by its publisher, whose re-write comes after
+ * the delete. Either way no version is left pointing at nothing.
+ */
+async function deleteRacy(ctx: Ctx, sha: string, cutoffMs: number): Promise<boolean> {
+  const at = new Date().toISOString();
+  await ctx.db.insertInto('blob_deletions').values({ sha256: sha, at }).onConflict((oc) => oc.column('sha256').doUpdateSet({ at })).execute();
+  if (await inUse(ctx, sha)) return false;
+  const bytes = await ctx.blobs.get(sha);
+  if (!bytes || !(await ctx.blobs.deleteIfStale(sha, cutoffMs))) return false;
+  if (!(await inUse(ctx, sha))) return true;
+  await ctx.blobs.put(bytes);
+  return false;
+}
+
+/** Referenced right now: by a version, or sent to an upload that can still commit. */
+async function inUse(ctx: Ctx, sha: string): Promise<boolean> {
+  const v = await ctx.db.selectFrom('version_files').select('version_id').where('blob_sha256', '=', sha).limit(1).executeTakeFirst();
+  if (v) return true;
+  const u = await ctx.db.selectFrom('upload_received as r').innerJoin('uploads as u', 'u.id', 'r.upload_id').select('u.id')
+    .where('r.sha256', '=', sha).where('u.status', '!=', 'committed').limit(1).executeTakeFirst();
+  return !!u;
 }

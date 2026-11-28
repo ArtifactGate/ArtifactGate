@@ -12,6 +12,11 @@ export interface BlobStore {
    * was deleted.
    */
   deleteIfStale(sha: string, cutoffMs: number): Promise<boolean>;
+  /**
+   * True when `deleteIfStale` can lose a `put` of the same content that lands while it runs (S3: HEAD, then DELETE).
+   * GC and publishes then follow the `blob_deletions` protocol in src/jobs/gc.ts.
+   */
+  readonly racyDelete?: boolean;
   /** Repairs what a crash mid-write / mid-delete left behind (run at the start of GC). */
   sweepLeftovers(cutoffMs: number): Promise<void>;
   /** Optional readiness probe beyond `has` (S3: bucket exists and is listable). Throws when not ready. */

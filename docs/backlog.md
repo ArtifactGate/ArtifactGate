@@ -26,7 +26,7 @@ Open items, prioritised. Done list: [roadmap.md](roadmap.md). Tick items in the 
 - [x] P2 GC prunes expired `sessions` and spent/expired `auth_tokens`
 - [x] P2 Indexes: `rate_hits(at)`, `login_attempts(created_at)`, `audit_events(actor_id, at)`, `sessions(expires_at)`
 - [x] P2 Queued-feedback hint and `claim_dispatch` scale with the instance: dispatches first, then batch-authorize
-- [ ] P2 S3 GC delete race (HEAD then DELETE): re-check references right before deleting
+- [x] P2 S3 GC delete race (HEAD then DELETE): closed from both sides (`blob_deletions`)
 - [ ] P2 `ag`: request timeout; raw buffers (no triple copy); bounded file reads
 - [ ] P2 Image: app code root-owned; Helm `readOnlyRootFilesystem`
 - [ ] P2 CI: image needs `test-mysql`; `timeout-minutes`; dev compose Postgres pinned like CI

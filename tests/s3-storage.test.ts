@@ -149,6 +149,47 @@ describe('the app on S3', () => {
     expect(openBlobStore(cfg)).toBeTruthy();
   });
 
+  it('a publish of the same bytes racing GC\'s HEAD→DELETE never leaves a version without its blob (both orders)', async () => {
+    const body = '<p>old content, published again</p>';
+    const real = ctx.blobs;
+    const publish = (c: Ctx, title: string) => publishArtifact(c, { userId: 'm' }, { entityId: 'e1', title, kind: 'html', files: [{ path: 'index.html', content: body, encoding: 'utf8' }] });
+    const age = () => { for (const o of s3.objects.values()) o.modified = new Date(Date.now() - 2 * 3600_000); };
+    const sha = await real.put(new TextEncoder().encode(body));
+    expect(real.racyDelete).toBe(true);
+
+    // 1. Its put came before the DELETE and its version committed before GC looked again: GC writes the bytes back.
+    age();
+    const putEarlier: Ctx = { ...ctx, blobs: { ...real, put: async () => sha } };
+    ctx.blobs = { ...real, deleteIfStale: async (x, cutoff) => { const gone = await real.deleteIfStale(x, cutoff); await publish(putEarlier, 'A'); return gone; } };
+    expect((await runGc(ctx)).deletedBlobs).toBe(0);
+    expect(await real.has(sha)).toBe(true);
+
+    // 2. Its put lands between HEAD and DELETE, its version commits after GC is done: the publisher writes it back.
+    await ctx.db.deleteFrom('artifacts').execute();
+    age();
+    let putDone!: () => void;
+    let release!: () => void;
+    const didPut = new Promise<void>((r) => { putDone = r; });
+    const gate = new Promise<void>((r) => { release = r; });
+    const slow: Ctx = { ...ctx, blobs: { ...real, put: async (b) => { const x = await real.put(b); putDone(); await gate; return x; } } };
+    let late: Promise<unknown> | undefined;
+    ctx.blobs = {
+      ...real,
+      deleteIfStale: async (x, cutoff) => {
+        late = publish(slow, 'B');
+        await didPut;
+        age(); // as if HEAD had looked before that put
+        return real.deleteIfStale(x, cutoff);
+      },
+    };
+    expect((await runGc(ctx)).deletedBlobs).toBe(1); // nothing referenced it when GC looked again
+    expect(await real.has(sha)).toBe(false);
+    release();
+    await late;
+    expect(await real.has(sha)).toBe(true); // the publisher found the mark and wrote it back
+    ctx.blobs = real;
+  });
+
   it.skipIf(!!process.env.TEST_DB_DIALECT && process.env.TEST_DB_DIALECT !== 'sqlite')('restore checks every backup file before touching the database', async () => {
     await publishArtifact(ctx, { userId: 'm' }, { entityId: 'e1', title: 'T', kind: 'html', files: [{ path: 'index.html', content: '<p>x</p>', encoding: 'utf8' }] });
     const dir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'ag-s3bk-')), 'b');

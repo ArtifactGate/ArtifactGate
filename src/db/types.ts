@@ -116,6 +116,7 @@ export interface DB {
   job_runs: JobRunsTable;
   artifact_views: ArtifactViewsTable;
   upload_received: UploadReceivedTable;
+  blob_deletions: BlobDeletionsTable;
 }
 
 export interface AgentPresenceTable { artifact_id: string; token_id: string; user_id: string; tool: string; at: string }
@@ -124,3 +125,4 @@ export interface RateHitsTable { id: string; bucket: string; at: number }
 export interface JobRunsTable { name: string; holder: string | null; lease_until: string | null; last_started_at: string | null; last_finished_at: string | null }
 export interface ArtifactViewsTable { artifact_id: string; day: string; viewer: string; user_id: string | null; views: number; last_version: number; last_at: string }
 export interface UploadReceivedTable { upload_id: string; sha256: string }
+export interface BlobDeletionsTable { sha256: string; at: string }

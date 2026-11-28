@@ -30,6 +30,7 @@ Findings from the 2026-11-28 code review (security, data layer, interface/ops). 
 - [x] `artifactsAtLeast` (access.ts: batch `roleAtLeast(effectiveRole)` across entities; `ownedArtifacts` now uses it; test checks it against `effectiveRole` for every role/token kind).
 - [x] `claimableRows`: reads queued dispatches first (pages of 200, ≤ 10), batch-authorizes editor; feeds `claimableFeedback` and FIFO `claimDispatch`.
 ## 8. S3 GC race (P2)
+- [x] Re-checking references before the DELETE alone leaves a gap (put before DELETE, commit after the check). Protocol instead: GC marks (`blob_deletions`, `0023`), re-checks, keeps bytes, deletes, re-checks, writes back if used; publishers re-write marked contents after commit (`keepStored`). Only for `racyDelete` stores (S3); local disk and Azure delete atomically. Both orders tested; each half mutation-checked.
 ## 9. CLI robustness (P2)
 ## 10. Image / Helm / CI (P2)
 ## 11. Small hardening (P2/P3): action logging, download CSP, reset revokes tokens, CONTENT_DOMAIN check

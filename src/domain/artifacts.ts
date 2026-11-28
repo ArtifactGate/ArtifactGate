@@ -12,6 +12,7 @@ import { checkFilePath, contentTypeFor, entryPath, foldPath, isTextPath, normali
 import { assertProjectActive, assertProjectActiveLocked } from './projects';
 import { slugify, uniqueSlug } from './slug';
 import { retryOnUnique } from '@/db/errors';
+import { inChunks } from '@/db/chunks';
 import { mapLimit } from '@/lib/concurrency';
 import { count } from '@/ops/telemetry';
 
@@ -67,6 +68,20 @@ function checkShape(kind: Artifact['kind'], paths: string[]) {
   }
 }
 
+/**
+ * Awaits the publish (`committed`), then re-writes any of these contents a concurrent GC marked for deletion: on a
+ * store whose delete races puts (S3), GC may have deleted the object between this publish's put and its commit (the
+ * `blob_deletions` protocol in src/jobs/gc.ts). Costs one query per publish on such stores, nothing elsewhere.
+ */
+async function keepStored<T>(ctx: Ctx, decoded: { bytes: Uint8Array; sha256?: string }[], files: FileMeta[], committed: Promise<T>): Promise<T> {
+  const result = await committed;
+  if (!ctx.blobs.racyDelete || !files.length) return result;
+  const bytesOf = new Map(files.map((f, i) => [f.sha256, decoded[i].bytes]));
+  const marked = await inChunks([...bytesOf.keys()], (chunk) => ctx.db.selectFrom('blob_deletions').select('sha256').where('sha256', 'in', chunk).execute());
+  for (const { sha256 } of marked) await ctx.blobs.put(bytesOf.get(sha256)!);
+  return result;
+}
+
 const STORE_CONCURRENCY = 16; // a 10 000-file site must not open 10 000 files (EMFILE) or send 10 000 PUTs at once
 
 async function storeFiles(ctx: Ctx, decoded: { path: string; bytes: Uint8Array; sha256?: string }[]): Promise<FileMeta[]> {
@@ -113,7 +128,7 @@ export async function publishArtifact(
   const artifactId = crypto.randomUUID();
   const versionId = crypto.randomUUID();
   // Two publishes of the same title can pick the same free slug: the loser retries and gets the next one.
-  return retryOnUnique(() => ctx.db.transaction().execute(async (trx) => {
+  return keepStored(ctx, decoded, files, retryOnUnique(() => ctx.db.transaction().execute(async (trx) => {
     await assertProjectActiveLocked(trx, input.projectId ?? null); // the check above was outside the transaction
     const slug = await uniqueSlug(slugify(title), async (s) =>
       !!(await trx.selectFrom('artifacts').select('id').where('entity_id', '=', input.entityId).where('slug', '=', s).executeTakeFirst()));
@@ -133,7 +148,7 @@ export async function publishArtifact(
     await recordAudit(ctx, { actor, action: 'artifact.published', targetType: 'artifact', targetId: artifactId, entityId: input.entityId, metadata: { version: 1, files: files.length } }, trx);
     await input.onCommit?.(trx, { artifactId, version: 1 });
     return { artifact, version };
-  }));
+  })));
 }
 
 /** A partial update's base version is no longer the latest (see updateArtifact). */
@@ -183,7 +198,8 @@ export async function updateArtifact(ctx: Ctx, actor: Actor, input: {
     if (input.remove?.length) throw new InvalidInput('remove needs partial: a full update already drops every file it does not send', 'remove');
     const decoded = decodeFiles(ctx, art.kind, input.files);
     const bodyText = extractSearchText(art.kind, decoded);
-    return insertVersion(ctx, actor, { ...common, files: await storeFiles(ctx, decoded), bodyText });
+    const files = await storeFiles(ctx, decoded);
+    return keepStored(ctx, decoded, files, insertVersion(ctx, actor, { ...common, files, bodyText }));
   }
 
   const decoded = decodeSent(ctx, art.kind, input.files);
@@ -214,7 +230,7 @@ export async function updateArtifact(ctx: Ctx, actor: Actor, input: {
     }));
     const bodyText = extractSearchText(art.kind, [...keptText, ...decoded].sort((a, b) => a.path.localeCompare(b.path)));
     try {
-      return await insertVersion(ctx, actor, { ...common, files, bodyText, baseVersion: version.number, audit: { partial: { sent: decoded.length, removed: remove.size } } });
+      return await keepStored(ctx, decoded, stored, insertVersion(ctx, actor, { ...common, files, bodyText, baseVersion: version.number, audit: { partial: { sent: decoded.length, removed: remove.size } } }));
     } catch (e) {
       if (!(e instanceof BaseMoved) || attempt >= 3) throw e;
     }
