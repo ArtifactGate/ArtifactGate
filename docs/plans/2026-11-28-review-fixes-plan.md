@@ -39,6 +39,10 @@ Findings from the 2026-11-28 code review (security, data layer, interface/ops). 
 - [x] Next wrote revalidated prerenders under `.next/server/route-cache` (found by running e2e on a read-only tree: 92 EACCES). `isrFlushToDisk: false`; app files root-owned; Helm `readOnlyRootFilesystem: true` (`/tmp` emptyDir was already there). e2e now always runs read-only and fails on EACCES/EROFS (checked both ways). No Docker on the dev host: the image itself is built by CI.
 - [x] CI: `timeout-minutes` (30/30/90, runs take ~9/3.5 min), image `needs: [test, test-mysql]`, build.yml 90; dev compose Postgres pinned (tested).
 ## 11. Small hardening (P2/P3): action logging, download CSP, reset revokes tokens, CONTENT_DOMAIN check
+- [x] `ctx.log.error({ err: e })` in server actions (stack kept).
+- [x] Download route: `content-security-policy: sandbox; default-src 'none'` (route test added).
+- [x] Every completed reset revokes API tokens (audit `tokensRevoked`). **Changes an earlier ruling** (test "a reset on an already verified account keeps its API tokens"): identities are still kept there; tokens now go.
+- [x] `contentDomainProblem`: refuses equal / parent / child of the app host at start (localhost and IPs exempt); siblings under one registrable domain need the public suffix list, so docs only.
 ## 12. Tests and code health (P3)
 
 ## Review notes

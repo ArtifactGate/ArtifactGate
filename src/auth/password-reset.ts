@@ -95,7 +95,7 @@ export async function adminResetLink(ctx: Ctx, actor: Actor, userId: string): Pr
   return `${ctx.config.appUrl}/reset/${token}`;
 }
 
-/** Sets a new password from a reset link and signs out every session. Only a mailed link proves the mailbox (email verified). */
+/** Sets a new password from a reset link, signs out every session and revokes every API token. Only a mailed link proves the mailbox (email verified). */
 export async function resetPassword(ctx: Ctx, input: { token: string; password: string }): Promise<{ userId: string }> {
   const u = await peekToken(ctx, input.token, KIN.reset);
   const problem = checkPasswordPolicy(input.password, u.email);
@@ -110,14 +110,16 @@ export async function resetPassword(ctx: Ctx, input: { token: string; password: 
       const first = await trx.updateTable('users').set({ email_verified_at: at }).where('id', '=', u.id).where('email_verified_at', 'is', null).executeTakeFirst();
       // First proof of the mailbox: whoever held the invite link before it may have minted tokens or linked an SSO identity.
       if (Number(first.numUpdatedRows) === 1) {
-        await trx.updateTable('api_tokens').set({ revoked_at: at }).where('user_id', '=', u.id).where('revoked_at', 'is', null).execute();
         await trx.deleteFrom('identities').where('user_id', '=', u.id).execute();
         await acceptInvitesForEmail(ctx, trx, u.id, u.email); // held back at invite sign-up
       }
     }
+    // A reset is what someone does after a compromise: whatever the old password let an attacker mint goes too
+    // (API tokens, and with them OAuth sign-ins, whose live `MCP:` token this revokes).
+    const tokens = await trx.updateTable('api_tokens').set({ revoked_at: at }).where('user_id', '=', u.id).where('revoked_at', 'is', null).executeTakeFirst();
     await trx.deleteFrom('sessions').where('user_id', '=', u.id).execute();
     await trx.deleteFrom('mfa_challenges').where('user_id', '=', u.id).execute();
-    await recordAudit(ctx, { actor: SYSTEM, action: 'password.reset.completed', targetType: 'user', targetId: u.id, metadata: { via: u.purpose } }, trx);
+    await recordAudit(ctx, { actor: SYSTEM, action: 'password.reset.completed', targetType: 'user', targetId: u.id, metadata: { via: u.purpose, tokensRevoked: Number(tokens.numUpdatedRows) } }, trx);
   });
   await clearAttempts(ctx, [`email:${u.email}`]); // a fresh password starts with a clean sign-in counter
   return { userId: u.id };

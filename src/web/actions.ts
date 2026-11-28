@@ -85,7 +85,7 @@ async function run<T>(core: Core<T>, fd: FormData, view: (r: T) => ActionState):
     result = view(await core(ctx, user, fd));
   } catch (e) {
     if (e instanceof DomainError) return { error: e.message };
-    ctx.log.error({ err: JSON.stringify(e instanceof Error ? e.message : String(e)) }, 'web action failed');
+    ctx.log.error({ err: e }, 'web action failed'); // pino's err serializer keeps the type and stack
     return { error: 'Something went wrong' };
   }
   revalidatePath('/', 'layout');

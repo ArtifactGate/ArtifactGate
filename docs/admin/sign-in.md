@@ -36,7 +36,7 @@ Off until you set `PASSWORD_PEPPER` (32+ random bytes, e.g. `openssl rand -hex 3
 - 5 wrong passwords per email (and per client IP, if `CLIENT_IP_HEADER` is set) lock sign-in for 15 minutes.
 - **Account settings → Password:** set a password (SSO users, within 10 minutes of signing in), change it, confirm the email. Setting, changing or resetting signs out the other browsers.
 - An SSO login whose verified email matches a password account with no SSO link yet joins that account, but only if the account's email is confirmed.
-- **Forgot password** emails a 1-hour link (needs mail); using it also confirms the email. Without mail, an instance admin makes a reset link on the user's admin page and sends it by hand (that one doesn't confirm the email).
+- **Forgot password** emails a 1-hour link (needs mail); using it also confirms the email. Without mail, an instance admin makes a reset link on the user's admin page and sends it by hand (that one doesn't confirm the email). Either way, a reset signs the user out everywhere and revokes their API tokens (agents sign in again).
 - **Offboarding:** deactivate the user in ArtifactGate too. Removing them at your IdP stops SSO, not a password they set. You can't deactivate yourself, or the last active instance admin.
 
 > **Back up the pepper.** Without it no password can be checked: every password sign-in fails (SSO keeps working). Lost pepper = everyone resets.

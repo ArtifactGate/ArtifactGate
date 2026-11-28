@@ -3,7 +3,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { ConfigError, loadConfig } from '@/config';
+import { ConfigError, contentDomainProblem, loadConfig } from '@/config';
 
 const SECRET = 'x'.repeat(32);
 const base = {
@@ -140,5 +140,15 @@ describe('loadConfig google', () => {
     expect(() => loadConfig({ ...base, GOOGLE_SERVICE_ACCOUNT_JSON: SA })).toThrow(/set both or neither/);
     expect(() => loadConfig({ ...base, GOOGLE_SERVICE_ACCOUNT_JSON: JSON.stringify({ client_email: 'a@b', private_key: 'not-a-key' }), GOOGLE_ADMIN_SUBJECT: 'a@corp.com' }))
       .toThrow(/GOOGLE_SERVICE_ACCOUNT_JSON: private_key is not a valid PEM private key/);
+  });
+
+  it('refuses a CONTENT_DOMAIN that is the app host, inside it or around it (same site); local setups pass', () => {
+    expect(contentDomainProblem('ag.example.com', 'usercontent.example.net')).toBeNull();
+    expect(contentDomainProblem('ag.example.com', 'ag.example.com')).toMatch(/must not be the app's host/);
+    expect(contentDomainProblem('ag.example.com', 'example.com')).toMatch(/must not contain the app's host/);
+    expect(contentDomainProblem('example.com', 'c.example.com')).toMatch(/must not be inside the app's host/);
+    expect(contentDomainProblem('localhost', 'content.localhost')).toBeNull();
+    expect(contentDomainProblem('127.0.0.1', 'c.localhost')).toBeNull();
+    expect(() => loadConfig({ ...base, APP_URL: 'https://ag.example.com', CONTENT_DOMAIN: 'example.com' })).toThrow(/CONTENT_DOMAIN: must not contain/);
   });
 });

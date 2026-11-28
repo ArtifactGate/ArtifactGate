@@ -9,7 +9,7 @@ Variables marked **secret** can also be read from a file: set `NAME_FILE=/path` 
 | Variable | Default | Meaning |
 |---|---|---|
 | `APP_URL` | required | Public URL of the app, e.g. `https://ag.example.com`. Used in links, OIDC callbacks and the MCP URL. |
-| `CONTENT_DOMAIN` | required | Domain artifacts are served from (`v-<id>.<CONTENT_DOMAIN>`). Must not be a subdomain of the app. See [Deployment](deployment.md#content-domain). |
+| `CONTENT_DOMAIN` | required | Domain artifacts are served from (`v-<id>.<CONTENT_DOMAIN>`). Must not be the app's host, a subdomain of it or a parent of it (checked at start). See [Deployment](deployment.md#content-domain). |
 | `APP_SECRET` | required, **secret** | 32+ random bytes (`openssl rand -base64 48`); the `.env.example` value is refused in production. Signs content links and encrypts stored provider secrets. Changing it breaks stored login-provider secrets. |
 | `MAX_UPLOAD_BYTES` | `26214400` (25 MB) | Total size of one artifact version. |
 | `AUDIT_RETENTION_DAYS` | `365` | Audit events older than this are deleted by the daily cleanup. |

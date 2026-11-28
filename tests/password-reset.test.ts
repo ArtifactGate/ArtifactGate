@@ -9,6 +9,7 @@ import { adminResetLink, requestPasswordReset, resetPassword, sendVerification, 
 import { passwordLogin } from '@/auth/password-login';
 import { sendMail, type MailMessage } from '@/auth/mailer';
 import { createSession, getSessionUser } from '@/auth/sessions';
+import { authenticateBearer, createApiToken } from '@/auth/tokens';
 import { createInvite } from '@/domain/invites';
 import type { Ctx } from '@/domain/ctx';
 import type { Config } from '@/config';
@@ -64,6 +65,18 @@ describe('forgot / reset password', () => {
     expect(await passwordLogin(ctx, { email, password: PW, ip })).toEqual({ userId: id });
     await expect(resetPassword(ctx, { token, password: PW })).rejects.toThrow(/not valid/);
     expect(await audits(ctx, 'password.reset.completed')).toHaveLength(1);
+  });
+
+  it('every reset (mailed or admin link, verified already or not) revokes the user\'s API tokens', async () => {
+    const { ctx, id } = await setup();
+    for (const round of [1, 2]) {
+      const { token: live } = await createApiToken(ctx, { userId: id }, { name: `agent ${round}`, scope: 'write' });
+      expect(await authenticateBearer(ctx, `Bearer ${live}`)).toBeTruthy();
+      const link = await adminResetLink(ctx, { userId: 'boss' }, id);
+      await resetPassword(ctx, { token: link.split('/reset/')[1], password: PW });
+      expect(await authenticateBearer(ctx, `Bearer ${live}`)).toBeNull();
+    }
+    expect((await audits(ctx, 'password.reset.completed')).map((a) => JSON.parse(a.metadata).tokensRevoked)).toEqual([1, 1]);
   });
 
   it('unknown email: same (void) result, no mail', async () => {
@@ -308,13 +321,13 @@ describe('audit: inviter pre-creating the invitee account', async () => {
     expect(await ctx.db.selectFrom('identities').select('id').where('user_id', '=', userId).execute()).toEqual([]);
   });
 
-  it('a reset on an already verified account keeps its API tokens and identities', async () => {
+  it('a reset on an already verified account keeps its identities (its API tokens go, as on every reset)', async () => {
     const { ctx, userId, sent, ip } = await hijacked();
     await ctx.db.updateTable('users').set({ email_verified_at: now() }).where('id', '=', userId).execute();
     await requestPasswordReset(ctx, { email: 'victim@x.com', ip });
     await mails(sent, 1);
     await resetPassword(ctx, { token: linkIn(sent[0], 'reset'), password: 'quiet lantern 77 orchard' });
-    expect((await ctx.db.selectFrom('api_tokens').select('revoked_at').where('id', '=', 'tok-a').executeTakeFirstOrThrow()).revoked_at).toBeNull();
+    expect((await ctx.db.selectFrom('api_tokens').select('revoked_at').where('id', '=', 'tok-a').executeTakeFirstOrThrow()).revoked_at).not.toBeNull();
     expect(await ctx.db.selectFrom('identities').select('id').where('user_id', '=', userId).execute()).toHaveLength(1);
   });
 });

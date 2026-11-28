@@ -78,6 +78,10 @@ export function loadConfig(env: Env): Config {
   if (appUrl && !/^https?:\/\/[^/]+/.test(appUrl)) problems.push('APP_URL: must be an http(s) URL');
 
   const contentDomain = required('CONTENT_DOMAIN');
+  if (appUrl && contentDomain && /^https?:\/\/[^/]+/.test(appUrl)) {
+    const problem = contentDomainProblem(new URL(appUrl).hostname, contentDomain);
+    if (problem) problems.push(`CONTENT_DOMAIN: ${problem}`);
+  }
   const appSecret = required('APP_SECRET', true);
   if (appSecret && Buffer.byteLength(appSecret) < 32) problems.push('APP_SECRET: must be at least 32 bytes');
   // The .env.example value is public: never let a production server run on it (dev setups may keep it).
@@ -220,4 +224,20 @@ export function loadConfig(env: Env): Config {
       oidc: { issuer: oidcIssuer, clientId: oidcClientId, clientSecret: oidcSecret, name: env.OIDC_NAME?.trim() || undefined },
     }),
   };
+}
+
+/**
+ * Artifact pages run on `v-<version>.<CONTENT_DOMAIN>`: that must be another site than the app, or artifact scripts
+ * share the app's site (SameSite cookies, same-site requests). The same name, or one inside the other, always is;
+ * siblings under one registrable domain (ag.example.com + usercontent.example.com) can't be told apart without the
+ * public suffix list, so the docs ask for a separate domain. Local setups (localhost, an IP) are left alone.
+ */
+export function contentDomainProblem(appHost: string, contentDomain: string): string | null {
+  const app = appHost.toLowerCase().replace(/^\[|\]$/g, '');
+  const content = contentDomain.toLowerCase().replace(/\.$/, '');
+  if (app === 'localhost' || app.endsWith('.localhost') || /^[\d.]+$/.test(app) || app.includes(':')) return null;
+  if (content === app) return `must not be the app's host (${app}): artifact pages would share the app's site`;
+  if (app.endsWith(`.${content}`)) return `must not contain the app's host (${app} is inside ${content}): artifact pages would share the app's site`;
+  if (content.endsWith(`.${app}`)) return `must not be inside the app's host (${app}): artifact pages would share the app's site`;
+  return null;
 }

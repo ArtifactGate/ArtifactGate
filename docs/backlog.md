@@ -30,12 +30,12 @@ Open items, prioritised. Done list: [roadmap.md](roadmap.md). Tick items in the 
 - [x] P2 `ag`: request timeout; raw buffers (no triple copy); bounded file reads
 - [x] P2 Image: app code root-owned; Helm `readOnlyRootFilesystem`
 - [x] P2 CI: image needs `test-mysql`; `timeout-minutes`; dev compose Postgres pinned like CI
-- [ ] P2 Server actions log the error object (stack), not only the message
-- [ ] P2 App-host download: `CSP: sandbox` on the response
-- [ ] P2 Password reset revokes API tokens too
+- [x] P2 Server actions log the error object (stack), not only the message
+- [x] P2 App-host download: `CSP: sandbox` on the response
+- [x] P2 Password reset revokes API tokens too
 - [x] P3 Exact prefix match (`startsWith`) for the audit group filter and `pruneOauth`
 - [x] P3 GC purge re-checks `deleted_at < cutoff` in the DELETE
-- [ ] P3 `CONTENT_DOMAIN` must not equal or be a parent of the app host
+- [x] P3 `CONTENT_DOMAIN` must not equal or be a parent of the app host
 - [ ] P3 Tests: fixed sleeps in e2e / `cli-watch` / lock waits; e2e for staged upload, diff, dispatch, OAuth consent
 - [ ] P3 MCP: real server version, `capabilities.tools` from the registered tools, described shared parameters
 - [ ] P3 Split `src/web/actions.ts` and `src/web/comments.tsx`; pulse poll in-flight guard

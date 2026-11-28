@@ -28,6 +28,8 @@ export async function GET(req: Request, { params }: { params: Promise<{ entity: 
         'content-type': f.contentType,
         'content-disposition': contentDisposition(f.filename),
         'x-content-type-options': 'nosniff',
+        // Served from the app origin: should a browser ever render it inline (HTML, SVG), it runs nothing there.
+        'content-security-policy': "sandbox; default-src 'none'",
         'cache-control': 'private, no-store',
       },
     });
