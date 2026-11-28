@@ -38,7 +38,7 @@ Open items, prioritised. Done list: [roadmap.md](roadmap.md). Tick items in the 
 - [x] P3 `CONTENT_DOMAIN` must not equal or be a parent of the app host
 - [x] P3 Tests: fixed sleeps in e2e / `cli-watch` / lock waits; e2e for staged upload, diff, dispatch, OAuth consent
 - [ ] P3 MCP: real server version, `capabilities.tools` from the registered tools, described shared parameters
-- [ ] P3 Split `src/web/actions.ts` and `src/web/comments.tsx`; pulse poll in-flight guard
+- [x] P3 Split `src/web/actions.ts` and `src/web/comments.tsx`; pulse poll in-flight guard
 - [ ] P3 Pin `openid-client`, `jose`, MCP SDK exactly; take patch updates
 
 ### Bugs / known limits

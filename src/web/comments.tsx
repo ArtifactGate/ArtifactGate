@@ -18,6 +18,7 @@ import { ActionForm } from './ui';
 import { FRAME_ID, frameWindow, PagesSidebar, PresentButton } from './viewer-chrome';
 import type { AgentPresence } from '@/domain/presence';
 import { AgentPresenceStack } from './presence';
+import { useLivePulse } from './live-pulse';
 
 
 const FRAME_REFRESH_AFTER_S = 11 * 3600;
@@ -103,13 +104,6 @@ function DraftTextarea({ draftKey: key, ...props }: { draftKey: string } & React
 // Over the artifact: opaque in both themes (the outline variant's dark background is see-through, and artifact frames
 // keep following the OS, so a dark app can sit over a white page).
 const FLOATING = 'rounded-full shadow-md bg-background dark:bg-background hover:bg-muted dark:hover:bg-muted';
-const LIVE_EVERY_MS = 20_000;
-const LIVE_IDLE_STOP_MS = 30 * 60_000; // nobody moved or typed for 30 min: stop polling
-/** Typing (or a dialog) in progress: don't refresh under the person's hands. */
-const busy = () => {
-  const el = document.activeElement;
-  return !!el && (el.tagName === 'TEXTAREA' || el.tagName === 'INPUT' || el.closest('[role="dialog"],[role="alertdialog"]') !== null);
-};
 
 /** A `file` artifact's single file: how to show it and where to download it. */
 export type ViewerFile = { name: string; contentType: string; size: number; view: 'media' | 'inline' | 'pdf' | 'download'; downloadHref: string };
@@ -118,11 +112,7 @@ export function ViewerBody({ frameSrc, title, openLink, pages, pageTitles, initi
   const { open, auto } = useContext(CommentsCtx);
   const openCount = panel.threads.filter((t) => !t.root.resolvedAt).length;
   const router = useRouter();
-  // Live updates: poll a small pulse (latest version + comment stamp) while the tab is visible and the person has
-  // been active in the last 30 min. New comments → refresh the page data. A new version is only announced: the page
-  // stays on the version it shows (pinned in the URL), so nothing changes under the reader.
-  const [newer, setNewer] = useState<number | null>(null);
-  const [agents, setAgents] = useState(pulse.agents);
+  const { newer, agents } = useLivePulse(panel.artifactId, pulse); // src/web/live-pulse.ts
   useEffect(() => {
     const u = new URL(window.location.href);
     if (!u.searchParams.has('v')) {
@@ -130,36 +120,6 @@ export function ViewerBody({ frameSrc, title, openLink, pages, pageTitles, initi
       window.history.replaceState(window.history.state, '', u); // later refreshes render this version, not "latest"
     }
   }, [panel.version]);
-  useEffect(() => {
-    let lastInput = Date.now();
-    let seen = pulse.comments;
-    const active = () => { lastInput = Date.now(); };
-    const onMessage = (e: MessageEvent) => { if (e.source === frameWindow()) active(); }; // scrolling/selecting inside the frame
-    const events = ['pointerdown', 'pointermove', 'keydown', 'wheel'] as const;
-    for (const ev of events) window.addEventListener(ev, active, { passive: true });
-    window.addEventListener('message', onMessage);
-    const tick = async () => {
-      if (document.visibilityState !== 'visible' || Date.now() - lastInput > LIVE_IDLE_STOP_MS || busy()) return;
-      const res = await fetch(`/api/artifacts/${encodeURIComponent(panel.artifactId)}/pulse`, { cache: 'no-store' }).catch(() => null);
-      if (!res?.ok) return;
-      const p = (await res.json()) as { version: number; comments: string; agents?: AgentPresence[] };
-      if (p.version > pulse.version) setNewer(p.version);
-      if (p.agents) setAgents(p.agents);
-      if (p.comments !== seen) {
-        seen = p.comments;
-        router.refresh();
-      }
-    };
-    const t = setInterval(tick, LIVE_EVERY_MS);
-    const onVisible = () => { if (document.visibilityState === 'visible') void tick(); };
-    document.addEventListener('visibilitychange', onVisible);
-    return () => {
-      clearInterval(t);
-      document.removeEventListener('visibilitychange', onVisible);
-      window.removeEventListener('message', onMessage);
-      for (const ev of events) window.removeEventListener(ev, active);
-    };
-  }, [router, panel.artifactId, pulse.version, pulse.comments]);
   // Every server refresh (e.g. after posting a comment) mints a new content token, so frameSrc changes. Keep the
   // first src per artifact version: a new src would reload the frame and drop the reader's page and scroll position.
   // Once a refresh brings a token 11 h newer than the frame's (tokens live 12 h), take it, or in-frame links would 404.

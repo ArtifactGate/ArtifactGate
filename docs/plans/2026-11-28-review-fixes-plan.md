@@ -48,4 +48,6 @@ Findings from the 2026-11-28 code review (security, data layer, interface/ops). 
 - [x] Lock tests: `untilBlockedOrDone` (pg_stat_activity on Postgres; own process list on MySQL, no PROCESS privilege) instead of 150 ms sleeps; detects the block in ~110–170 ms.
 - [x] e2e: token dialog waits for the refresh ("revoked" row) instead of 500 ms; new: staged upload over raw PUT + diff page, dispatch round trip (panel → claim → done), OAuth consent → code → token → /mcp. 12/12, twice.
 
+- [x] `src/web/actions/` (shared, content, sharing, account; `index.ts` keeps every `@/web/actions` import working); `useLivePulse` out of `comments.tsx`, with an in-flight guard.
+
 ## Review notes
