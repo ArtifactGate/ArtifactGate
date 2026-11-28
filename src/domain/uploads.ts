@@ -207,7 +207,7 @@ export async function claimUpload(ctx: Ctx, actor: Actor, uploadId: string): Pro
       if (!bytes || bytes.byteLength !== f.size) { missing.push(f.path); continue; }
       total += bytes.byteLength;
       if (total > ctx.config.maxUploadBytes) throw new InvalidInput(`upload is over ${ctx.config.maxUploadBytes} bytes`, 'files');
-      files.push({ path: f.path, bytes });
+      files.push({ path: f.path, bytes, sha256: f.sha256 });
     }
     if (missing.length) throw new InvalidInput(`not uploaded yet: ${missing.slice(0, 5).join(', ')}${missing.length > 5 ? ` and ${missing.length - 5} more` : ''}`, 'files');
     return { target, request, files };

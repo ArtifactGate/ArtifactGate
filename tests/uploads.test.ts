@@ -198,6 +198,26 @@ describe('staged uploads', () => {
 });
 
 describe('ag publish / update --staged', () => {
+  it('writes blobs at most 16 at a time, and a staged commit never re-writes what it read from the store', async () => {
+    const real = ctx.blobs;
+    let live = 0, peak = 0, puts = 0;
+    const counting = { ...real, put: async (b: Uint8Array) => { puts++; peak = Math.max(peak, ++live); try { return await real.put(b); } finally { live--; } } };
+    const c2 = { ...ctx, blobs: counting } as Ctx;
+    const files = Array.from({ length: 60 }, (_, i) => ({ path: i ? `p${i}.html` : 'index.html', content: `<p>${i}</p>`, encoding: 'utf8' as const }));
+    await publishArtifact(c2, { userId: 'm' }, { entityId: 'acme', title: 'Many', kind: 'html', files });
+    expect(puts).toBe(60);
+    expect(peak).toBeLessThanOrEqual(16);
+    puts = 0;
+    const m = { userId: 'm' };
+    const up = await beginUpload(c2, m, { target: { mode: 'publish', entityId: 'acme', kind: 'markdown' }, request: { title: 'S' }, files: declare({ 'index.md': '# s' }) });
+    await putUploadFile(c2, m, { uploadId: up.uploadId, sha256: sha('# s'), bytes: new TextEncoder().encode('# s') });
+    expect(puts).toBe(1);
+    const claim = await claimUpload(c2, m, up.uploadId);
+    if ('done' in claim) throw new Error('unexpected');
+    await publishArtifact(c2, m, { entityId: 'acme', title: 'S', kind: 'markdown', files: claim.files, onCommit: commitHook(up.uploadId) });
+    expect(puts).toBe(1);
+  });
+
   it('sends files one by one and skips what the server already has', async () => {
     const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'ag-staged-'));
     await fs.writeFile(path.join(dir, 'index.html'), '<h1>v1</h1>');

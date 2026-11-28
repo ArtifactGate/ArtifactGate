@@ -12,11 +12,13 @@ import { checkFilePath, contentTypeFor, entryPath, foldPath, isTextPath, normali
 import { assertProjectActive, assertProjectActiveLocked } from './projects';
 import { slugify, uniqueSlug } from './slug';
 import { retryOnUnique } from '@/db/errors';
+import { mapLimit } from '@/lib/concurrency';
 import { count } from '@/ops/telemetry';
 
 export type ContentFileInput = { path: string; content: string; encoding: 'utf8' | 'base64' };
 /** Content as sent by clients, or bytes already in hand (staged uploads; never reachable from MCP/HTTP input schemas). */
-export type FileInput = ContentFileInput | { path: string; bytes: Uint8Array };
+/** `sha256` on bytes: already in the blob store under that hash (a staged upload read it from there): not written again. */
+export type FileInput = ContentFileInput | { path: string; bytes: Uint8Array; sha256?: string };
 export type Artifact = ArtifactsTable;
 export type Version = VersionsTable;
 export type ArtifactSummary = Pick<Artifact, 'id' | 'entity_id' | 'project_id' | 'slug' | 'title' | 'kind' | 'updated_at'>;
@@ -43,13 +45,14 @@ function decodeSent(ctx: Ctx, kind: Artifact['kind'], files: FileInput[]) {
     if (seen.has(path)) throw new InvalidInput(`duplicate file path ${path}${path === f.path ? '' : ` (paths are stored in lower case: ${f.path})`}`, 'files');
     seen.add(path);
     let bytes: Uint8Array;
-    if ('bytes' in f) bytes = f.bytes;
+    let sha256: string | undefined;
+    if ('bytes' in f) ({ bytes, sha256 } = f);
     else {
       if (f.encoding === 'base64' && !BASE64.test(f.content)) throw new InvalidInput(`file ${path}: invalid base64`, 'files');
       bytes = f.encoding === 'base64' ? new Uint8Array(Buffer.from(f.content, 'base64')) : new TextEncoder().encode(f.content);
     }
     total += bytes.byteLength;
-    return { path, bytes };
+    return { path, bytes, sha256 };
   });
   if (total > ctx.config.maxUploadBytes) throw new InvalidInput(`upload is ${total} bytes; limit is ${ctx.config.maxUploadBytes}`, 'files');
   return decoded;
@@ -64,9 +67,15 @@ function checkShape(kind: Artifact['kind'], paths: string[]) {
   }
 }
 
-async function storeFiles(ctx: Ctx, decoded: { path: string; bytes: Uint8Array }[]): Promise<FileMeta[]> {
+const STORE_CONCURRENCY = 16; // a 10 000-file site must not open 10 000 files (EMFILE) or send 10 000 PUTs at once
+
+async function storeFiles(ctx: Ctx, decoded: { path: string; bytes: Uint8Array; sha256?: string }[]): Promise<FileMeta[]> {
   // Blobs first, DB second: a crash leaves only unreferenced blobs (GC'd later), never a version pointing at nothing.
-  return Promise.all(decoded.map(async (d) => ({ path: d.path, contentType: contentTypeFor(d.path), size: d.bytes.byteLength, sha256: await ctx.blobs.put(d.bytes) })));
+  // Contents read from the store (staged uploads) aren't re-written: the upload keeps them from GC until the version
+  // that references them commits.
+  return mapLimit(decoded, STORE_CONCURRENCY, async (d) => ({
+    path: d.path, contentType: contentTypeFor(d.path), size: d.bytes.byteLength, sha256: d.sha256 ?? await ctx.blobs.put(d.bytes),
+  }));
 }
 
 async function upsertSearchIndex(trx: Transaction<DB>, artifactId: string, versionId: string, bodyText: string, now: string): Promise<void> {

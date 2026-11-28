@@ -15,7 +15,7 @@ Findings from the 2026-11-28 code review (security, data layer, interface/ops). 
 - [x] Non-ASCII queries: SQL `LIKE` on the longest ASCII word run (`asciiRun`), JS re-checks; no run → chunks of 50 rows dropped as read.
 
 ## 4. storeFiles concurrency (P1)
-- [ ] `mapLimit` helper (16); staged commit refreshes instead of re-PUT.
+- [x] `mapLimit` (`src/lib/concurrency.ts`, 16 in flight); staged commit passes `sha256` with the bytes, so `storeFiles` doesn't re-PUT (the upload keeps them from GC until the version commits).
 
 ## 5. MCP output size (P1)
 - [ ] `read_artifact_file` `max_bytes` (default 256 KB text / refuse binary above it with a hint) + `offset`, `truncated`, `size`.
