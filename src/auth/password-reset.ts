@@ -58,6 +58,11 @@ async function consumeToken(trx: Transaction<DB>, token: string, purposes: Purpo
 // The counters are LIMITS.reset* (shared across replicas with RATE_LIMIT_STORE=database).
 
 /** "Forgot password". Always resolves the same way; mails a link only to an active account, in the background. */
+/** GC: reset and verify links past their lifetime (used or not) can never be redeemed. */
+export async function pruneAuthTokens(ctx: Ctx, now = Date.now()): Promise<void> {
+  await ctx.db.deleteFrom('auth_tokens').where('expires_at', '<', iso(now)).execute();
+}
+
 export async function requestPasswordReset(ctx: Ctx, input: { email: string; ip: string | null }): Promise<void> {
   const email = input.email.trim().toLowerCase();
   // Both counters advance before deciding (no short-circuit), so one key can't be probed through the other.

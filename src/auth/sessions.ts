@@ -56,6 +56,14 @@ export async function revokeUserSessions(ctx: Ctx, userId: string, actor: AnyAct
 }
 
 /** Set-Cookie value for our first-party cookies: HttpOnly, SameSite=Lax, Path=/, Secure when APP_URL is https. */
+/** GC: sessions past their absolute or idle lifetime (no longer usable) are only ever read again by nothing. */
+export async function pruneSessions(ctx: Ctx, now = Date.now()): Promise<void> {
+  await ctx.db.deleteFrom('sessions').where((eb) => eb.or([
+    eb('expires_at', '<', new Date(now).toISOString()),
+    eb('last_seen_at', '<', new Date(now - IDLE_TTL_MS).toISOString()),
+  ])).execute();
+}
+
 export const cookieHeader = (config: Pick<Config, 'appUrl'>, name: string, value: string, life: { expires: Date } | { maxAge: number }) =>
   `${name}=${value}; ${'expires' in life ? `Expires=${life.expires.toUTCString()}` : `Max-Age=${life.maxAge}`}; Path=/; HttpOnly; SameSite=Lax${config.appUrl.startsWith('https://') ? '; Secure' : ''}`;
 const cookie = (config: Pick<Config, 'appUrl'>, value: string, expires: Date) => cookieHeader(config, SESSION_COOKIE, value, { expires });

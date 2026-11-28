@@ -210,4 +210,38 @@ describe('gc', () => {
     expect((await runGc(ctx)).deletedBlobs).toBe(0);
     expect(await ctx.blobs.has(sha)).toBe(true);
   });
+
+  it('drops dead sessions and reset/verify links; keeps live ones', async () => {
+    const now = Date.now();
+    const iso = (ms: number) => new Date(ms).toISOString();
+    const user = (await ctx.db.selectFrom('users').select('id').executeTakeFirstOrThrow()).id;
+    const sess = (id: string, expires: number, seen: number) => ({ id, user_id: user, token_hash: `h-${id}`, created_at: iso(now - 86_400_000), last_seen_at: iso(seen), expires_at: iso(expires) });
+    await ctx.db.insertInto('sessions').values([sess('live', now + 3600_000, now), sess('expired', now - 1, now - 1), sess('idle', now + 3600_000, now - 25 * 3600_000)]).execute();
+    const tok = (id: string, expires: number) => ({ id, user_id: user, purpose: 'reset' as const, token_hash: `t-${id}`, expires_at: iso(expires), used_at: null, created_at: iso(now - 7200_000) });
+    await ctx.db.insertInto('auth_tokens').values([tok('fresh', now + 600_000), tok('stale', now - 1)]).execute();
+    await runGc(ctx, now);
+    expect((await ctx.db.selectFrom('sessions').select('id').execute()).map((r) => r.id)).toEqual(['live']);
+    expect((await ctx.db.selectFrom('auth_tokens').select('id').execute()).map((r) => r.id)).toEqual(['fresh']);
+  });
+
+  it('a purge re-checks deleted_at: an artifact restored after GC listed it is kept', async () => {
+    const pub = await publishArtifact(ctx, { userId: 'own' }, { entityId: 'e1', title: 'Back', kind: 'markdown', files: [{ path: 'index.md', content: '# b', encoding: 'utf8' }] });
+    await ctx.db.updateTable('artifacts').set({ deleted_at: new Date(Date.now() - 31 * 86_400_000).toISOString() }).where('id', '=', pub.artifact.id).execute();
+    // Restored between GC's list and its purge: the restore lands (awaited) just before the purge transaction runs.
+    const realTx = ctx.db.transaction.bind(ctx.db);
+    let first = true;
+    const db = ctx.db as unknown as { transaction: () => unknown };
+    db.transaction = () => ({
+      execute: async (fn: never) => {
+        if (first) { first = false; await ctx.db.updateTable('artifacts').set({ deleted_at: null }).where('id', '=', pub.artifact.id).execute(); }
+        return realTx().execute(fn);
+      },
+    });
+    try {
+      expect((await runGc(ctx)).purgedArtifacts).toBe(0);
+    } finally {
+      db.transaction = realTx;
+    }
+    expect(await ctx.db.selectFrom('artifacts').select('id').where('id', '=', pub.artifact.id).executeTakeFirst()).toBeTruthy();
+  });
 });

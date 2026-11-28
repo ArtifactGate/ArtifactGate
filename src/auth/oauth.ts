@@ -5,7 +5,10 @@ import type { Transaction } from 'kysely';
 import type { DB } from '@/db/types';
 import { recordAudit } from '@/domain/audit';
 import { insertApiToken } from './tokens';
-import { claimRow } from '@/db/portable';
+import { claimRow, startsWith } from '@/db/portable';
+
+/** Names of the access tokens an OAuth sign-in mints (`MCP: <client>`): GC drops the dead ones by this prefix. */
+const MCP_TOKEN_PREFIX = 'MCP: ';
 
 /**
  * OAuth 2.1 authorization server for MCP clients (MCP authorization spec): RFC 9728 protected-resource metadata,
@@ -184,7 +187,7 @@ async function issue(ctx: Ctx, trx: Transaction<DB>, p: { clientId: string; user
   if (!client) throw new OAuthError('invalid_client', 'unknown client', 401);
   const now = new Date();
   const access = await insertApiToken(ctx, trx, { userId: p.userId }, p.userId, {
-    name: `MCP: ${client.name}`, scope: p.scope, expiresAt: new Date(now.getTime() + ACCESS_TTL_S * 1000).toISOString(),
+    name: `${MCP_TOKEN_PREFIX}${client.name}`, scope: p.scope, expiresAt: new Date(now.getTime() + ACCESS_TTL_S * 1000).toISOString(),
   });
   // One live access token per sign-in: the one listed under API tokens is the one whose revocation disconnects.
   if (p.previousAccessId) await trx.updateTable('api_tokens').set({ revoked_at: now.toISOString() }).where('id', '=', p.previousAccessId).where('revoked_at', 'is', null).execute();
@@ -291,7 +294,7 @@ export async function pruneOauth(ctx: Ctx, now = Date.now()): Promise<void> {
   await ctx.db.deleteFrom('oauth_families').where((eb) => eb.not(eb.exists(eb.selectFrom('oauth_refresh').select('token_hash').whereRef('oauth_refresh.family_id', '=', 'oauth_families.id'))))
     .where('created_at', '<', iso(now - 86_400_000)).execute();
   // Hourly MCP access tokens: drop the dead ones after a week so the token list (and table) stays short.
-  await ctx.db.deleteFrom('api_tokens').where('name', 'like', 'MCP: %').where('expires_at', '<', iso(now - 7 * 86_400_000)).execute();
+  await ctx.db.deleteFrom('api_tokens').where((eb) => startsWith(eb.ref('name'), MCP_TOKEN_PREFIX)).where('expires_at', '<', iso(now - 7 * 86_400_000)).execute();
   await ctx.db.deleteFrom('oauth_clients')
     .where((eb) => eb.or([eb('last_used_at', '<', iso(now - REFRESH_TTL_MS)), eb.and([eb('last_used_at', 'is', null), eb('created_at', '<', iso(now - 86_400_000))])]))
     .where((eb) => eb.not(eb.exists(eb.selectFrom('oauth_refresh').select('token_hash').whereRef('oauth_refresh.client_id', '=', 'oauth_clients.id').where('oauth_refresh.revoked_at', 'is', null))))

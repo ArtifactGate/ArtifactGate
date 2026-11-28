@@ -1,5 +1,8 @@
+import { lockRow } from '@/db/lock';
 import { pruneUploads, stagedShas } from '@/domain/uploads';
 import { pruneOauth } from '@/auth/oauth';
+import { pruneAuthTokens } from '@/auth/password-reset';
+import { pruneSessions } from '@/auth/sessions';
 import { recordAudit } from '@/domain/audit';
 import { pruneAudit } from '@/domain/audit-log';
 import { SYSTEM, type Ctx } from '@/domain/ctx';
@@ -17,8 +20,15 @@ const BLOB_GRACE_MS = 3600_000; // blobs are written before their version commit
 export async function runGc(ctx: Ctx, now = Date.now()): Promise<{ purgedArtifacts: number; deletedBlobs: number; prunedAuditEvents: number }> {
   const cutoff = new Date(now - RESTORE_WINDOW_MS).toISOString();
   const expired = await ctx.db.selectFrom('artifacts').select(['id', 'entity_id']).where('deleted_at', '<', cutoff).execute();
+  let purged = 0;
   for (const a of expired) {
     await ctx.db.transaction().execute(async (trx) => {
+      // Still deleted long enough, re-checked under the row lock: a restore since the list above keeps it (and one
+      // racing this transaction waits for it, then finds nothing to restore).
+      await lockRow(trx, 'artifacts', a.id);
+      const still = await trx.selectFrom('artifacts').select('id').where('id', '=', a.id).where('deleted_at', '<', cutoff).executeTakeFirst();
+      if (!still) return;
+      purged++;
       await trx.deleteFrom('share_members').where('target_type', '=', 'artifact').where('target_id', '=', a.id).execute();
       await trx.deleteFrom('group_grants').where('scope', '=', 'artifact').where('target_id', '=', a.id).execute();
       await trx.deleteFrom('invites').where('scope', '=', 'artifact').where('target_id', '=', a.id).execute(); // no FK: by hand
@@ -41,11 +51,13 @@ export async function runGc(ctx: Ctx, now = Date.now()): Promise<{ purgedArtifac
   // ponytail: loads every referenced sha into memory; switch to batched existence checks past ~millions of files.
   // `ag login` codes live 2 minutes; keep a day of them for support, then drop.
   await ctx.db.deleteFrom('cli_logins').where('expires_at', '<', new Date(now - 86_400_000).toISOString()).execute();
+  await pruneSessions(ctx, now);
+  await pruneAuthTokens(ctx, now);
   await prunePresence(ctx, now);
   await pruneRateHits(ctx, now);
   await pruneViews(ctx, now);
   const prunedAuditEvents = await pruneAudit(ctx, now);
   if (prunedAuditEvents) await recordAudit(ctx, { actor: SYSTEM, action: 'audit.pruned', metadata: { deleted: prunedAuditEvents, retentionDays: ctx.config.auditRetentionDays } });
-  await recordAudit(ctx, { actor: SYSTEM, action: 'gc.run', metadata: { purgedArtifacts: expired.length, deletedBlobs, prunedAuditEvents } });
-  return { purgedArtifacts: expired.length, deletedBlobs, prunedAuditEvents };
+  await recordAudit(ctx, { actor: SYSTEM, action: 'gc.run', metadata: { purgedArtifacts: purged, deletedBlobs, prunedAuditEvents } });
+  return { purgedArtifacts: purged, deletedBlobs, prunedAuditEvents };
 }

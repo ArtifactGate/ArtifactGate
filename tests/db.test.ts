@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import type { Kysely } from 'kysely';
+import type { Expression, Kysely, RawBuilder, SqlBool } from 'kysely';
 import { migrateToLatest } from '@/db/migrate';
+import { likeContains, startsWith } from '@/db/portable';
 import type { DB } from '@/db/types';
 import { testDb } from './helpers/test-db';
 
@@ -153,5 +154,15 @@ describe('search schema', () => {
     await db.insertInto('artifact_search').values({ artifact_id: 'art-sr1', version_id: 'v-sr1', body_text: 'searchable body', updated_at: now() }).execute();
     await db.deleteFrom('artifacts').where('id', '=', 'art-sr1').execute();
     expect(await db.selectFrom('artifact_search').selectAll().execute()).toEqual([]);
+  });
+
+  it('startsWith is exact (case, no wildcards); likeContains escapes wildcards', async () => {
+    const at = now();
+    await db.insertInto('users').values(['MCP: keep', 'mcp: mine', 'MCPx keep', 'group_grant.add', 'groupXgrant.add'].map((name, i) => ({ id: `s${i}`, email: `s${i}@x.com`, name, status: 'active', is_instance_admin: 0, created_at: at }))).execute();
+    const pick = async (f: (col: Expression<string>) => RawBuilder<SqlBool>) =>
+      (await db.selectFrom('users').select('name').where((eb) => f(eb.ref('name'))).orderBy('name').execute()).map((r) => r.name);
+    expect(await pick((c) => startsWith(c, 'MCP: '))).toEqual(['MCP: keep']);
+    expect(await pick((c) => startsWith(c, 'group_grant.'))).toEqual(['group_grant.add']);
+    expect(await pick((c) => likeContains(c, 'p_g'))).toEqual(['group_grant.add']);
   });
 });

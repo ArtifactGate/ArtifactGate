@@ -24,7 +24,7 @@ Findings from the 2026-11-28 code review (security, data layer, interface/ops). 
 - [x] Compact JSON (`ag` pretty-prints). Described shared params. CLI flags, docs, SKILL.md, version pins (2026-11-28).
 
 ## 6. Data hygiene (P2/P3)
-- [ ] GC: sessions, auth_tokens. Migration: indexes. Audit `likePrefix`; `pruneOauth` exact case. GC purge re-check.
+- [x] GC: `pruneSessions` (absolute or idle expiry), `pruneAuthTokens`. `0022`: `rate_hits(at)`, `login_attempts(created_at)`, `audit_events(actor_id, at)`, `sessions(expires_at)` (checked on a MariaDB upgrade from 0021 in a fresh process). `startsWith` for the audit group filter and `pruneOauth`. GC purge: `lockRow` + re-check `deleted_at` in the transaction.
 
 ## 7. Dispatch scaling (P2)
 ## 8. S3 GC race (P2)

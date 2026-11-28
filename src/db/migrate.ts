@@ -22,9 +22,10 @@ import * as m0018 from './migrations/0018_public_links';
 import * as m0019 from './migrations/0019_multi_replica';
 import * as m0020 from './migrations/0020_artifact_views';
 import * as m0021 from './migrations/0021_upload_received';
+import * as m0022 from './migrations/0022_prune_indexes';
 
 // Static list so migrations survive bundling (no filesystem scan).
-const migrations: Record<string, Migration> = { '0001_core': m0001, '0002_auth': m0002, '0003_comments': m0003, '0004_tags': m0004, '0005_token_permission': m0005, '0006_passwords': m0006, '0007_groups': m0007, '0008_search_index': m0008, '0009_instance_settings': m0009, '0010_feedback_dispatches': m0010, '0011_project_archive': m0011, '0012_service_accounts': m0012, '0013_cli_logins': m0013, '0014_uploads': m0014, '0015_oauth': m0015, '0016_two_factor': m0016, '0017_agent_presence': m0017, '0018_public_links': m0018, '0019_multi_replica': m0019, '0020_artifact_views': m0020, '0021_upload_received': m0021 };
+const migrations: Record<string, Migration> = { '0001_core': m0001, '0002_auth': m0002, '0003_comments': m0003, '0004_tags': m0004, '0005_token_permission': m0005, '0006_passwords': m0006, '0007_groups': m0007, '0008_search_index': m0008, '0009_instance_settings': m0009, '0010_feedback_dispatches': m0010, '0011_project_archive': m0011, '0012_service_accounts': m0012, '0013_cli_logins': m0013, '0014_uploads': m0014, '0015_oauth': m0015, '0016_two_factor': m0016, '0017_agent_presence': m0017, '0018_public_links': m0018, '0019_multi_replica': m0019, '0020_artifact_views': m0020, '0021_upload_received': m0021, '0022_prune_indexes': m0022 };
 
 /**
  * `schema` (Postgres only): where Kysely's bookkeeping tables live. Needed when the connection uses a non-default

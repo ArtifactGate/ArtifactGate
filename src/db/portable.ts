@@ -50,3 +50,11 @@ export async function claimRow<R>(read: () => Promise<R | undefined>, write: (ro
 export function likeContains(col: Expression<string | null>, term: string): RawBuilder<SqlBool> {
   return sql<SqlBool>`lower(${col}) like ${`%${term.replace(/[!%_]/g, '!$&')}%`} escape '!'`;
 }
+
+/**
+ * `col` starts with `prefix`, exactly (no wildcards, same case), on every dialect: `substr(col, 1, n) = prefix`.
+ * Not `like 'prefix%'`: `_` in a prefix would match any character, and SQLite's LIKE ignores ASCII case.
+ */
+export function startsWith(col: Expression<string | null>, prefix: string): RawBuilder<SqlBool> {
+  return sql<SqlBool>`substr(${col}, 1, ${sql.lit([...prefix].length)}) = ${prefix}`;
+}

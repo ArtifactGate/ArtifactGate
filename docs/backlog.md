@@ -23,8 +23,8 @@ Open items, prioritised. Done list: [roadmap.md](roadmap.md). Tick items in the 
 - [x] P1 Non-ASCII search loads every visible artifact's body: SQL pre-filter, bounded rows
 - [x] P1 `storeFiles` writes every file at once: bounded concurrency; staged commit doesn't re-PUT stored content
 - [x] P1 MCP output size: `read_artifact_file` `max_bytes`/`offset`, `get_artifact` reads only text entries, `limit`/`cursor` on list tools, compact JSON
-- [ ] P2 GC prunes expired `sessions` and spent/expired `auth_tokens`
-- [ ] P2 Indexes: `rate_hits(at)`, `login_attempts(created_at)`, `audit_events(actor_id, at)`
+- [x] P2 GC prunes expired `sessions` and spent/expired `auth_tokens`
+- [x] P2 Indexes: `rate_hits(at)`, `login_attempts(created_at)`, `audit_events(actor_id, at)`, `sessions(expires_at)`
 - [ ] P2 Queued-feedback hint and `claim_dispatch` scale with the instance: dispatches first, then batch-authorize
 - [ ] P2 S3 GC delete race (HEAD then DELETE): re-check references right before deleting
 - [ ] P2 `ag`: request timeout; raw buffers (no triple copy); bounded file reads
@@ -33,8 +33,8 @@ Open items, prioritised. Done list: [roadmap.md](roadmap.md). Tick items in the 
 - [ ] P2 Server actions log the error object (stack), not only the message
 - [ ] P2 App-host download: `CSP: sandbox` on the response
 - [ ] P2 Password reset revokes API tokens too
-- [ ] P3 Escaped `LIKE` prefix for the audit group filter; exact-case `MCP: ` prefix in `pruneOauth`
-- [ ] P3 GC purge re-checks `deleted_at < cutoff` in the DELETE
+- [x] P3 Exact prefix match (`startsWith`) for the audit group filter and `pruneOauth`
+- [x] P3 GC purge re-checks `deleted_at < cutoff` in the DELETE
 - [ ] P3 `CONTENT_DOMAIN` must not equal or be a parent of the app host
 - [ ] P3 Tests: fixed sleeps in e2e / `cli-watch` / lock waits; e2e for staged upload, diff, dispatch, OAuth consent
 - [ ] P3 MCP: real server version, `capabilities.tools` from the registered tools, described shared parameters

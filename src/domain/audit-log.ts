@@ -5,6 +5,7 @@ import type { Actor, Ctx } from './ctx';
 import { requireEntityAdmin } from './entities';
 import { Forbidden, InvalidInput } from './errors';
 import { artifactPath, projectPath } from './locate';
+import { startsWith } from '@/db/portable';
 
 /** Action groups for the filter; an action belongs to the first group whose prefix it starts with. */
 export const AUDIT_GROUPS = {
@@ -97,7 +98,7 @@ function query(ctx: Ctx, scope: AuditScope, f: AuditFilter) {
   }
   if (f.group) {
     const prefixes = AUDIT_GROUPS[f.group].prefixes;
-    q = q.where((eb) => eb.or(prefixes.map((p) => eb('ev.action', 'like', `${p}%`))));
+    q = q.where((eb) => eb.or(prefixes.map((p) => startsWith(eb.ref('ev.action'), p))));
   }
   const email = f.actorEmail?.trim().toLowerCase();
   if (email) {
