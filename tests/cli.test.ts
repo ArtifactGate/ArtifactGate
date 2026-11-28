@@ -85,6 +85,23 @@ describe('ag cli', () => {
     expect((await ag(['list', 'acme', '--offset', '-1'])).code).toBe(2);
   });
 
+  it('a server that never answers times out (--timeout / AG_TIMEOUT) instead of hanging', async () => {
+    let err = '';
+    const hang = (_url: string, init: RequestInit) => new Promise<Response>((_, reject) => {
+      init.signal?.addEventListener('abort', () => reject(init.signal!.reason), { once: true });
+    });
+    const run = (args: string[], env: Record<string, string> = {}) => main(args, {
+      fetch: hang, env: { AG_URL: 'http://localhost:3000', AG_TOKEN: token, ...env },
+      stdout: () => {}, stderr: (t: string) => { err += t; }, readConfig: async () => ({}),
+    });
+    expect(await run(['entities', '--timeout', '0.05'])).toBe(1);
+    expect(err).toMatch(/timed out after 0\.05 s waiting for http:\/\/localhost:3000\/mcp \(raise it with --timeout or AG_TIMEOUT\)/);
+    err = '';
+    expect(await run(['entities'], { AG_TIMEOUT: '0.05' })).toBe(1);
+    expect(err).toMatch(/timed out after 0\.05 s/);
+    expect(await run(['entities', '--timeout', 'soon'])).toBe(2);
+  });
+
   it('publishes a markdown file and updates it', async () => {
     const md = path.join(dir, 'plan.md');
     await fs.writeFile(md, '# one');

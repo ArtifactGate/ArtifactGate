@@ -15,7 +15,7 @@ import { parseArgs } from 'node:util';
 
 // Bump whenever this file changes (date; a second change that day: 2026-11-24.2). The server reports the version it
 // ships (capabilities → clients.ag), so older copies know to update; tests/client-versions.test.ts enforces the bump.
-export const VERSION = '2026-11-28';
+export const VERSION = '2026-11-28.2';
 
 /** a newer than b, for versions like 2026-11-24 or 2026-11-24.2 (missing → never newer). */
 export function isNewer(a, b) {
@@ -101,6 +101,7 @@ Usage: ag <command> [args] [options]
 Connection: --url/--token, else AG_URL/AG_TOKEN, else a profile (--profile, AG_PROFILE, or the default one)
 in ~/.config/artifactgate/config.json, written by "ag login". Tokens go in that file (mode 600), or in the
 OS keychain with --keychain (macOS Keychain, or secret-tool on Linux). The old {"url", "token"} file still works.
+Each request waits at most 120 s (--timeout s, or AG_TIMEOUT).
 Output is JSON on stdout; notes (more results, queued feedback) on stderr. Exit codes: 0 ok, 1 server/tool
 error, 2 usage error.
 A single file must be UTF-8 .html/.md/.txt; a directory is sent whole (dotfiles and node_modules skipped).
@@ -113,7 +114,7 @@ const OPTIONS = {
   message: { type: 'string', short: 'm' }, version: { type: 'string' }, out: { type: 'string' }, expect: { type: 'string' },
   unresolved: { type: 'boolean' }, quote: { type: 'string' }, region: { type: 'string' }, file: { type: 'string' }, reopen: { type: 'boolean' },
   artifact: { type: 'string' }, status: { type: 'string' }, lease: { type: 'string' },
-  limit: { type: 'string' }, offset: { type: 'string' }, 'max-bytes': { type: 'string' }, archived: { type: 'boolean' }, help: { type: 'boolean', short: 'h' },
+  limit: { type: 'string' }, offset: { type: 'string' }, timeout: { type: 'string' }, 'max-bytes': { type: 'string' }, archived: { type: 'boolean' }, help: { type: 'boolean', short: 'h' },
   staged: { type: 'boolean' }, partial: { type: 'boolean' }, remove: { type: 'string', multiple: true }, interval: { type: 'string' }, quiet: { type: 'string' }, all: { type: 'boolean' }, profile: { type: 'string' }, scope: { type: 'string' }, keychain: { type: 'boolean' }, 'no-browser': { type: 'boolean' }, print: { type: 'boolean' },
 };
 const AGENTS = ['claude', 'codex', 'cursor'];
@@ -223,13 +224,14 @@ async function walk(root, rel = '', skipped = []) {
 
 /**
  * A .html/.md/.txt file becomes `content`; any other single file (image, PDF, video, archive, …) becomes a `file`
- * artifact; a directory becomes `files[]`. Bytes travel as base64 so they are stored exactly.
+ * artifact; a directory becomes `files[]`. Files hold raw bytes (`data`); `wire` turns them into base64 only for an
+ * inline request, so a staged upload never holds a base64 copy.
  */
 async function readBody(p, warn = () => {}) {
   const st = await fs.stat(p).catch(() => { throw new Usage(`no such file or directory: ${p}`); });
   if (!st.isDirectory()) {
     if (!SINGLE.test(p)) {
-      return { kind: 'file', body: { files: [{ path: path.basename(p), content: (await fs.readFile(p)).toString('base64'), encoding: 'base64' }] } };
+      return { kind: 'file', body: { files: [{ path: path.basename(p), data: await fs.readFile(p) }] } };
     }
     let content;
     try {
@@ -242,7 +244,7 @@ async function readBody(p, warn = () => {}) {
   const skipped = [];
   const names = await walk(p, '', skipped);
   if (skipped.length) warn(`skipped ${skipped.length} symlink(s), not followed: ${skipped.slice(0, 5).join(', ')}${skipped.length > 5 ? ', …' : ''}`);
-  const files = await Promise.all(names.map(async (n) => ({ path: n, content: (await fs.readFile(path.join(p, n))).toString('base64'), encoding: 'base64' })));
+  const files = await mapLimit(names, READ_CONCURRENCY, async (n) => ({ path: n, data: await fs.readFile(path.join(p, n)) }));
   return { kind: names.includes('index.md') && !names.includes('index.html') ? 'markdown' : 'html', body: { files } };
 }
 
@@ -257,6 +259,22 @@ const paging = (o) => ({ limit: int(o.limit, 'limit'), offset: nonneg(o.offset, 
 /** The server answers compact JSON (tokens); people read it indented. */
 const pretty = (text) => { try { return JSON.stringify(JSON.parse(text), null, 2); } catch { return text; } };
 const READ_CHUNK = 2 * 1024 * 1024; // ag read --out: bytes per call (a reply carries them as base64 or text)
+const READ_CONCURRENCY = 16; // a directory's files read at once (thousands at once → EMFILE)
+const TIMEOUT_S = 120; // per request, unless --timeout / AG_TIMEOUT
+/** `Promise.all(items.map(fn))` with at most `limit` in flight, in order. */
+async function mapLimit(items, limit, fn) {
+  const out = new Array(items.length);
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (next < items.length) { const i = next++; out[i] = await fn(items[i], i); }
+  }));
+  return out;
+}
+/** Request arguments as sent inline: raw `data` files become base64 here, once. */
+const wire = (args) => (args.files ? { ...args, files: args.files.map((f) => (f.data ? { path: f.path, content: f.data.toString('base64'), encoding: 'base64' } : f)) } : args);
+const sizeOf = (args) => (args.files
+  ? args.files.reduce((n, f) => n + (f.data ? f.data.length : Buffer.byteLength(f.content, f.encoding === 'base64' ? 'base64' : 'utf8')), 0)
+  : Buffer.byteLength(args.content ?? ''));
 const need = (v, what) => {
   if (!v) throw new Usage(`missing ${what}`);
   return v;
@@ -424,25 +442,30 @@ export async function main(argv, io = {}) {
     url = String(url).replace(/\/+$/, '');
     // A bad header value makes fetch throw with the whole header in the message: check first, never echo it.
     if (typeof token !== 'string' || !/^[\x21-\x7e]+$/.test(token)) throw new Usage('token contains invalid characters (check for line breaks or quotes)');
-    return { url, token, source };
+    const t = o.timeout ?? env.AG_TIMEOUT;
+    const seconds = t === undefined ? TIMEOUT_S : Number(t);
+    if (!Number.isFinite(seconds) || seconds <= 0) throw new Usage('--timeout / AG_TIMEOUT must be a number of seconds');
+    return { url, token, source, timeoutMs: seconds * 1000 };
   }
 
-  async function mcp({ url, token }, rpc) {
+  async function mcp({ url, token, timeoutMs = TIMEOUT_S * 1000 }, rpc) {
     let res;
+    let text;
     try {
       res = await doFetch(`${url}/mcp`, {
-        method: 'POST',
+        method: 'POST', signal: AbortSignal.timeout(timeoutMs),
         redirect: 'error', // never resend the token elsewhere; a POST can't survive a redirect anyway
         headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
         body: JSON.stringify({ jsonrpc: '2.0', id: 1, ...rpc }),
       });
+      text = await res.text();
     } catch (e) {
+      if (e?.name === 'TimeoutError') throw new Failure(`timed out after ${timeoutMs / 1000} s waiting for ${url}/mcp (raise it with --timeout or AG_TIMEOUT)`);
       throw new Failure(`cannot reach ${url}/mcp: ${e.cause?.code ?? e.cause?.message ?? e.message} (redirects are not followed: set AG_URL to the final https URL)`);
     }
     if (res.status === 401) throw new Failure('unauthorized: the server rejected the token (check AG_TOKEN; it may be revoked or expired)');
     if (res.status === 429) throw new Failure(`rate limited by the server: try again in ${res.headers.get('retry-after') ?? 'a few'} s`);
     if (res.status === 413) throw new Failure('request body too large: the server limits upload size (MAX_UPLOAD_BYTES)');
-    const text = await res.text();
     let msg;
     try {
       msg = JSON.parse(text);
@@ -480,7 +503,7 @@ export async function main(argv, io = {}) {
       const kind = update ? (await tool(conn, 'get_artifact', { artifact_id: args.artifact_id })).kind : args.kind;
       files = [{ path: kind === 'file' ? args.path : kind === 'markdown' ? 'index.md' : 'index.html', content: args.content, encoding: 'utf8' }];
     }
-    const bytes = files.map((f) => ({ path: f.path, data: Buffer.from(f.content, f.encoding === 'base64' ? 'base64' : 'utf8') }));
+    const bytes = files.map((f) => ({ path: f.path, data: f.data ?? Buffer.from(f.content, f.encoding === 'base64' ? 'base64' : 'utf8') }));
     const declared = bytes.map((f) => ({ path: f.path, sha256: crypto.createHash('sha256').update(f.data).digest('hex'), size: f.data.length }));
     const beginArgs = { ...(update ? { artifact_id: rest.artifact_id, message: rest.message, expected_version: rest.expected_version, partial: rest.partial, remove: rest.remove } : rest), files: declared };
     // Same request → same key: rerunning the command after a lost answer resumes (or returns) the same upload.
@@ -496,19 +519,20 @@ export async function main(argv, io = {}) {
       for (let attempt = 1; ; attempt++) {
         try {
           res = await doFetch(`${conn.url}/api/uploads/${encodeURIComponent(begin.upload_id)}/files/${m.sha256}`, {
-            method: 'PUT', redirect: 'error', body: data,
+            method: 'PUT', redirect: 'error', body: data, signal: AbortSignal.timeout(conn.timeoutMs ?? TIMEOUT_S * 1000),
             headers: { authorization: `Bearer ${conn.token}`, 'content-type': 'application/octet-stream', 'content-length': String(data.length) },
           });
         } catch (e) {
           if (attempt < 3) { await new Promise((r) => setTimeout(r, 500 * attempt)); continue; }
-          throw new Failure(`upload of ${m.path} failed: ${e.cause?.code ?? e.message}`);
+          throw new Failure(`upload of ${m.path} failed: ${e?.name === 'TimeoutError' ? `timed out after ${(conn.timeoutMs ?? TIMEOUT_S * 1000) / 1000} s (raise it with --timeout or AG_TIMEOUT)` : e.cause?.code ?? e.message}`);
         }
         if ((res.status >= 500 || res.status === 429) && attempt < 3) { await new Promise((r) => setTimeout(r, 500 * attempt)); continue; }
         break;
       }
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
-        throw new Failure(`upload of ${m.path} failed: ${err.error ?? `HTTP ${res.status}`}`);
+        const why = typeof err.error === 'string' ? err.error : err.error?.message ?? `HTTP ${res.status}`;
+        throw new Failure(`upload of ${m.path} failed: ${why}`);
       }
       sent++;
     }
@@ -685,15 +709,14 @@ export async function main(argv, io = {}) {
           const data = await fs.readFile(v.abs).catch(() => null);
           if (!data) continue;
           const sha = crypto.createHash('sha256').update(data).digest('hex');
-          if (remote.get(k) !== sha) files.push({ key: k, sha, file: { path: v.rel, content: data.toString('base64'), encoding: 'base64' } });
+          if (remote.get(k) !== sha) files.push({ key: k, sha, file: { path: v.rel, data } });
         }
         const remove = dir ? [...remote.keys()].filter((k) => !snap.has(k)) : [];
         if (!files.length && !remove.length) return;
         const args = {
           artifact_id: id, files: files.map((f) => f.file), partial: true, ...(remove.length ? { remove } : {}), ...(o.message ? { message: o.message } : {}),
         };
-        const size = files.reduce((n, f) => n + Buffer.byteLength(f.file.content, 'base64'), 0);
-        const out = size > STAGED_OVER ? await staged(conn, args, true) : await tool(conn, 'update_artifact', args);
+        const out = sizeOf(args) > STAGED_OVER ? await staged(conn, args, true) : await tool(conn, 'update_artifact', wire(args));
         for (const f of files) remote.set(f.key, f.sha);
         for (const r of remove) remote.delete(r);
         stdout(`${JSON.stringify({ version: out.version, sent: files.map((f) => f.file.path), removed: remove })}\n`);
@@ -850,7 +873,7 @@ export async function main(argv, io = {}) {
         if (o.kind && o.kind !== 'html' && o.kind !== 'markdown' && o.kind !== 'file') throw new Usage('--kind must be html, markdown or file');
         let { kind, body } = await readBody(src, (m) => stderr(`ag: ${m}\n`));
         if (o.kind === 'file' && body.content !== undefined) { // e.g. a .txt or .html kept as a file, not a page
-          body = { files: [{ path: path.basename(src), content: Buffer.from(body.content).toString('base64'), encoding: 'base64' }] };
+          body = { files: [{ path: path.basename(src), data: Buffer.from(body.content) }] };
           kind = 'file';
         }
         call = ['publish_artifact', {
@@ -868,7 +891,7 @@ export async function main(argv, io = {}) {
           ({ body } = await readBody(src, (m) => stderr(`ag: ${m}\n`)));
           if (body.content !== undefined) {
             // --partial: one file replaces (or adds) the path with its own name, not the entry page.
-            if (o.partial) body = { files: [{ path: path.basename(src), content: Buffer.from(body.content).toString('base64'), encoding: 'base64' }] };
+            if (o.partial) body = { files: [{ path: path.basename(src), data: Buffer.from(body.content) }] };
             // A text file sent as content carries its own name, so a file artifact keeps the right name and type.
             else body.path = path.basename(src);
           }
@@ -964,7 +987,7 @@ export async function main(argv, io = {}) {
 
     if (call && (call[0] === 'publish_artifact' || call[0] === 'update_artifact')) {
       const args = call[1];
-      const size = args.files ? args.files.reduce((n, f) => n + Buffer.byteLength(f.content, f.encoding === 'base64' ? 'base64' : 'utf8'), 0) : Buffer.byteLength(args.content ?? '');
+      const size = sizeOf(args);
       if ((o.staged || size > STAGED_OVER) && (args.files || args.content !== undefined)) { // a remove-only update has nothing to stage
         try {
           const out = await staged(await connection(o), args, call[0] === 'update_artifact');
@@ -994,7 +1017,7 @@ export async function main(argv, io = {}) {
       stdout(`${JSON.stringify({ path: f.path, content_type: f.content_type, size: f.size, written: o.out })}\n`);
       return 0;
     }
-    const rpc = call ? { method: 'tools/call', params: { name: call[0], arguments: call[1] } } : { method: 'tools/list', params: {} };
+    const rpc = call ? { method: 'tools/call', params: { name: call[0], arguments: wire(call[1]) } } : { method: 'tools/list', params: {} };
     const msg = await mcp(await connection(o), rpc);
     if (!call) {
       stdout(`${JSON.stringify(msg.result.tools.map(({ name, description, inputSchema }) => ({ name, description, inputSchema })), null, 2)}\n`);

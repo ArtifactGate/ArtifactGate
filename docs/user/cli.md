@@ -76,7 +76,7 @@ The token is never printed. Prefer a profile or the env var over `--token` (flag
 ## Output and exit codes
 
 - Success: the tool's JSON on stdout, exit **0**. `read --out` writes the raw file and prints a short summary.
-- Server or tool refusal (bad token, `not_found`, `forbidden`, `invalid_input`, network): message on stderr, exit **1**. Redirects are not followed: point `AG_URL` at the final https URL.
+- Server or tool refusal (bad token, `not_found`, `forbidden`, `invalid_input`, network): message on stderr, exit **1**. Redirects are not followed: point `AG_URL` at the final https URL. Each request gives up after 120 s (`--timeout <seconds>` or `AG_TIMEOUT`), so a stalled server never hangs an agent's shell.
 - Wrong usage (unknown command, missing argument): message on stderr, exit **2**.
 
 `not_found` means missing **or** not shared with you.

@@ -32,6 +32,9 @@ Findings from the 2026-11-28 code review (security, data layer, interface/ops). 
 ## 8. S3 GC race (P2)
 - [x] Re-checking references before the DELETE alone leaves a gap (put before DELETE, commit after the check). Protocol instead: GC marks (`blob_deletions`, `0023`), re-checks, keeps bytes, deletes, re-checks, writes back if used; publishers re-write marked contents after commit (`keepStored`). Only for `racyDelete` stores (S3); local disk and Azure delete atomically. Both orders tested; each half mutation-checked.
 ## 9. CLI robustness (P2)
+- [x] `--timeout` / `AG_TIMEOUT` (default 120 s) on MCP calls and upload PUTs; clear "timed out" message.
+- [x] Files carry raw `data`; `wire()` base64-encodes only inline requests (a staged upload never holds a base64 copy); directory reads 16 at a time.
+- [x] Upload errors print the server's message, not `[object Object]`.
 ## 10. Image / Helm / CI (P2)
 ## 11. Small hardening (P2/P3): action logging, download CSP, reset revokes tokens, CONTENT_DOMAIN check
 ## 12. Tests and code health (P3)
