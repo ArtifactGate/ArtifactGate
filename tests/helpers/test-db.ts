@@ -62,10 +62,37 @@ export async function testDb(): Promise<{ db: Kysely<DB>; cleanup: () => Promise
 type MysqlTestDb = { name: string; url: string; db: Kysely<DB>; admin: mysql.Connection };
 const idle: MysqlTestDb[] = [];
 
+/**
+ * Pool databases are named `t_<created, seconds base36>_<random>`. Vitest ends its workers without `beforeExit`, so
+ * the drop below rarely runs; left alone, thousands of leftovers pile up and every information_schema query (Kysely's
+ * migrator runs several) slows to seconds. So each worker first drops `t_` databases over an hour old, and the
+ * old-style `t_<12 hex>` ones, which carry no date.
+ */
+const STALE_MS = 3600_000;
+let swept: Promise<void> | undefined;
+/** In the background on its own connection: a big backlog must not hold up (or time out) the test that started it. */
+async function dropStaleMysqlDbs(uri: string): Promise<void> {
+  const admin = await mysql.createConnection({ uri });
+  try {
+    await dropStale(admin);
+  } finally {
+    await admin.end();
+  }
+}
+async function dropStale(admin: mysql.Connection): Promise<void> {
+  const [rows] = await admin.query("select schema_name as n from information_schema.schemata where schema_name like 't\\_%'");
+  for (const { n } of rows as { n: string }[]) {
+    const m = /^t_([0-9a-z]+)_[0-9a-f]+$/.exec(n);
+    const legacy = /^t_[0-9a-f]{12}$/.test(n);
+    if (legacy || (m && Date.now() - parseInt(m[1], 36) * 1000 > STALE_MS)) await admin.query(`drop database if exists \`${n}\``).catch(() => {});
+  }
+}
+
 async function freshMysqlDb(): Promise<MysqlTestDb> {
   const base = new URL(process.env.TEST_DATABASE_URL!);
-  const name = `t_${crypto.randomBytes(6).toString('hex')}`;
+  const name = `t_${Math.floor(Date.now() / 1000).toString(36)}_${crypto.randomBytes(4).toString('hex')}`;
   const admin = await mysql.createConnection({ uri: base.toString(), multipleStatements: true });
+  swept ??= dropStaleMysqlDbs(base.toString()).catch(() => {}); // best effort
   await admin.query(`create database ${name} character set utf8mb4 collate utf8mb4_bin`);
   const u = new URL(base);
   u.pathname = `/${name}`;
