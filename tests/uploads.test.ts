@@ -11,7 +11,7 @@ import { handleMcp } from '@/mcp/http';
 import { handleUploadPut } from '@/mcp/upload-http';
 import { createApiToken } from '@/auth/tokens';
 import { publishArtifact, readArtifactFile, updateArtifact } from '@/domain/artifacts';
-import { beginUpload, claimUpload, commitHook, isCommitted } from '@/domain/uploads';
+import { beginUpload, claimUpload, commitHook, isCommitted, putUploadFile } from '@/domain/uploads';
 import { runGc } from '@/jobs/gc';
 import { main } from '../cli/ag.mjs';
 import { seed, testCtx } from './helpers/seed';
@@ -122,6 +122,14 @@ describe('staged uploads', () => {
     // A new artifact: everything is "missing", even content the server holds elsewhere.
     const b = json(await call(c, 'begin_upload', { entity: 'acme', title: 'Probe', kind: 'file', files: [{ path: 's.txt', sha256: sha(secret), size: secret.length }] }));
     expect(b.missing).toHaveLength(1);
+    // Committing without sending it must not take the other artifact's bytes from the shared store.
+    expect(err(await call(c, 'commit_upload', { upload_id: b.upload_id }))).toMatch(/not uploaded yet: s\.txt/);
+    // A lied size for content the store holds is refused the same way, even once sent as declared elsewhere.
+    const lie = json(await call(c, 'begin_upload', { entity: 'acme', title: 'Probe2', kind: 'file', files: [{ path: 's.txt', sha256: sha(secret), size: 1 }] }));
+    expect(err(await call(c, 'commit_upload', { upload_id: lie.upload_id }))).toMatch(/not uploaded yet/);
+    // Once actually sent, the same upload commits (and a retried begin no longer lists it as missing).
+    expect(json(await call(c, 'upload_file', { upload_id: b.upload_id, sha256: sha(secret), content: Buffer.from(secret).toString('base64') })).size).toBe(secret.length);
+    expect(json(await call(c, 'commit_upload', { upload_id: b.upload_id })).artifact_id).toBeTruthy();
     // Own artifact: its content is skipped, and a wrong size for it is refused.
     const mine = await publishArtifact(ctx, { userId: 'm' }, { entityId: 'acme', title: 'Mine', kind: 'html', files: [{ path: 'index.html', content: '<p>x</p>', encoding: 'utf8' }] });
     expect(err(await call(c, 'begin_upload', { artifact_id: mine.artifact.id, files: [{ path: 'index.html', sha256: sha('<p>x</p>'), size: 0 }] }))).toMatch(/this content is 8 bytes, not 0/);
@@ -133,7 +141,7 @@ describe('staged uploads', () => {
     const m = { userId: 'm' };
     const begin = (body: string, key?: string) => beginUpload(ctx, m, { target: { mode: 'update', artifactId: mine.artifact.id, kind: 'markdown' }, request: { artifact_id: mine.artifact.id, body }, files: declare({ 'index.md': body }), idempotencyKey: key });
     const up = await begin('# b');
-    await ctx.blobs.put(new TextEncoder().encode('# b'));
+    await putUploadFile(ctx, m, { uploadId: up.uploadId, sha256: sha('# b'), bytes: new TextEncoder().encode('# b') });
     const claim = await claimUpload(ctx, m, up.uploadId);
     if ('done' in claim) throw new Error('unexpected');
     await updateArtifact(ctx, m, { artifactId: mine.artifact.id, files: claim.files, onCommit: commitHook(up.uploadId) });

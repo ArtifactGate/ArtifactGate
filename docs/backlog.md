@@ -18,7 +18,7 @@ Open items, prioritised. Done list: [roadmap.md](roadmap.md). Tick items in the 
 - [ ] P3 Signed image (cosign) — skipped for now: keyless leaks the private repo name to Sigstore
 
 ### Review 2026-11-28 ([plan](plans/2026-11-28-review-fixes-plan.md))
-- [ ] P1 Staged upload commit reads any blob in the store: accept only received or own-artifact shas, real size = declared
+- [x] P1 Staged upload commit reads any blob in the store: accept only received or own-artifact shas, real size = declared
 - [ ] P1 Single-user mode: probe the real listen port (`PORT`), refuse on port mismatch / inside a container
 - [ ] P1 Non-ASCII search loads every visible artifact's body: SQL pre-filter, bounded rows
 - [ ] P1 `storeFiles` writes every file at once: bounded concurrency; staged commit doesn't re-PUT stored content

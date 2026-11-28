@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import type { Transaction } from 'kysely';
 import { isUniqueViolation } from '@/db/errors';
+import { insertIfAbsent } from '@/db/portable';
 import type { DB } from '@/db/types';
 import { requireEntityCreator, requireRole } from './access';
 import type { FileInput, OnCommit } from './artifacts';
@@ -82,13 +83,19 @@ async function knownSizes(ctx: Ctx, t: UploadTarget): Promise<Map<string, number
   return new Map(rows.map((r) => [r.blob_sha256, Number(r.size)]));
 }
 
-async function missingOf(ctx: Ctx, t: UploadTarget, files: StagedFile[]): Promise<StagedFile[]> {
+/** Contents already sent to this upload (PUT / upload_file). */
+async function receivedShas(ctx: Ctx, uploadId: string): Promise<Set<string>> {
+  const rows = await ctx.db.selectFrom('upload_received').select('sha256').where('upload_id', '=', uploadId).execute();
+  return new Set(rows.map((r) => r.sha256));
+}
+
+async function missingOf(ctx: Ctx, t: UploadTarget, files: StagedFile[], received = new Set<string>()): Promise<StagedFile[]> {
   const known = await knownSizes(ctx, t);
   for (const f of files) {
     const size = known.get(f.sha256);
     if (size !== undefined && size !== f.size) throw new InvalidInput(`file ${f.path}: this content is ${size} bytes, not ${f.size}`, 'files');
   }
-  return files.filter((f) => !known.has(f.sha256));
+  return files.filter((f) => !known.has(f.sha256) && !received.has(f.sha256));
 }
 
 export async function beginUpload(
@@ -109,7 +116,7 @@ export async function beginUpload(
       if (old.status === 'open' && Date.parse(old.expires_at) <= now) {
         await ctx.db.deleteFrom('uploads').where('id', '=', old.id).where('status', '=', 'open').execute(); // expired: start over under the same key
       } else {
-        return { uploadId: old.id, missing: old.status === 'open' ? await missingOf(ctx, input.target, JSON.parse(old.files)) : [], expiresAt: old.expires_at, reused: true };
+        return { uploadId: old.id, missing: old.status === 'open' ? await missingOf(ctx, input.target, JSON.parse(old.files), await receivedShas(ctx, old.id)) : [], expiresAt: old.expires_at, reused: true };
       }
     }
   }
@@ -156,6 +163,7 @@ export async function putUploadFile(ctx: Ctx, actor: Actor, input: { uploadId: s
   const actual = crypto.createHash('sha256').update(input.bytes).digest('hex');
   if (actual !== sha) throw new InvalidInput(`content hashes to ${actual}, not ${sha}`, 'sha256');
   await ctx.blobs.put(input.bytes);
+  await insertIfAbsent(ctx.db, ctx.db.insertInto('upload_received').values({ upload_id: input.uploadId, sha256: sha }), ['upload_id', 'sha256']);
   return { sha256: sha, size };
 }
 
@@ -184,15 +192,19 @@ export async function claimUpload(ctx: Ctx, actor: Actor, uploadId: string): Pro
   try {
     // Claimed first, read after: a losing concurrent commit never reads the files. Each content once, real sizes
     // counted against the cap (sizes were declared; contents of the artifact's own versions were never re-sent).
+    // Only contents this upload received, or the target's own (same size): the store is shared by every tenant, so
+    // taking any sha it holds would hand out other artifacts' bytes to whoever knows (or guesses) their hash.
     const staged = JSON.parse(u.files) as StagedFile[];
+    const [received, known] = await Promise.all([receivedShas(ctx, u.id), knownSizes(ctx, target)]);
     const bytesOf = new Map<string, Uint8Array | null>();
     let total = 0;
     const files: FileInput[] = [];
     const missing: string[] = [];
     for (const f of staged) {
+      if (!received.has(f.sha256) && known.get(f.sha256) !== f.size) { missing.push(f.path); continue; }
       if (!bytesOf.has(f.sha256)) bytesOf.set(f.sha256, await ctx.blobs.get(f.sha256));
       const bytes = bytesOf.get(f.sha256);
-      if (!bytes) { missing.push(f.path); continue; }
+      if (!bytes || bytes.byteLength !== f.size) { missing.push(f.path); continue; }
       total += bytes.byteLength;
       if (total > ctx.config.maxUploadBytes) throw new InvalidInput(`upload is over ${ctx.config.maxUploadBytes} bytes`, 'files');
       files.push({ path: f.path, bytes });
