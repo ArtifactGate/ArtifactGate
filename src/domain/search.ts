@@ -33,6 +33,13 @@ export type OmniSearchResult = {
 const WORD_SPLIT = /[\s\-_/.,:;()[\]"'“”‘’]+/;
 const isAscii = (s: string) => [...s].every((c) => c.charCodeAt(0) < 128);
 
+/** Longest run of ASCII characters with a letter or digit in it (≥ 2 long), for a SQL pre-filter; else null. */
+export function asciiRun(s: string): string | null {
+  const best = (s.match(/[\x00-\x7f]+/g) ?? []).map((r) => r.trim()).filter((r) => r.length >= 2 && /[a-z0-9]/i.test(r))
+    .sort((a, b) => b.length - a.length)[0];
+  return best ?? null;
+}
+
 async function inChunks<T, R>(ids: T[], fn: (chunk: T[]) => Promise<R[]>, size = 400): Promise<R[]> {
   const out: R[] = [];
   for (let i = 0; i < ids.length; i += size) out.push(...(await fn(ids.slice(i, i + size))));
@@ -113,22 +120,24 @@ export async function searchArtifactBodies(ctx: Ctx, artifactIds: string[], quer
 
   await ensureSearchIndexed(ctx, artifactIds);
   const qLower = q.toLowerCase();
+  // SQL LIKE folds case the same way on every dialect only for ASCII (SQLite's lower() leaves the rest alone), so a
+  // query with other letters is matched in JS. The longest ASCII word run still narrows the rows in SQL (a body that
+  // contains the query contains it); without one, rows come in small chunks and are dropped as soon as they're read,
+  // so memory stays bounded however many artifacts the caller may see.
   const ascii = isAscii(qLower);
+  const prefilter = ascii ? qLower : asciiRun(qLower);
+  const chunkSize = prefilter ? 400 : 50;
 
-  const rows = await inChunks(artifactIds, (chunk) => {
+  for (let i = 0; i < artifactIds.length; i += chunkSize) {
     let dbq = ctx.db.selectFrom('artifact_search')
       .select(['artifact_id', 'body_text'])
-      .where('artifact_id', 'in', chunk);
-    if (ascii) {
-      dbq = dbq.where((eb) => likeContains(eb.ref('body_text'), qLower));
+      .where('artifact_id', 'in', artifactIds.slice(i, i + chunkSize));
+    if (prefilter) dbq = dbq.where((eb) => likeContains(eb.ref('body_text'), prefilter));
+    for (const r of await dbq.execute()) {
+      if (!ascii && !r.body_text.toLowerCase().includes(qLower)) continue;
+      const snippet = buildSnippet(r.body_text, q);
+      if (snippet) out.set(r.artifact_id, snippet);
     }
-    return dbq.execute();
-  });
-
-  for (const r of rows) {
-    if (!ascii && !r.body_text.toLowerCase().includes(qLower)) continue;
-    const snippet = buildSnippet(r.body_text, q);
-    if (snippet) out.set(r.artifact_id, snippet);
   }
   return out;
 }

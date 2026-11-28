@@ -12,7 +12,7 @@ Findings from the 2026-11-28 code review (security, data layer, interface/ops). 
 - [x] Docs: Host-rewriting tunnels defeat the check.
 
 ## 3. Search memory (P1)
-- [ ] Non-ASCII queries: SQL `LIKE` on the query as is (lower case; DB-side case folding varies, JS re-checks) OR on longest ASCII run; rows bounded.
+- [x] Non-ASCII queries: SQL `LIKE` on the longest ASCII word run (`asciiRun`), JS re-checks; no run → chunks of 50 rows dropped as read.
 
 ## 4. storeFiles concurrency (P1)
 - [ ] `mapLimit` helper (16); staged commit refreshes instead of re-PUT.

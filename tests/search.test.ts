@@ -3,7 +3,7 @@ import { deleteArtifact, publishArtifact, restoreArtifact, updateArtifact } from
 import type { Ctx } from '@/domain/ctx';
 import { createEntity, addEntityMember } from '@/domain/entities';
 import { createProject } from '@/domain/projects';
-import { omniSearch, rankTitleMatch } from '@/domain/search';
+import { asciiRun, omniSearch, rankTitleMatch } from '@/domain/search';
 import { seed, testCtx } from './helpers/seed';
 
 let ctx: Ctx;
@@ -153,5 +153,19 @@ describe('omniSearch', () => {
 
     // Literal backslash and SQL wildcard characters must not match unrelated content.
     expect(await omniSearch(ctx, A('guest'), { q: 'does_not_exist' })).toEqual([]);
+  });
+
+  it('non-ASCII queries: ASCII run pre-filters in SQL; pure non-ASCII is read in small chunks; matches across chunks', async () => {
+    expect(asciiRun('café crème')).toBe('caf');
+    expect(asciiRun('übersicht_node\\main')).toBe('bersicht_node\\main');
+    expect(asciiRun('日本 語')).toBeNull();
+    expect(asciiRun('é x')).toBeNull(); // single letters don't narrow anything
+    const eid = await entityId('acme');
+    for (let i = 0; i < 120; i++) {
+      const body = i === 7 ? 'Menu: CAFÉ Crème brûlée' : i === 101 ? '東京の日本語ドキュメント' : `filler ${i} café`;
+      await publishArtifact(ctx, A('ea'), { entityId: eid, title: `Doc ${i}`, kind: 'markdown', files: md(body) });
+    }
+    expect((await omniSearch(ctx, A('ea'), { q: 'café crème' })).map((r) => r.title)).toEqual(['Doc 7']);
+    expect((await omniSearch(ctx, A('ea'), { q: '日本語' })).map((r) => r.title)).toEqual(['Doc 101']);
   });
 });

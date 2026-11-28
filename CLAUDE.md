@@ -161,7 +161,7 @@ Next.js (App Router) + TypeScript, Tailwind v4 + shadcn/ui (Radix base, zinc neu
 
 ## Search
 - Index: `artifact_search` table (`0008_search_index`, `artifact_id` -> current `version_id`, normalized `body_text` extracted by `src/content/search-text.ts` from `.html`/`.htm`/`.md`/`.txt` using `visibleText`/`renderMarkdownBody`, capped at 200 KB). Upserted inside `publishArtifact` / `updateArtifact`, plus lazy backfill in `ensureSearchIndexed`.
-- Querying: `src/domain/search.ts` (`omniSearch`, `searchArtifactBodies`, `rankTitleMatch`) authorizes candidates through `listEntities`/`listProjects`/`listArtifacts` first (never leaks hidden/deleted items), uses escaped `LIKE` for ASCII and JS `.toLowerCase().includes` for Unicode, and ranks 5 tiers strictly: exact title/slug (1) -> title prefix (2) -> title word-prefix (3) -> title substring (4) -> content match (5).
+- Querying: `src/domain/search.ts` (`omniSearch`, `searchArtifactBodies`, `rankTitleMatch`) authorizes candidates through `listEntities`/`listProjects`/`listArtifacts` first (never leaks hidden/deleted items), uses escaped `LIKE` for ASCII and JS `.toLowerCase().includes` for Unicode (pre-filtered in SQL by the query's longest ASCII run, `asciiRun`; rows read chunk by chunk, never all at once), and ranks 5 tiers strictly: exact title/slug (1) -> title prefix (2) -> title word-prefix (3) -> title substring (4) -> content match (5).
 - Surfaces: global `⌘K` / `Ctrl+K` palette (`src/web/omni-search.tsx` -> `GET /api/search`), `/e/<slug>` search bar, and the `search` MCP tool.
 
 
