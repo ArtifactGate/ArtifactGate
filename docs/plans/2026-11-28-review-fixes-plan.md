@@ -49,5 +49,6 @@ Findings from the 2026-11-28 code review (security, data layer, interface/ops). 
 - [x] e2e: token dialog waits for the refresh ("revoked" row) instead of 500 ms; new: staged upload over raw PUT + diff page, dispatch round trip (panel → claim → done), OAuth consent → code → token → /mcp. 12/12, twice.
 
 - [x] `src/web/actions/` (shared, content, sharing, account; `index.ts` keeps every `@/web/actions` import working); `useLivePulse` out of `comments.tsx`, with an in-flight guard.
+- [x] MCP server version from package.json; `capabilities.tools` = `FAMILIES` whose tools/params are registered (adds `staged_upload`, `paged_lists`, `partial_reads`).
 
 ## Review notes

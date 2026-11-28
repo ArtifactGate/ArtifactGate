@@ -129,6 +129,8 @@ describe('mcp tools', () => {
     expect(p).toMatchObject({ project: 'launch-plan', name: 'Launch Plan', url: 'http://localhost:3000/e/acme/p/launch-plan' });
 
     const caps = json(await call(c, 'capabilities', {}));
+    expect(caps.tools).toEqual(['comments', 'feedback_dispatch', 'tags', 'search', 'version_diff', 'expected_version', 'partial_update', 'staged_upload', 'paged_lists', 'partial_reads']);
+    expect((c.getServerVersion() as { version: string }).version).toBe((await import('../package.json')).default.version);
     expect(caps).toMatchObject({ max_upload_bytes: ctx.config.maxUploadBytes, rate_limits: { publishes_per_minute_per_user: 30 } });
     expect(Object.keys(caps.kinds)).toEqual(['html', 'markdown', 'file']);
     expect(caps.tools).toContain('version_diff');

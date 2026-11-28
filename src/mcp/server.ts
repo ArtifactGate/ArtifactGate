@@ -16,6 +16,7 @@ import { createProject, listProjects, renameProject, resolveProject, setProjectA
 import { LIMITS, limitsFor } from '@/ops/rate-limit';
 import { omniSearch } from '@/domain/search';
 import { clientVersions } from '@/content/downloads';
+import pkg from '../../package.json';
 import { artifactOfCall, notePresence } from '@/domain/presence';
 
 const fileSchema = z.object({
@@ -137,14 +138,34 @@ export function feedbackHint(ctx: Ctx, actor: Actor, now = Date.now()): Promise<
 const ago = (ms: number) => (ms < 3_600_000 ? `${Math.max(1, Math.round(ms / 60_000))} min ago` : ms < 172_800_000 ? `${Math.round(ms / 3_600_000)} h ago` : `${Math.round(ms / 86_400_000)} days ago`);
 export const forgetFeedbackHints = (ctx: Ctx) => hintCache.delete(ctx);
 
+/**
+ * Feature families `capabilities` advertises, each backed by the tools (or `tool.parameter`s) that provide it: a family
+ * is listed only while all of them are registered, so the list can't drift from the tools.
+ */
+const FAMILIES: Record<string, string[]> = {
+  comments: ['list_comments', 'add_comment', 'reply_comment', 'resolve_comment'],
+  feedback_dispatch: ['list_dispatches', 'claim_dispatch', 'complete_dispatch'],
+  tags: ['set_tags'],
+  search: ['search'],
+  version_diff: ['diff_versions'],
+  expected_version: ['update_artifact.expected_version'],
+  partial_update: ['update_artifact.partial', 'update_artifact.remove'],
+  staged_upload: ['begin_upload', 'upload_file', 'commit_upload'],
+  paged_lists: ['list_artifacts.offset', 'list_projects.offset', 'list_versions.offset', 'list_comments.offset'],
+  partial_reads: ['read_artifact_file.offset', 'read_artifact_file.max_bytes'],
+};
+
 export function buildMcpServer(ctx: Ctx, actor: Actor): McpServer {
-  const server = new McpServer({ name: 'artifactgate', version: '0.1.0' });
+  const server = new McpServer({ name: 'artifactgate', version: pkg.version });
+  /** Every registered tool → its parameter names (for `capabilities`). */
+  const registered = new Map<string, Set<string>>();
   const outcomeOf = (r: Result) => (r.isError ? (/^([a-z_]+):/.exec(r.content[0]?.text ?? '')?.[1] ?? 'error') : 'ok');
   // Every tool call: a span named after the tool and a counter by outcome (no-ops unless OpenTelemetry is on).
   // Successful replies also carry a short note when review feedback is queued for this agent (feedbackHint).
   const registerTool = server.registerTool.bind(server);
-  server.registerTool = ((name: string, config: unknown, handler: (...a: unknown[]) => Promise<Result>) =>
-    registerTool(name, config as never, (async (...a: unknown[]) => inSpan(`mcp ${name}`, { 'mcp.tool': name }, async () => {
+  server.registerTool = ((name: string, config: unknown, handler: (...a: unknown[]) => Promise<Result>) => {
+    registered.set(name, new Set(Object.keys((config as { inputSchema?: object }).inputSchema ?? {})));
+    return registerTool(name, config as never, (async (...a: unknown[]) => inSpan(`mcp ${name}`, { 'mcp.tool': name }, async () => {
       const r = await handler(...a);
       count('mcpCalls', { tool: name, outcome: outcomeOf(r) });
       if (r.isError) return r;
@@ -154,7 +175,8 @@ export function buildMcpServer(ctx: Ctx, actor: Actor): McpServer {
       if (NO_HINT.has(name)) return r;
       const hint = await feedbackHint(ctx, actor).catch((err) => { ctx.log.warn({ err }, 'feedback hint failed'); return null; });
       return hint ? { ...r, content: [...r.content, { type: 'text' as const, text: hint }] } : r;
-    }, (r) => (outcomeOf(r) === 'internal_error' ? 'internal_error' : null))) as never)) as typeof server.registerTool;
+    }, (r) => (outcomeOf(r) === 'internal_error' ? 'internal_error' : null))) as never);
+  }) as typeof server.registerTool;
 
   // Tool args are validated by each inputSchema (zod) inside the SDK before reaching here.
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -222,7 +244,10 @@ export function buildMcpServer(ctx: Ctx, actor: Actor): McpServer {
     max_upload_bytes: ctx.config.maxUploadBytes,
     kinds: { html: 'site with index.html', markdown: 'site with index.md', file: 'exactly one file of any type (images, PDF, audio, video in the browser; others as a download)' },
     rate_limits: { calls_per_minute_per_token: LIMITS.mcpPerToken.max, publishes_per_minute_per_user: LIMITS.publishPerUser.max },
-    tools: ['comments', 'feedback_dispatch', 'tags', 'search', 'version_diff', 'expected_version', 'partial_update'],
+    tools: Object.keys(FAMILIES).filter((f) => FAMILIES[f].every((t) => {
+      const [tool, param] = t.split('.');
+      return registered.get(tool) && (!param || registered.get(tool)!.has(param));
+    })),
     token: { scope: actor.tokenScope ?? null, entity_narrowed: !!actor.tokenEntityId, project_narrowed: !!actor.tokenProjectId },
     // Latest client files on this server: an older `ag` or skill should be downloaded again.
     clients: await clientVersions().then((v) => ({
