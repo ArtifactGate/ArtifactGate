@@ -36,7 +36,7 @@ Open items, prioritised. Done list: [roadmap.md](roadmap.md). Tick items in the 
 - [x] P3 Exact prefix match (`startsWith`) for the audit group filter and `pruneOauth`
 - [x] P3 GC purge re-checks `deleted_at < cutoff` in the DELETE
 - [x] P3 `CONTENT_DOMAIN` must not equal or be a parent of the app host
-- [ ] P3 Tests: fixed sleeps in e2e / `cli-watch` / lock waits; e2e for staged upload, diff, dispatch, OAuth consent
+- [x] P3 Tests: fixed sleeps in e2e / `cli-watch` / lock waits; e2e for staged upload, diff, dispatch, OAuth consent
 - [ ] P3 MCP: real server version, `capabilities.tools` from the registered tools, described shared parameters
 - [ ] P3 Split `src/web/actions.ts` and `src/web/comments.tsx`; pulse poll in-flight guard
 - [ ] P3 Pin `openid-client`, `jose`, MCP SDK exactly; take patch updates

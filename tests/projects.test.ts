@@ -4,6 +4,7 @@ import { deleteArtifact, moveArtifact, publishArtifact, restoreVersion, updateAr
 import { addComment } from '@/domain/comments';
 import { Conflict, Forbidden, InvalidInput, NotFound } from '@/domain/errors';
 import { getProject, renameProject, resolveProject, setProjectArchived } from '@/domain/projects';
+import { untilBlockedOrDone } from './helpers/lock-wait';
 import { seed, testCtx } from './helpers/seed';
 
 let ctx: Ctx;
@@ -105,7 +106,7 @@ describe.skipIf(process.env.TEST_DB_DIALECT !== 'postgres' && process.env.TEST_D
     await isLocked;
     const pub = publishArtifact(ctx, o, { entityId: 'e1', projectId: 'p1', title: 'late', kind: 'html', files: html('b') }).then(() => 'ok', (e: unknown) => e);
     const upd = updateArtifact(ctx, o, { artifactId: artifact.id, files: html('c') }).then(() => 'ok', (e: unknown) => e);
-    await new Promise((r) => setTimeout(r, 150));
+    await untilBlockedOrDone(ctx, Promise.all([pub, upd]));
     release();
     await archive;
     expect(await pub).toBeInstanceOf(Conflict);

@@ -44,5 +44,8 @@ Findings from the 2026-11-28 code review (security, data layer, interface/ops). 
 - [x] Every completed reset revokes API tokens (audit `tokensRevoked`). **Changes an earlier ruling** (test "a reset on an already verified account keeps its API tokens"): identities are still kept there; tokens now go.
 - [x] `contentDomainProblem`: refuses equal / parent / child of the app host at start (localhost and IPs exempt); siblings under one registrable domain need the public suffix list, so docs only.
 ## 12. Tests and code health (P3)
+- [x] `cli-watch`: waits on the CLI's output (it printed after the DB showed v2 — the MySQL flake), burst checked by content, settle = 3× a 250 ms quiet; 6/6 runs incl. under CPU load.
+- [x] Lock tests: `untilBlockedOrDone` (pg_stat_activity on Postgres; own process list on MySQL, no PROCESS privilege) instead of 150 ms sleeps; detects the block in ~110–170 ms.
+- [x] e2e: token dialog waits for the refresh ("revoked" row) instead of 500 ms; new: staged upload over raw PUT + diff page, dispatch round trip (panel → claim → done), OAuth consent → code → token → /mcp. 12/12, twice.
 
 ## Review notes

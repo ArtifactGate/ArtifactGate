@@ -9,6 +9,7 @@ import { Conflict, Forbidden } from '@/domain/errors';
 import { effectiveRole } from '@/domain/access';
 import type { Transaction } from 'kysely';
 import type { DB } from '@/db/types';
+import { untilBlockedOrDone } from './helpers/lock-wait';
 import { lockRow } from '@/db/lock';
 
 let cleanup: () => Promise<void>;
@@ -208,7 +209,7 @@ describe.skipIf(process.env.TEST_DB_DIALECT !== 'postgres' && process.env.TEST_D
     const other = ctx.db.transaction().execute(async (trx) => { await lock(trx); locked(); await held; });
     await isLocked;
     const result = under().then(() => 'ok', (e: unknown) => e);
-    await new Promise((r) => setTimeout(r, 150)); // the call under test is now blocked on the lock (or already done)
+    await untilBlockedOrDone(ctx, result); // the call under test is now blocked on the lock (or already done)
     release();
     await other;
     return result;
@@ -256,7 +257,7 @@ describe.skipIf(process.env.TEST_DB_DIALECT !== 'postgres' && process.env.TEST_D
     const other = ctx.db.transaction().execute(async (trx) => { await lockRow(trx, 'entities', 'e1'); locked(); await held; });
     await isLocked;
     const sync = ctx.db.transaction().execute((trx) => reconcileTarget(ctx, trx, { scope: 'entity', targetId: 'e1' })).then(() => { done = true; });
-    await new Promise((r) => setTimeout(r, 150));
+    await untilBlockedOrDone(ctx, sync);
     expect(done).toBe(false);
     release();
     await other;

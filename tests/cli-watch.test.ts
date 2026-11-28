@@ -46,11 +46,17 @@ async function until(check: () => Promise<boolean>, ms = 8000) {
   }
 }
 
+// Quiet window of the watcher, and how long a "nothing more happens" check waits: wide enough that a loaded machine
+// can't split a burst (saves 30 ms apart) or finish a scan after the check gave up.
+const QUIET = 250;
+const SETTLE = 3 * QUIET;
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
 function watch(args: string[]) {
   const ac = new AbortController();
   const out: string[] = [];
   const err: string[] = [];
-  const done = main(['watch', ...args, '--interval', '20', '--quiet', '80'], {
+  const done = main(['watch', ...args, '--interval', '20', '--quiet', String(QUIET)], {
     fetch: (url: string, init: RequestInit) => {
       const m = /\/api\/uploads\/([^/]+)\/files\/([0-9a-f]{64})$/.exec(new URL(url).pathname);
       return m ? handleUploadPut(ctx, new Request(url, init), decodeURIComponent(m[1]), m[2]) : handleMcp(ctx, new Request(url, init));
@@ -68,7 +74,7 @@ describe('ag watch', () => {
     await fs.writeFile(path.join(dir, 'Data.JSON'), '{"day":2}'); // another spelling of data.json: the same file
     const w = watch([id, dir, '-m', 'auto']);
     // Start: data.json differs, old.css isn't in the folder.
-    await until(async () => (await current(id)).version === 2);
+    await until(async () => w.out.length > 0); // printed once the server answered (the version lands just before)
     expect(await current(id)).toEqual({ version: 2, paths: ['data.json', 'index.html'] });
     expect(await read(id, 'data.json')).toBe('{"day":2}');
     expect(JSON.parse(w.out[0])).toEqual({ version: 2, sent: ['Data.JSON'], removed: ['old.css'] });
@@ -76,12 +82,11 @@ describe('ag watch', () => {
     // Three saves in a row, then quiet: one version with the last content.
     for (const day of [3, 4, 5]) {
       await fs.writeFile(path.join(dir, 'Data.JSON'), `{"day":${day}}`);
-      await new Promise((r) => setTimeout(r, 30));
+      await sleep(30);
     }
-    await until(async () => (await current(id)).version === 3);
-    await new Promise((r) => setTimeout(r, 300));
+    // The last content arrives in the next version: a split burst would have needed more than one.
+    await until(async () => (await read(id, 'data.json')) === '{"day":5}');
     expect((await current(id)).version).toBe(3);
-    expect(await read(id, 'data.json')).toBe('{"day":5}');
 
     // A new nested file, then a delete.
     await fs.mkdir(path.join(dir, 'notes'));
@@ -92,7 +97,7 @@ describe('ag watch', () => {
     const v = (await current(id)).version;
     // Touching a file without changing its bytes publishes nothing.
     await fs.writeFile(path.join(dir, 'index.html'), '<h1>daily</h1>');
-    await new Promise((r) => setTimeout(r, 300));
+    await sleep(SETTLE);
     expect((await current(id)).version).toBe(v);
     expect(await w.stop()).toBe(0);
     const versions = await ctx.db.selectFrom('versions').select('message').where('artifact_id', '=', id).where('number', '>', 1).execute();
@@ -104,13 +109,13 @@ describe('ag watch', () => {
     const file = path.join(dir, 'data.json');
     await fs.writeFile(file, '{"day":1}');
     const w = watch([id, file]);
-    await new Promise((r) => setTimeout(r, 200));
+    await sleep(SETTLE);
     expect((await current(id)).version).toBe(1); // already in step
     await fs.writeFile(file, '{"day":9}');
     await until(async () => (await current(id)).version === 2);
     expect(await current(id)).toEqual({ version: 2, paths: ['data.json', 'index.html', 'old.css'] });
     await fs.rm(file);
-    await new Promise((r) => setTimeout(r, 300));
+    await sleep(SETTLE);
     expect((await current(id)).version).toBe(2); // a deleted single file is not removed from the artifact
     expect(await w.stop()).toBe(0);
   });

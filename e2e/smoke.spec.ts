@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -159,12 +160,13 @@ test('tokens: Rotate shows the new token in a dialog, and the new one works whil
   expect(rotated).not.toBe(first);
   expect(await callAs(rotated)).toBe(200);
   expect(await callAs(first)).toBe(401);
-  await page.waitForTimeout(500);
+  // Behind the dialog the page refreshes (the old token's row then reads "revoked"): the dialog must survive that.
+  // The modal hides the page from the accessibility tree, hence includeHidden.
+  await expect(page.getByRole('row', { name: new RegExp(name), includeHidden: true }).filter({ hasText: 'revoked' })).toHaveCount(1);
   await expect(dialog).toBeVisible();
   await page.screenshot({ path: 'test-results/token-rotated.png' });
   await dialog.getByRole('button', { name: 'Close' }).click();
   await expect(dialog).toHaveCount(0);
-  // Behind the dialog the page refreshed: the old token's row now reads "revoked".
   await expect(page.getByRole('row', { name: new RegExp(name) }).filter({ hasText: 'revoked' })).toHaveCount(1);
 });
 
@@ -250,3 +252,87 @@ test('two-factor: password, then a code from the app, then signed in', async ({ 
   await expect(page).not.toHaveURL(/\/login/);
   await expect(page.getByRole('button', { name: /Account menu \(mfa@example.com\)/ })).toBeVisible();
 });
+
+test('staged upload over raw HTTP PUT → commit → the diff page shows what changed', async ({ page }) => {
+  const { appUrl, token } = state();
+  const first = await mcp('publish_artifact', { entity: 'acme', title: `Staged ${run}`, kind: 'markdown', content: '# Plan\n\nShip on Friday.\n' });
+  const body = Buffer.from('# Plan\n\nShip on Thursday.\n');
+  const sha256 = crypto.createHash('sha256').update(body).digest('hex');
+  const begin = await mcp('begin_upload', { artifact_id: first.artifact_id, files: [{ path: 'index.md', sha256, size: body.length }] });
+  expect(begin.missing.map((m: { sha256: string }) => m.sha256)).toEqual([sha256]);
+  const put = await fetch(begin.upload_url.replace('{sha256}', sha256), { method: 'PUT', body, headers: { authorization: `Bearer ${token}`, 'content-type': 'application/octet-stream' } });
+  expect(put.status).toBe(200);
+  const done = await mcp('commit_upload', { upload_id: begin.upload_id });
+  expect(done.version).toBe(2);
+  expect(new URL(begin.upload_url).origin).toBe(appUrl);
+
+  await signIn(page);
+  await page.goto(`${new URL(first.url).pathname}/diff?from=1&to=2&view=unified`);
+  await expect(page.getByText('Ship on Friday.')).toBeVisible();
+  await expect(page.getByText('Ship on Thursday.')).toBeVisible();
+});
+
+/** Opens the comments panel unless it already is (its open state can survive a reload). */
+async function openComments(page: Page) {
+  const box = page.getByRole('textbox', { name: 'New comment' });
+  await page.getByRole('button', { name: /Comments/ }).first().waitFor();
+  if (!(await box.isVisible())) await page.getByRole('button', { name: /Comments/ }).first().click();
+  await expect(box).toBeVisible();
+}
+
+test('feedback dispatch: queued from the comments panel → claimed by an agent → done clears it', async ({ page }) => {
+  const art = await mcp('publish_artifact', { entity: 'acme', title: `Dispatch ${run}`, kind: 'html', content: '<h1>Dispatch</h1>' });
+  await signIn(page);
+  await page.goto(art.url);
+  await openComments(page);
+  await page.getByRole('textbox', { name: 'New comment' }).fill('Please make the heading bigger.');
+  await page.getByRole('button', { name: 'Comment', exact: true }).click();
+  await page.getByRole('button', { name: /^Send to agent: thread by / }).click();
+  await page.getByRole('button', { name: 'Send to agent', exact: true }).click();
+  await expect(page.getByText('Queued for agent')).toBeVisible();
+
+  const claim = await mcp('claim_dispatch', { artifact_id: art.artifact_id, lease_seconds: 120 });
+  expect(claim.claimed).toBe(true);
+  expect(claim.threads.map((t: { body: string }) => t.body)).toContain('Please make the heading bigger.');
+  await page.reload();
+  await openComments(page);
+  await expect(page.getByText('Claimed by agent')).toBeVisible();
+
+  await mcp('complete_dispatch', { dispatch_id: claim.dispatch.dispatch_id, summary: 'Heading is bigger now.' });
+  await page.reload();
+  await openComments(page);
+  await expect(page.getByText('Please make the heading bigger.')).toBeVisible();
+  await expect(page.getByText(/Claimed by agent|Queued for agent/)).toHaveCount(0);
+});
+
+test('MCP sign-in (OAuth): the consent page names the app; Connect hands the app a code that buys a working token', async ({ page }) => {
+  const { appUrl } = state();
+  const redirect = 'http://127.0.0.1:61999/callback';
+  const client = await (await fetch(`${appUrl}/oauth/register`, {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ client_name: `E2E Agent ${run}`, redirect_uris: [redirect] }),
+  })).json();
+  const verifier = crypto.randomBytes(32).toString('base64url');
+  const challenge = crypto.createHash('sha256').update(verifier).digest('base64url');
+  const q = new URLSearchParams({ client_id: client.client_id, redirect_uri: redirect, response_type: 'code', code_challenge: challenge, code_challenge_method: 'S256', state: 'st', resource: `${appUrl}/mcp` });
+
+  let callback: URL | undefined;
+  await page.route(`${redirect}**`, async (route) => { callback = new URL(route.request().url()); await route.fulfill({ body: 'ok' }); });
+  await signIn(page);
+  await page.goto(`/oauth/authorize?${q}`);
+  await expect(page.getByText(`Connect “E2E Agent ${run}”?`)).toBeVisible();
+  await page.getByRole('button', { name: 'Connect' }).click();
+  await expect.poll(() => callback?.searchParams.get('state')).toBe('st');
+
+  const tokenRes = await fetch(`${appUrl}/oauth/token`, {
+    method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ grant_type: 'authorization_code', code: callback!.searchParams.get('code')!, code_verifier: verifier, client_id: client.client_id, redirect_uri: redirect }).toString(),
+  });
+  const { access_token: access } = await tokenRes.json();
+  expect(access).toMatch(/^ag_/);
+  const call = await fetch(`${appUrl}/mcp`, {
+    method: 'POST', headers: { authorization: `Bearer ${access}`, 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'list_entities', arguments: {} } }),
+  });
+  expect(call.status).toBe(200);
+});
+
