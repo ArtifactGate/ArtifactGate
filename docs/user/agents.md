@@ -109,6 +109,8 @@ The skill teaches an agent when to publish, to update instead of re-publishing, 
 | Codex | `unzip artifactgate.skill -d ~/.codex/skills` |
 | Others | Any skills folder the agent reads, or paste `SKILL.md` into its instructions file (`AGENTS.md`, `.cursor/rules/…`) |
 
+**Skills over MCP.** The MCP server also serves the skill itself (the MCP Skills extension, `skill://artifactgate/SKILL.md`, with the same two files as the package). An agent that supports the extension loads the skill from the server once you've connected it, so you don't need the download and the skill always matches the server's version. At the time of writing, Claude Code (`/artifactgate:artifactgate`, asks you to approve each version), Claude connectors and VS Code Copilot support it, all in beta. Agents that don't support it see nothing new: use the downloads above. The extension is still a beta standard, so this may change.
+
 ## Review loop
 
 1. The agent publishes; you open the link and comment (select text to pin a comment to it).

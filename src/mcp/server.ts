@@ -18,6 +18,7 @@ import { omniSearch } from '@/domain/search';
 import { clientVersions } from '@/content/downloads';
 import pkg from '../../package.json';
 import { artifactOfCall, notePresence } from '@/domain/presence';
+import { attachSkills } from './skills';
 
 const fileSchema = z.object({
   path: z.string().describe('Relative path, e.g. index.html or assets/app.css'),
@@ -157,6 +158,7 @@ const FAMILIES: Record<string, string[]> = {
 
 export function buildMcpServer(ctx: Ctx, actor: Actor): McpServer {
   const server = new McpServer({ name: 'artifactgate', version: pkg.version });
+  attachSkills(server); // the agent skill over the MCP Skills extension
   /** Every registered tool → its parameter names (for `capabilities`). */
   const registered = new Map<string, Set<string>>();
   const outcomeOf = (r: Result) => (r.isError ? (/^([a-z_]+):/.exec(r.content[0]?.text ?? '')?.[1] ?? 'error') : 'ok');

@@ -10,6 +10,7 @@ Open items, prioritised. Done list: [roadmap.md](roadmap.md). Tick items in the 
 
 ### Agents
 - [ ] P3 WebMCP tools in the viewer
+- [ ] P3 Move to MCP TypeScript SDK v2 (`@modelcontextprotocol/server`) and its `ext/skills`, replacing our hand-written Skills extension handlers ([plan](plans/2026-11-30-skills-over-mcp-plan.md)). **Only after the feature is stable:** the Skills extension spec has left Beta and the SDK's skills API is no longer experimental (as of 2026-11-30, both still are).
 
 ### Sharing / auth
 - [ ] P3 Per-entity sign-in providers
@@ -25,7 +26,7 @@ Open items, prioritised. Done list: [roadmap.md](roadmap.md). Tick items in the 
 
 ## Done
 Ship: several replicas (leased jobs, shared rate limits), health/ready, multi-arch image, rate limits, CI, Helm chart, e2e smoke, backup/restore, SBOM + provenance, OpenTelemetry, MySQL/MariaDB, Google Cloud Storage + Azure Blob storage.
-Agents: `.skill` package (SKILL.md + ag.mjs) and public downloads, presence in the viewer, queued-feedback hint in every tool reply, send feedback to agent, more MCP tools, `expected_version`, staged uploads, MCP OAuth, `ag login`/`connect`.
+Agents: `.skill` package (SKILL.md + ag.mjs) and public downloads, skill served over MCP (SEP-2640), presence in the viewer, queued-feedback hint in every tool reply, send feedback to agent, more MCP tools, `expected_version`, staged uploads, MCP OAuth, `ag login`/`connect`.
 Artifacts: file types (image/PDF/media), version download, restore, file-level diff, `fetch()` of data files, partial update, lower-case paths, linked local files (`ag watch`), git export (`ag export`).
 Viewer: per-view analytics (Views page), comment drafts, live comments, activity tab, image region comments, resolve all, theme toggle, pages menu + deep links, toolbar collapsed by default.
 Sharing: public read-only links, single-user mode, per-artifact shares, project rename/archive, comment filters, service accounts, TOTP 2FA, S3 storage, integrity check.

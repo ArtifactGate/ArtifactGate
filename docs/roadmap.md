@@ -38,6 +38,7 @@ What's done and what's next. Open items: [backlog.md](backlog.md). Plans: [plans
 - Several replicas: leased background jobs, rate limits in the database
 - Per-view analytics (Views page)
 - Review 2026-11-28 fixes: security, limits, storage race, read-only image, flakes ([plan](plans/2026-11-28-review-fixes-plan.md))
+- Skills over MCP: the agent skill served from `/mcp` (SEP-2640, beta; [plan](plans/2026-11-30-skills-over-mcp-plan.md))
 
 ## Review notes
 Old per-feature review notes (tests, rulings, deferred minors) up to 2026-11-23: `git show e416514:docs/roadmap.md`. New ones: one line per feature here.
