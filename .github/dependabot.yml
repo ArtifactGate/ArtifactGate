@@ -12,6 +12,14 @@ updates:
   - package-ecosystem: docker-compose
     directory: /
     schedule: { interval: weekly }
+    # MySQL/MariaDB stay on their LTS line (MySQL 9.7, MariaDB 12.3): patches and
+    # digests only. Moving to the next LTS is a manual edit here, in the compose
+    # files and in ci.yml's test-mysql matrix (tests/ci.test.ts checks they match).
+    ignore:
+      - dependency-name: mysql
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+      - dependency-name: mariadb
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
     groups: { compose-images: { patterns: ["*"] } }
   # npm deps and the "packageManager" pnpm pin (the Dockerfile installs that version).
   - package-ecosystem: npm
