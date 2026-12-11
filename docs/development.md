@@ -2,7 +2,7 @@
 
 Stack: Next.js (App Router) + TypeScript, Tailwind v4 + shadcn/ui, Kysely on Postgres, MySQL/MariaDB **and** SQLite, local content-addressed file store, `@modelcontextprotocol/sdk` at `/mcp`, Vitest. Contributor rules live in [`CLAUDE.md`](../CLAUDE.md).
 
-Node 26 LTS (`.nvmrc`), pnpm 9.
+Node 26 LTS (`.nvmrc`), pnpm 12 (pinned by `packageManager`; settings live in `pnpm-workspace.yaml`).
 
 ```sh
 pnpm dev                                          # http://localhost:3000
