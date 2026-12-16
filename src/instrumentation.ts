@@ -48,6 +48,10 @@ export async function register() {
 }
 
 async function startJobs(ctx: Awaited<ReturnType<typeof import('./runtime').getCtx>>) {
+  // Fetch SSO provider metadata now, not on the first sign-in click. Not awaited; never fails startup.
+  const { warmDiscovery } = await import('./auth/oidc');
+  void warmDiscovery(ctx);
+
   // Built-in User/Admin guides: first start creates them, later starts publish a new version when docs/ changed.
   const { seedBuiltinDocs } = await import('./jobs/builtin-docs');
   const { runOnce } = await import('./ops/jobs');

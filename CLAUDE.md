@@ -62,6 +62,7 @@ Next.js (App Router) + TypeScript, Tailwind v4 + shadcn/ui (Radix base, zinc neu
 - Versions and blobs are immutable.
 - Held to `~/Project/common-tech/tech-standard/security.md` + `auth-hardening.md`. Deliberate divergence from common-tech `postgres-client.md`: Kysely multi-dialect instead of raw `pg`.
 - OIDC (`src/auth/oidc.ts`, openid-client v6): `enableNonRepudiationChecks` is required — openid-client does not verify id_token signatures from the token endpoint by default.
+- SSO sign-in links render through `SsoLinks` (`src/web/ui.tsx`: spinner + "Redirecting to <IdP>…", `aria-busy`, other links ignore clicks, `pageshow` reset; common-tech `sso-loading-state.md`). `startJobs` calls `warmDiscovery` un-awaited (common-tech `startup-warmup.md`): never await it or let it throw.
 
 ## Auth
 - Layout (`src/auth/`): `idps.ts` (IdP records, secrets AES-256-GCM via HKDF of APP_SECRET), `oidc.ts` (openid-client flow), `admission.ts` (who may log in), `sessions.ts`, `tokens.ts` (agent bearer tokens).

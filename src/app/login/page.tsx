@@ -11,7 +11,7 @@ import { Separator } from '@/components/ui/separator';
 import { passwordLoginForm } from '@/web/auth-actions';
 import { AuthCard, Field } from '@/web/page';
 import { loginErrorMessage, optionalUser } from '@/web/session';
-import { AuthForm, KeepInput } from '@/web/ui';
+import { AuthForm, KeepInput, SsoLinks } from '@/web/ui';
 
 export const metadata: Metadata = { title: 'Sign in' };
 
@@ -51,11 +51,7 @@ export default async function LoginPage({ searchParams }: PageProps<'/login'>) {
       {passwords && idps.length > 0 && (
         <div className="flex items-center gap-3 text-xs text-muted-foreground"><Separator className="flex-1" />or<Separator className="flex-1" /></div>
       )}
-      {idps.map((i) => (
-        <Button key={i.id} variant="outline" className="w-full" asChild>
-          <a href={`/auth/login/${i.id}?returnTo=${encodeURIComponent(returnTo)}`}>Continue with {i.name}</a>
-        </Button>
-      ))}
+      <SsoLinks links={idps.map((i) => ({ id: i.id, name: i.name, href: `/auth/login/${i.id}?returnTo=${encodeURIComponent(returnTo)}` }))} />
       {!passwords && !idps.length && (
         <Alert variant="destructive"><AlertDescription>No way to sign in is configured yet. Set OIDC_ISSUER and OIDC_CLIENT_ID, or PASSWORD_PEPPER, then restart.</AlertDescription></Alert>
       )}

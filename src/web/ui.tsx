@@ -2,7 +2,7 @@
 
 import { useActionState, useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
-import { CheckIcon, CopyIcon } from 'lucide-react';
+import { CheckIcon, CopyIcon, Loader2Icon } from 'lucide-react';
 import { toast } from 'sonner';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -214,4 +214,35 @@ export function VersionSelect({ current, versions, base }: { current: number; ve
       </SelectContent>
     </Select>
   );
+}
+
+/**
+ * SSO sign-in links (common-tech tech-standard/sso-loading-state.md): the clicked one shows a spinner until the
+ * browser leaves for the provider, and every link ignores further clicks meanwhile (a second flow would fail the
+ * first one's state check). Plain links, so sign-in still works without JS. Back restores the page from bfcache
+ * busy: `pageshow` resets it. Modified clicks (new tab/window) leave this page as is, so they don't set busy.
+ */
+export function SsoLinks({ links }: { links: { id: string; name: string; href: string }[] }) {
+  const [busy, setBusy] = useState<string | null>(null);
+  useEffect(() => {
+    const reset = (e: PageTransitionEvent) => { if (e.persisted) setBusy(null); };
+    window.addEventListener('pageshow', reset);
+    return () => window.removeEventListener('pageshow', reset);
+  }, []);
+  return links.map((l) => (
+    <Button key={l.id} variant="outline" className="w-full aria-disabled:opacity-50" asChild>
+      <a
+        href={l.href}
+        aria-busy={busy === l.id}
+        aria-disabled={busy !== null}
+        onClick={(e) => {
+          if (busy !== null) return e.preventDefault();
+          if (e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) setBusy(l.id);
+        }}
+      >
+        {busy === l.id && <Loader2Icon className="animate-spin motion-reduce:animate-none" aria-hidden />}
+        {busy === l.id ? `Redirecting to ${l.name}…` : `Continue with ${l.name}`}
+      </a>
+    </Button>
+  ));
 }

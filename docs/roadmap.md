@@ -28,6 +28,7 @@ What's done and what's next. Open items: [backlog.md](backlog.md). Plans: [plans
 - Daily reports: `fetch()` of data files, partial update; viewer toolbar collapsed by default
 - Versioned `ag` CLI and skill (`ag version`, `capabilities.clients`)
 - Lower-case file paths (NFC; old versions still matched by any spelling)
+- SSO links show a spinner + "Redirecting to <IdP>…" until the browser leaves (`SsoLinks`); provider metadata fetched at startup in the background (`warmDiscovery`) — common-tech `sso-loading-state.md`, `startup-warmup.md`
 - MySQL 8.0+ / MariaDB 10.11+ (`DB_DIALECT=mysql`)
 - Storage: Google Cloud Storage (S3 driver) and Azure Blob (`STORAGE_DRIVER=azure`)
 - Local installs: single-user mode (`SINGLE_USER_EMAIL`) and linked local files (`ag watch`)

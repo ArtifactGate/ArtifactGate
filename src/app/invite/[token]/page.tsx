@@ -12,7 +12,7 @@ import { Separator } from '@/components/ui/separator';
 import { inviteAccountForm } from '@/web/auth-actions';
 import { AuthCard, Field } from '@/web/page';
 import { NewPasswordFields } from '@/web/password-fields';
-import { AuthForm } from '@/web/ui';
+import { AuthForm, SsoLinks } from '@/web/ui';
 import { optionalUser } from '@/web/session';
 
 export const metadata: Metadata = { title: 'Invitation' };
@@ -90,11 +90,7 @@ export default async function InvitePage({ params, searchParams }: PageProps<'/i
         </>
       ) : (
         <>
-          {idps.map((i) => (
-            <Button key={i.id} variant="outline" className="w-full" asChild>
-              <a href={`/auth/login/${i.id}?returnTo=${returnTo}`}>Continue with {i.name}</a>
-            </Button>
-          ))}
+          <SsoLinks links={idps.map((i) => ({ id: i.id, name: i.name, href: `/auth/login/${i.id}?returnTo=${returnTo}` }))} />
           {passwords && (
             <>
               <Button variant="outline" className="w-full" asChild><a href={`/login?returnTo=${returnTo}`}>Sign in with a password</a></Button>

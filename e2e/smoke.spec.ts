@@ -336,3 +336,13 @@ test('MCP sign-in (OAuth): the consent page names the app; Connect hands the app
   expect(call.status).toBe(200);
 });
 
+
+test('SSO link: spinner + "Redirecting to…" after the click, other links ignore clicks', async ({ page }) => {
+  // Abort the hop to the provider: the browser stays on /login (a pending navigation would block every locator).
+  await page.route('**/auth/login/**', (route) => route.abort('aborted'));
+  await page.goto('/login', { waitUntil: 'networkidle' }); // hydrated: a click before that is a plain link (no busy state)
+  await page.getByRole('link', { name: 'Continue with Stub' }).click();
+  const busy = page.getByRole('link', { name: 'Redirecting to Stub…' });
+  await expect(busy).toHaveAttribute('aria-busy', 'true');
+  await expect(busy).toHaveAttribute('aria-disabled', 'true');
+});

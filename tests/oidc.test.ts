@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { testCtx, seed } from './helpers/seed';
 import { startStubIdp } from './helpers/stub-idp';
 import { createIdp, updateIdp } from '@/auth/idps';
-import { beginLogin, completeLogin, LoginError, safeReturnTo } from '@/auth/oidc';
+import { beginLogin, completeLogin, LoginError, safeReturnTo, warmDiscovery } from '@/auth/oidc';
 import type { Ctx } from '@/domain/ctx';
 
 let cleanups: (() => Promise<void>)[] = [];
@@ -159,5 +159,23 @@ describe('oidc login', () => {
     const r = await beginLogin({ ...ctx, config: { ...ctx.config, appUrl: 'https://ag.example.com' } }, { idpId, returnTo: '/' });
     expect(r.attemptCookie).toContain('Secure');
     expect(new URL(r.redirectUrl).searchParams.get('redirect_uri')).toBe('https://ag.example.com/auth/callback');
+  });
+});
+
+describe('warmDiscovery', () => {
+  it('fetches provider metadata once so the first sign-in reuses it', async () => {
+    const { ctx, idp, idpId } = await setup();
+    await warmDiscovery(ctx);
+    expect(idp.hits['/.well-known/openid-configuration']).toBe(1);
+    await beginLogin(ctx, { idpId, returnTo: '/' });
+    expect(idp.hits['/.well-known/openid-configuration']).toBe(1);
+  });
+
+  it('never throws when a provider is down', async () => {
+    const { ctx, idp, idpId } = await setup();
+    cleanups = cleanups.filter((c) => c !== idp.close); // closed here; a second close would reject
+    await idp.close();
+    await expect(warmDiscovery(ctx)).resolves.toBeUndefined();
+    expect(await reason(beginLogin(ctx, { idpId, returnTo: '/' }))).toBe('provider'); // the failure wasn't cached as success
   });
 });

@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import * as client from 'openid-client';
-import { getIdpWithSecret } from '@/auth/idps';
+import { getIdpWithSecret, listIdps } from '@/auth/idps';
 import { jwksByIssuer } from '@/auth/jwks-cache';
 import { cookieHeader } from '@/auth/sessions';
 import type { Ctx } from '@/domain/ctx';
@@ -51,6 +51,22 @@ function serverMetadata(issuer: string): Promise<client.ServerMetadata> {
   return meta;
 }
 
+
+/**
+ * Startup warm-up (common-tech tech-standard/startup-warmup.md): fetch each enabled provider's metadata in the
+ * background so the first sign-in after a start doesn't wait on discovery. Never throws and is never awaited at
+ * startup; a failed lookup stays uncached, so the first real sign-in simply retries it.
+ */
+export async function warmDiscovery(ctx: Ctx): Promise<void> {
+  try {
+    const idps = await listIdps(ctx, { enabledOnly: true });
+    await Promise.all(idps.map((i) => serverMetadata(i.issuer).catch((e) => {
+      ctx.log.warn({ issuer: JSON.stringify(i.issuer), ...errInfo(e) }, 'oidc warm-up failed; the first sign-in retries');
+    })));
+  } catch (e) {
+    ctx.log.warn(errInfo(e), 'oidc warm-up skipped');
+  }
+}
 
 async function providerClient(ctx: Ctx, idpId: string) {
   const idp = await getIdpWithSecret(ctx, idpId);
