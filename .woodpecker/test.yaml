@@ -27,7 +27,7 @@ steps:
       - |
         docker build -q -t local/ci-artifactgate \
           --build-arg NODE=$$(cut -d. -f1 .nvmrc) \
-          --build-arg PLAYWRIGHT=$$(sed -n 's/.*"@playwright\/test": *"\([^"]*\)".*/\1/p' package.json) \
+          --build-arg PLAYWRIGHT=$$(sed -n 's|.*"@playwright/test": *"\([^"]*\)".*|\1|p' package.json) \
           - < .woodpecker/ci.Dockerfile
 
   test:
