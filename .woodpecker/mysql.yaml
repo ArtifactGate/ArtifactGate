@@ -19,14 +19,28 @@ services:
       MARIADB_ROOT_PASSWORD: root
 
 steps:
+  ci-image:
+    image: docker:cli
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    commands:
+      # Node major from .nvmrc, Playwright from the package.json pin; unchanged inputs = cache hit.
+      - |
+        docker build -q -t local/ci-artifactgate \
+          --build-arg NODE=$$(cut -d. -f1 .nvmrc) \
+          --build-arg PLAYWRIGHT=$$(sed -n 's/.*"@playwright\/test": *"\([^"]*\)".*/\1/p' package.json) \
+          - < .woodpecker/ci.Dockerfile
+
   test:
-    image: node:26-trixie
+    image: local/ci-artifactgate   # built by ci-image from .woodpecker/ci.Dockerfile
+    depends_on: [ci-image]
     environment:
+      npm_config_store_dir: /pnpm-store/store
       TEST_DB_DIALECT: mysql
       TEST_DATABASE_URL: mysql://artifactgate:artifactgate@db:3306/artifactgate_test
+    volumes:
+      - woodpecker-pnpm-store:/pnpm-store   # pnpm package store, shared by every repo (Trusted → Volumes)
     commands:
-      # mysqldump/mysql run the backup round trip (Debian's client is MariaDB's; src/jobs/backup.ts handles both).
-      - apt-get update -qq && apt-get install -y -qq default-mysql-client >/dev/null
       - corepack enable
       - pnpm install --frozen-lockfile
       - for i in $(seq 60); do mysqladmin ping -h db -uroot -proot --silent && break; sleep 2; done
