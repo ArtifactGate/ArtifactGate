@@ -7,6 +7,8 @@ ARG PLAYWRIGHT
 ARG HELM_VERSION=v4.3.3
 ARG HELM_SHA256=6cdf79e68da335e67f615c89c9ff090ff4733dbfef5ee8fd5f93ffbdd7460656
 ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
+# Node >= 25 no longer bundles corepack; the steps run `corepack enable` for package.json's pnpm pin.
+RUN npm install -g --silent corepack
 # pg_dump (Postgres backup test), mysqldump/mysql (MySQL backup round trip; Debian's is MariaDB's client)
 RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends postgresql-client default-mysql-client \
  && rm -rf /var/lib/apt/lists/*
