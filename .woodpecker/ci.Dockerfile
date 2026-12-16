@@ -10,6 +10,8 @@ ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
 # Node >= 25 no longer bundles corepack; the steps run `corepack enable` for package.json's pnpm pin.
 RUN npm install -g --silent corepack
 # pg_dump (Postgres backup test), mysqldump/mysql (MySQL backup round trip; Debian's is MariaDB's client)
+# MariaDB's client verifies server certificates by default; CI's MySQL 9 service has a self-signed one.
+RUN mkdir -p /etc/mysql/conf.d && printf '[client]\nssl-verify-server-cert=off\n' > /etc/mysql/conf.d/ci-client.cnf
 RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends postgresql-client default-mysql-client \
  && rm -rf /var/lib/apt/lists/*
 RUN curl -fsSLo /tmp/helm.tgz "https://get.helm.sh/helm-${HELM_VERSION}-linux-amd64.tar.gz" \

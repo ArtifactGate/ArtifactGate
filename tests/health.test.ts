@@ -17,7 +17,8 @@ describe('readiness', () => {
     expect(await readiness(ctx)).toEqual({ ok: true, checks: { database: true, storage: true } });
   });
 
-  it('reports a storage folder that cannot be written', async () => {
+  // Root ignores the folder's mode, so the check can't fail there (Woodpecker CI steps run as root).
+  it.skipIf(process.getuid?.() === 0)('reports a storage folder that cannot be written', async () => {
     fs.chmodSync(blobDir, 0o500);
     try {
       expect(await readiness(ctx)).toEqual({ ok: false, checks: { database: true, storage: false } });
