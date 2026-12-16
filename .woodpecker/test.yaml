@@ -1,0 +1,41 @@
+# Woodpecker CI (tower, http://ci.turing.lan) — replaced .github/workflows/ci.yml job `test` (2026-12-16).
+# lint, typecheck, the suite on SQLite and on Postgres, next build, Playwright smoke, helm chart tests.
+# Service images must equal the docker-compose.*.yml pins Dependabot bumps (tests/ci.test.ts).
+when:
+  - event: [push, manual]
+    branch: main
+  - event: pull_request
+
+services:
+  postgres:
+    image: postgres:17-alpine@sha256:526f86d93c6ea08fd3f1fe5605650cacc781b2c6013169a0ad8f42c7d3d84f32
+    environment:
+      POSTGRES_USER: artifactgate
+      POSTGRES_PASSWORD: artifactgate
+      POSTGRES_DB: artifactgate_test
+  azurite:
+    # Open-source Azure Storage emulator: tests/azure-storage.test.ts checks the Azure driver against it.
+    image: mcr.microsoft.com/azure-storage/azurite:3.38.0@sha256:c26024d62bf4a5b88a40968afd217234c00e1fc9a4790dc6105d1ca7979f6eec
+
+steps:
+  test:
+    image: node:26-trixie   # .nvmrc line; Debian for Playwright's --with-deps
+    environment:
+      AZURITE_BLOB_URL: http://azurite:10000/devstoreaccount1
+      HELM_VERSION: v4.3.3
+      HELM_SHA256: 6cdf79e68da335e67f615c89c9ff090ff4733dbfef5ee8fd5f93ffbdd7460656
+    commands:
+      # pg_dump for the Postgres backup test; helm is required in CI (tests/helm.test.ts).
+      - apt-get update -qq && apt-get install -y -qq postgresql-client >/dev/null
+      - curl -fsSLo /tmp/helm.tgz "https://get.helm.sh/helm-$${HELM_VERSION}-linux-amd64.tar.gz"
+      - echo "$${HELM_SHA256}  /tmp/helm.tgz" | sha256sum -c - && tar -xzf /tmp/helm.tgz -C /usr/local/bin --strip-components=1 linux-amd64/helm
+      - corepack enable
+      - pnpm install --frozen-lockfile
+      - pnpm lint
+      - pnpm typecheck
+      - pnpm test
+      - for i in $(seq 30); do pg_isready -q -h postgres -U artifactgate && break; sleep 2; done
+      - TEST_DB_DIALECT=postgres TEST_DATABASE_URL=postgres://artifactgate:artifactgate@postgres:5432/artifactgate_test pnpm exec vitest run
+      - pnpm build   # needs no runtime config (route handlers opt out of build-time prerendering)
+      - pnpm exec playwright install --with-deps chromium
+      - pnpm e2e

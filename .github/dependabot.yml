@@ -1,20 +1,16 @@
 version: 2
 updates:
-  - package-ecosystem: github-actions
-    directory: /
-    schedule: { interval: weekly }
-    groups: { actions: { patterns: ["*"] } }
   - package-ecosystem: docker
     directory: /
-    schedule: { interval: weekly }
+    schedule: { interval: weekly, time: "09:00", timezone: Asia/Jakarta }  # tower CI is off 20:00–07:00
     ignore: [{ dependency-name: node, update-types: ["version-update:semver-major"] }]
     groups: { base-images: { patterns: ["*"] } }
   - package-ecosystem: docker-compose
     directory: /
-    schedule: { interval: weekly }
+    schedule: { interval: weekly, time: "09:00", timezone: Asia/Jakarta }  # tower CI is off 20:00–07:00
     # MySQL/MariaDB stay on their LTS line (MySQL 9.7, MariaDB 12.3): patches and
     # digests only. Moving to the next LTS is a manual edit here, in the compose
-    # files and in ci.yml's test-mysql matrix (tests/ci.test.ts checks they match).
+    # files and in .woodpecker/mysql.yaml's matrix (tests/ci.test.ts checks they match).
     ignore:
       - dependency-name: mysql
         update-types: ["version-update:semver-major", "version-update:semver-minor"]
@@ -24,7 +20,7 @@ updates:
   # npm deps and the "packageManager" pnpm pin (the Dockerfile installs that version).
   - package-ecosystem: npm
     directory: /
-    schedule: { interval: weekly }
+    schedule: { interval: weekly, time: "09:00", timezone: Asia/Jakarta }  # tower CI is off 20:00–07:00
     open-pull-requests-limit: 5
     groups:
       minor-and-patch: { update-types: ["minor", "patch"] }

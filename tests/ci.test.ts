@@ -2,20 +2,25 @@ import { describe, expect, it } from 'vitest';
 import fs from 'node:fs';
 
 const read = (f: string) => fs.readFileSync(f, 'utf8');
+// CI runs on Woodpecker (.woodpecker/): test.yaml (SQLite, Postgres, build, e2e), mysql.yaml (MySQL + MariaDB matrix),
+// image.yaml (publish after both).
+const testCi = () => read('.woodpecker/test.yaml');
+const mysqlCi = () => read('.woodpecker/mysql.yaml');
+const imageCi = () => read('.woodpecker/image.yaml');
 
 describe('CI and image pins', () => {
   it("CI's Postgres service uses the same pinned image as docker-compose.postgres.yml (the one Dependabot bumps)", () => {
-    const ci = read('.github/workflows/ci.yml').match(/image:\s*(postgres:\S+)/)?.[1];
+    const ci = testCi().match(/image:\s*(postgres:\S+)/)?.[1];
     const compose = read('docker-compose.postgres.yml').match(/image:\s*(postgres:\S+)/)?.[1];
     expect(ci).toMatch(/@sha256:[0-9a-f]{64}$/);
     expect(ci).toBe(compose);
   });
 
-  it.each([['mysql', 'docker-compose.mysql.yml'], ['mariadb', 'docker-compose.mariadb.yml'], ['mcr.microsoft.com/azure-storage/azurite', 'docker-compose.azurite.yml']])("CI's %s service uses the same pinned image as %s", (name, file) => {
-    const re = new RegExp(`image:\\s*(${name.replaceAll('.', '\\.')}:\\S+)`);
-    const ci = read('.github/workflows/ci.yml').match(re)?.[1];
-    expect(ci).toMatch(/@sha256:[0-9a-f]{64}$/);
-    expect(ci).toBe(read(file).match(re)?.[1]);
+  it.each([['mysql', 'docker-compose.mysql.yml', mysqlCi], ['mariadb', 'docker-compose.mariadb.yml', mysqlCi], ['mcr.microsoft.com/azure-storage/azurite', 'docker-compose.azurite.yml', testCi]])("CI's %s service uses the same pinned image as %s", (name, file, ci) => {
+    const pin = new RegExp(`(?:image:|-)\\s*(${name.replaceAll('.', '\\.')}:\\S+)`);
+    const got = ci().match(pin)?.[1];
+    expect(got).toMatch(/@sha256:[0-9a-f]{64}$/);
+    expect(got).toBe(read(file).match(new RegExp(`image:\\s*(${name.replaceAll('.', '\\.')}:\\S+)`))?.[1]);
   });
 
   it('the Dockerfile installs the pnpm version package.json pins, not a copy of it', () => {
@@ -24,14 +29,10 @@ describe('CI and image pins', () => {
   });
 
   it('the published image carries an SBOM and SLSA provenance, and CI checks they are attached', () => {
-    const ci = read('.github/workflows/ci.yml');
-    expect(ci).toMatch(/sbom: true/);
-    expect(ci).toMatch(/provenance: mode=max/);
+    const ci = imageCi();
+    expect(ci).toMatch(/--sbom=true/);
+    expect(ci).toMatch(/--provenance=mode=max/);
     expect(ci).toMatch(/imagetools inspect .*\.SBOM/);
-  });
-
-  it('every third-party action is pinned by commit SHA', () => {
-    for (const m of read('.github/workflows/ci.yml').matchAll(/uses:\s*(\S+)/g)) expect(m[1], m[1]).toMatch(/@[0-9a-f]{40}$/);
   });
 
   it('the dev compose Postgres is the same pinned image', () => {
@@ -39,11 +40,10 @@ describe('CI and image pins', () => {
     expect(read('docker-compose.dev.yml').match(/image:\s*(postgres:\S+)/)?.[1]).toBe(pin);
   });
 
-  it('every CI job has a timeout, and the image waits for every database job', () => {
-    const ci = read('.github/workflows/ci.yml');
-    const jobs = ci.slice(ci.indexOf('\njobs:')).split(/\n {2}(?=[a-z][\w-]*:\n)/).slice(1);
-    expect(jobs.map((j) => j.split(':')[0])).toEqual(['test', 'test-mysql', 'image']);
-    for (const j of jobs) expect(j, j.split(':')[0]).toMatch(/\n {4}timeout-minutes: \d+/);
-    expect(ci).toMatch(/needs: \[test, test-mysql\]/);
+  it('the image is published only from main, after every database job', () => {
+    const ci = imageCi();
+    expect(ci).toMatch(/\ndepends_on: \[test, mysql\]/);
+    expect(ci).toMatch(/branch: main/);
+    expect(ci).not.toMatch(/pull_request/);
   });
 });
