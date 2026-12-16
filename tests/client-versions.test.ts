@@ -82,5 +82,5 @@ describe('client file versions', () => {
     } finally {
       await cleanup();
     }
-  });
+  }, 30_000); // a fresh migrated database: slow on MySQL/MariaDB when CI runs several workflows at once
 });
