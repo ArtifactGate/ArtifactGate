@@ -4,6 +4,8 @@ import { publishArtifact, updateArtifact } from '@/domain/artifacts';
 import { NotFound } from '@/domain/errors';
 import { verifyContentToken } from '@/content/token';
 import { loadViewer } from '@/content/viewer';
+import { updateEntitySettings } from '@/domain/entities';
+import { watermarkCss, watermarkLine, watermarkText, watermarkTile } from '@/web/watermark';
 import { seed, testCtx } from './helpers/seed';
 
 let ctx: Ctx;
@@ -61,5 +63,36 @@ describe('loadViewer', () => {
 
   it('?v=99 → NotFound', async () => {
     await expect(loadViewer(ctx, { userId: 'v' }, { artifactId, version: 99 })).rejects.toBeInstanceOf(NotFound);
+  });
+});
+
+describe('watermark', () => {
+  it('is off by default; when an entity admin turns it on, each viewer gets their own name and email', async () => {
+    expect((await loadViewer(ctx, { userId: 'v' }, { artifactId })).watermark).toBeNull();
+    await expect(updateEntitySettings(ctx, { userId: 'm' }, 'e1', { watermark: true })).rejects.toThrow(/only entity admins/);
+    await ctx.db.updateTable('entity_members').set({ role: 'admin' }).where('user_id', '=', 'm').execute();
+    await updateEntitySettings(ctx, { userId: 'm' }, 'e1', { watermark: true });
+    await ctx.db.updateTable('users').set({ name: 'Vera Viewer' }).where('id', '=', 'v').execute();
+    const email = (await ctx.db.selectFrom('users').select('email').where('id', '=', 'v').executeTakeFirstOrThrow()).email;
+    expect((await loadViewer(ctx, { userId: 'v' }, { artifactId })).watermark).toBe(`Vera Viewer · ${email}`);
+    expect((await loadViewer(ctx, { userId: 'm' }, { artifactId })).watermark).toContain('m');
+    const audit = await ctx.db.selectFrom('audit_events').select(['action', 'metadata']).where('action', '=', 'entity.updated').execute();
+    expect(audit.map((a) => JSON.parse(a.metadata ?? '{}'))).toContainEqual({ watermark: true });
+    await updateEntitySettings(ctx, { userId: 'm' }, 'e1', { watermark: false });
+    expect((await loadViewer(ctx, { userId: 'v' }, { artifactId })).watermark).toBeNull();
+  });
+
+  it('names the viewer once when the name is the email, adds the UTC minute, and escapes the tile', () => {
+    expect(watermarkText({ name: 'a@x.io', email: 'a@x.io' })).toBe('a@x.io');
+    expect(watermarkText({ name: ' ', email: 'a@x.io' })).toBe('a@x.io');
+    expect(watermarkLine('Ann · a@x.io', new Date('2026-12-17T14:05:59Z'))).toBe('Ann · a@x.io · 2026-12-17 14:05 UTC');
+    const svg = decodeURIComponent(watermarkTile('<b>"x" & y</b>').url);
+    expect(svg).toContain('&#60;b&#62;&#34;x&#34; &#38; y&#60;/b&#62;');
+    expect(svg).not.toContain('<b>');
+    // Every declaration !important (no stylesheet can hide it); the page's layer sits half a tile off the viewer's.
+    const css = watermarkCss({ url: 'url("x")', width: 400, height: 240 }, { position: 'fixed', offset: true });
+    expect(css.split(';').every((d) => d.endsWith('!important'))).toBe(true);
+    expect(css).toContain('background-position:200px 120px!important');
+    expect(watermarkCss({ url: 'url("x")', width: 400, height: 240 }, { position: 'absolute', z: 5 })).toContain('z-index:5!important');
   });
 });

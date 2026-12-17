@@ -9,6 +9,7 @@ import { mermaidAsset } from './vendor';
 import { verifyContentToken } from './token';
 import { publicContentAllowed, PUBLIC_PRINCIPAL } from '@/domain/public-links';
 import { recordView } from '@/domain/views';
+import { watermarkCss, watermarkLine, watermarkText, watermarkTile } from '@/web/watermark';
 
 const NOT_FOUND = () => new Response('Not found', { status: 404, headers: { 'content-type': 'text/plain; charset=utf-8', 'x-content-type-options': 'nosniff' } });
 
@@ -98,7 +99,8 @@ export async function serveContentFile(ctx: Ctx, input: { versionId: string; tok
   // HTML pages get the comment selection bridge (see src/content/annotate.ts); everything else is served as stored.
   // The bridge also needs the version's file list: links to anything else are handed to the viewer (sibling artifacts).
   const files = isHtml ? await versionPaths(ctx, input.versionId) : [];
-  const body = isHtml ? injectAnnotator(html, { appOrigin, file: path, files }) : bytes;
+  const mark = isHtml && !isPublic ? await pageWatermark(ctx, v.artifact_id, auth.userId) : undefined;
+  const body = isHtml ? injectAnnotator(html, { appOrigin, file: path, files, mark }) : bytes;
   return asCounted(new Response(body as BodyInit, {
     status: 200,
     headers: {
@@ -114,6 +116,18 @@ export async function serveContentFile(ctx: Ctx, input: { versionId: string; tok
       ...(isHtml ? {} : { 'access-control-allow-origin': '*' }),
     },
   }));
+}
+
+/**
+ * The page's own watermark layer (style for `markScript`) when the artifact's entity watermarks: the token's user and
+ * the time the page was served, offset half a tile from the viewer's layer. Never for public links (nobody to name).
+ */
+async function pageWatermark(ctx: Ctx, artifactId: string, userId: string): Promise<string | undefined> {
+  const row = await ctx.db.selectFrom('artifacts as a').innerJoin('entities as e', 'e.id', 'a.entity_id')
+    .innerJoin('users as u', (j) => j.on('u.id', '=', userId))
+    .select(['e.watermark', 'u.name', 'u.email']).where('a.id', '=', artifactId).executeTakeFirst();
+  if (!row || Number(row.watermark) !== 1) return undefined;
+  return watermarkCss(watermarkTile(watermarkLine(watermarkText(row), new Date())), { position: 'fixed', offset: true });
 }
 
 const sandboxCsp = (appOrigin: string) =>

@@ -3,7 +3,7 @@ import type { Generated } from 'kysely';
 export type Bool = number;
 
 export interface UsersTable { id: string; email: string; name: string; status: 'active' | 'deactivated'; is_instance_admin: Bool; can_create_tokens: Generated<Bool>; email_verified_at: Generated<string | null>; created_at: string; kind: Generated<'person' | 'service'>; service_entity_id: Generated<string | null>; service_locked: Generated<Bool> }
-export interface EntitiesTable { id: string; slug: string; name: string; allow_external_sharing: Bool; allow_public_links: Generated<Bool>; created_by: string | null; created_at: string }
+export interface EntitiesTable { id: string; slug: string; name: string; allow_external_sharing: Bool; allow_public_links: Generated<Bool>; watermark: Generated<Bool>; created_by: string | null; created_at: string }
 export interface EntityMembersTable { entity_id: string; user_id: string; role: 'admin' | 'member'; source: string; created_at: string }
 export interface ProjectsTable { id: string; entity_id: string; slug: string; name: string; created_by: string; created_at: string; archived_at: string | null }
 export interface ArtifactsTable {
@@ -120,7 +120,7 @@ export interface DB {
 }
 
 export interface AgentPresenceTable { artifact_id: string; token_id: string; user_id: string; tool: string; at: string }
-export interface PublicLinksTable { id: string; artifact_id: string; token_hash: string; created_by: string; created_at: string }
+export interface PublicLinksTable { id: string; artifact_id: string; token_hash: string; token_enc: Generated<string | null>; created_by: string; created_at: string }
 export interface RateHitsTable { id: string; bucket: string; at: number }
 export interface JobRunsTable { name: string; holder: string | null; lease_until: string | null; last_started_at: string | null; last_finished_at: string | null }
 export interface ArtifactViewsTable { artifact_id: string; day: string; viewer: string; user_id: string | null; views: number; last_version: number; last_at: string }

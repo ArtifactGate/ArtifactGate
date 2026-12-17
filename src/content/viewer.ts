@@ -3,6 +3,7 @@ import { getArtifact, listVersions, type Artifact, type Version } from '@/domain
 import type { Actor, Ctx } from '@/domain/ctx';
 import { listPages, pageTitle, type PageTitles } from '@/web/pages';
 import { entryPath } from '@/domain/paths';
+import { watermarkText } from '@/web/watermark';
 import { fileView, type FileView } from './file-view';
 import { contentUrl, mintContentToken } from './token';
 
@@ -21,6 +22,8 @@ export type ViewerData = {
   pageTitles: PageTitles;
   /** `file` artifacts: the one file and how it is shown (see src/content/file-view.ts). */
   file?: { name: string; contentType: string; size: number; view: FileView };
+  /** The entity watermarks its artifacts: who is viewing ("Name · email"), drawn over the frame. Null when off. */
+  watermark: string | null;
 };
 
 // Versions are immutable, so a version's titles never change: a small in-process cache (bounded, oldest out).
@@ -58,7 +61,9 @@ export async function loadViewer(ctx: Ctx, actor: Actor, input: { artifactId: st
   const { artifact, version, files } = await getArtifact(ctx, actor, input); // access-checked (viewer+)
   const role = (await effectiveRole(ctx, actor, { type: 'artifact', id: artifact.id }))!;
   const versions = await listVersions(ctx, actor, { artifactId: artifact.id });
-  const entity = await ctx.db.selectFrom('entities').select(['slug', 'name']).where('id', '=', artifact.entity_id).executeTakeFirstOrThrow();
+  const { watermark: marked, ...entity } = await ctx.db.selectFrom('entities').select(['slug', 'name', 'watermark']).where('id', '=', artifact.entity_id).executeTakeFirstOrThrow();
+  // Always the signed-in viewer from the actor, never from input.
+  const viewer = Number(marked) === 1 ? await ctx.db.selectFrom('users').select(['name', 'email']).where('id', '=', actor.userId).executeTakeFirst() : undefined;
   const project = artifact.project_id
     ? await ctx.db.selectFrom('projects').select(['id', 'slug', 'name', 'archived_at']).where('id', '=', artifact.project_id).executeTakeFirstOrThrow()
     : undefined;
@@ -80,5 +85,6 @@ export async function loadViewer(ctx: Ctx, actor: Actor, input: { artifactId: st
     }),
     pages,
     pageTitles: await pageTitles(ctx, version.id, pages, files),
+    watermark: viewer ? watermarkText(viewer) : null,
   };
 }

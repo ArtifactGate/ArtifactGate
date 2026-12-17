@@ -11,6 +11,7 @@ import { getCtx } from '@/runtime';
 import { Empty, Page, PageHeader, Section } from '@/web/page';
 import { currentActor, orNotFound, requireUser } from '@/web/session';
 import { FormSelect } from '@/web/ui';
+import { WatermarkLayer } from '@/web/watermark-layer';
 import { cn } from '@/lib/utils';
 
 const num = (v: unknown) => (typeof v === 'string' && /^\d+$/.test(v) ? Number(v) : undefined);
@@ -83,6 +84,8 @@ export default async function DiffPage({ params, searchParams }: PageProps<'/e/[
         </ul>
       </Card>
 
+      {/* Watermark over the changed files (the entity's setting): one layer over the whole list. */}
+      <div className="relative grid grid-cols-[minmax(0,1fr)] gap-6">
       {changed.map((f) => (
         <Section
           key={f.path}
@@ -95,6 +98,8 @@ export default async function DiffPage({ params, searchParams }: PageProps<'/e/[
           <FileBody f={f} split={split} />
         </Section>
       ))}
+      {v.watermark && changed.length > 0 && <WatermarkLayer who={v.watermark} />}
+      </div>
       {!changed.length && <Empty>These versions are identical.</Empty>}
     </Page>
   );

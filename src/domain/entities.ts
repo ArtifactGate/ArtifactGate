@@ -87,12 +87,12 @@ async function assertNotLastAdmin(trx: Transaction<DB>, entityId: string, userId
  * role: the actor's entity role ('guest' = only has shares inside it; instance admins who aren't members count as 'admin').
  */
 export async function resolveEntity(ctx: Ctx, actor: Actor, slug: string): Promise<{
-  id: string; slug: string; name: string; allowExternalSharing: boolean; allowPublicLinks: boolean; role: 'admin' | 'member' | 'guest';
+  id: string; slug: string; name: string; allowExternalSharing: boolean; allowPublicLinks: boolean; watermark: boolean; role: 'admin' | 'member' | 'guest';
 }> {
-  const row = await ctx.db.selectFrom('entities').select(['id', 'slug', 'name', 'allow_external_sharing', 'allow_public_links']).where('slug', '=', slug).executeTakeFirst();
+  const row = await ctx.db.selectFrom('entities').select(['id', 'slug', 'name', 'allow_external_sharing', 'allow_public_links', 'watermark']).where('slug', '=', slug).executeTakeFirst();
   if (!row) throw new NotFound('entity');
   if (actor.tokenEntityId && actor.tokenEntityId !== row.id) throw new NotFound('entity');
-  const e = { id: row.id, slug: row.slug, name: row.name, allowExternalSharing: Number(row.allow_external_sharing) === 1, allowPublicLinks: Number(row.allow_public_links) === 1 };
+  const e = { id: row.id, slug: row.slug, name: row.name, allowExternalSharing: Number(row.allow_external_sharing) === 1, allowPublicLinks: Number(row.allow_public_links) === 1, watermark: Number(row.watermark) === 1 };
   const m = await isEntityMember(ctx, actor.userId, e.id);
   if (m) return { ...e, role: m };
   if (await isInstanceAdmin(ctx, actor.userId)) return { ...e, role: 'admin' };
@@ -198,16 +198,17 @@ export async function downgradeOwnerShares(ctx: Ctx, trx: Transaction<DB>, actor
 }
 
 export async function updateEntitySettings(
-  ctx: Ctx, actor: Actor, entityId: string, input: { name?: string; allowExternalSharing?: boolean },
+  ctx: Ctx, actor: Actor, entityId: string, input: { name?: string; allowExternalSharing?: boolean; watermark?: boolean },
 ): Promise<void> {
   await requireEntityAdmin(ctx, actor, entityId);
-  const set: { name?: string; allow_external_sharing?: 0 | 1 } = {};
+  const set: { name?: string; allow_external_sharing?: 0 | 1; watermark?: 0 | 1 } = {};
   if (input.name !== undefined) {
     const cur = await ctx.db.selectFrom('entities').select('name').where('id', '=', entityId).executeTakeFirst();
     if (input.name.trim() !== cur?.name) checkEntityName(input.name); // an older, longer name can stay while other settings change
     set.name = input.name.trim();
   }
   if (input.allowExternalSharing !== undefined) set.allow_external_sharing = input.allowExternalSharing ? 1 : 0;
+  if (input.watermark !== undefined) set.watermark = input.watermark ? 1 : 0;
   if (!Object.keys(set).length) return;
   await ctx.db.transaction().execute(async (trx) => {
     await trx.updateTable('entities').set(set).where('id', '=', entityId).execute();

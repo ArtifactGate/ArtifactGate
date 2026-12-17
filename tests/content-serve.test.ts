@@ -144,3 +144,19 @@ describe('serveContentFile', () => {
     expect(await res.text()).toBe('Not found');
   });
 });
+
+describe('watermark inside the page', () => {
+  it('only when the entity watermarks: HTML and Markdown pages carry the viewer\'s own self-repairing layer; other files never', async () => {
+    expect(await (await serve('')).text()).not.toContain('aria-hidden');
+    await ctx.db.updateTable('entities').set({ watermark: 1 }).where('id', '=', 'e1').execute();
+    await ctx.db.updateTable('users').set({ name: 'Vera' }).where('id', '=', 'v').execute();
+    const page = await (await serve('')).text();
+    expect(page).toContain('new MutationObserver(fix)');
+    expect(page).toContain(encodeURIComponent('Vera · v@x.com · ')); // name, email and when it was served, in the tile
+    expect(page).toMatch(/position:fixed!important;inset:0!important;z-index:2147483647!important;pointer-events:none!important/);
+    expect(await (await serve('', mdVersion)).text()).toContain('new MutationObserver(fix)');
+    expect(await (await serve('assets/app.css')).text()).toBe('h1{color:red}');
+    // Another viewer's page names them, not Vera.
+    expect(await (await serve('', html.versionId, tok(html.versionId, 'm'))).text()).toContain(encodeURIComponent('m@x.com'));
+  });
+});

@@ -114,7 +114,7 @@ export default async function EntitySettingsPage({ params }: PageProps<'/e/[enti
           </ActionForm>
         </Section>
 
-        <Section title="General" description="Display name, external sharing and public links for this entity.">
+        <Section title="General" description="Display name, external sharing, public links and watermark for this entity.">
           <ActionForm action={updateEntityForm} className="grid gap-4">
             <input type="hidden" name="entityId" value={e.id} />
             <Field label="Name" htmlFor="entity-name"><Input id="entity-name" name="name" required defaultValue={e.name} /></Field>
@@ -128,6 +128,13 @@ export default async function EntitySettingsPage({ params }: PageProps<'/e/[enti
                 <Label htmlFor="public-links" className="font-normal">Allow public links (anyone with the link can view, no sign-in)</Label>
               </div>
               <p className="pl-6 text-xs text-muted-foreground">Turning this off deletes every public link in this entity.</p>
+            </div>
+            <div className="grid gap-1">
+              <div className="flex items-center gap-2">
+                <Checkbox id="watermark" name="watermark" defaultChecked={e.watermark} />
+                <Label htmlFor="watermark" className="font-normal">Watermark artifacts with the viewer&apos;s name and email</Label>
+              </div>
+              <p className="pl-6 text-xs text-muted-foreground">Screenshots and printouts then show who viewed them. A deterrent: it can be cropped out. Public links carry no watermark.</p>
             </div>
             <div><Button type="submit">Save settings</Button></div>
           </ActionForm>

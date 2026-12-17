@@ -29,7 +29,7 @@ export const shareAction: Core<{ inviteUrl?: string; emailed?: boolean }> = asyn
 export const createPublicLinkAction: Core<{ url: string }> = (ctx, user, fd) => createPublicLink(ctx, currentActor(user), req(fd, 'artifactId'));
 export async function createPublicLinkForm(_: ActionState, fd: FormData) {
   'use server';
-  return run(createPublicLinkAction, fd, (r) => ({ ok: 'Public link created.', secret: { label: 'Public link (anyone with it can view the latest version)', value: r.url } }));
+  return run(createPublicLinkAction, fd, () => ({ ok: 'Public link created. Copy it below.' }));
 }
 export const removePublicLinkAction: Core<void> = (ctx, user, fd) => removePublicLink(ctx, currentActor(user), req(fd, 'artifactId'));
 export async function removePublicLinkForm(_: ActionState, fd: FormData) {
@@ -103,7 +103,7 @@ export async function inviteMemberForm(_: ActionState, fd: FormData) {
 
 export const updateEntityAction: Core<void> = async (ctx, user, fd) => {
   const entityId = req(fd, 'entityId');
-  await updateEntitySettings(ctx, currentActor(user), entityId, { name: req(fd, 'name'), allowExternalSharing: fd.get('allowExternalSharing') === 'on' });
+  await updateEntitySettings(ctx, currentActor(user), entityId, { name: req(fd, 'name'), allowExternalSharing: fd.get('allowExternalSharing') === 'on', watermark: fd.get('watermark') === 'on' });
   await setPublicLinksAllowed(ctx, currentActor(user), entityId, fd.get('allowPublicLinks') === 'on');
 };
 export async function updateEntityForm(_: ActionState, fd: FormData) {

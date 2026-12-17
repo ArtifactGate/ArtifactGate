@@ -123,17 +123,22 @@ export function CollapseToolbarButton() {
 
 /** Asks the bridge script in the frame to print the artifact (the frame is cross-origin; only it can). */
 export function PrintButton() {
+  // The page's own watermark (inside the frame, see src/content/annotate.ts) prints with it.
+  const print = () => frameWindow()?.postMessage({ type: 'ag:print' }, '*');
   return (
-    <Button variant="outline" size="sm" aria-label="Print" title="Print" onClick={() => frameWindow()?.postMessage({ type: 'ag:print' }, '*')}>
+    <Button variant="outline" size="sm" aria-label="Print" title="Print" onClick={print}>
       <PrinterIcon /><ToolbarLabel>Print</ToolbarLabel>
     </Button>
   );
 }
 
-/** Fullscreen the artifact frame alone (Esc exits). Floats over the artifact's top-right corner (ViewerBody). */
+/**
+ * Fullscreen the artifact's stage (Esc exits): the frame and its watermark, no other chrome. Floats over the
+ * artifact's top-right corner (ViewerBody).
+ */
 export function PresentButton({ className }: { className?: string }) {
   return (
-    <Button variant="outline" size="sm" className={className} onClick={() => void frameElement()?.requestFullscreen?.().catch(() => toast.error('Your browser didn’t allow fullscreen.'))}>
+    <Button variant="outline" size="sm" className={className} onClick={() => void frameElement()?.parentElement?.requestFullscreen?.().catch(() => toast.error('Your browser didn’t allow fullscreen.'))}>
       <MaximizeIcon />Present
     </Button>
   );

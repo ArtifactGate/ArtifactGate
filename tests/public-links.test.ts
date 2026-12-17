@@ -41,8 +41,8 @@ const serve = async (versionId: string, linkId: string, path = '') =>
   serveContentFile(ctx, { versionId, token: mintContentToken(ctx.config.appSecret, { versionId, userId: `${PUBLIC_PRINCIPAL}${linkId}` }), path });
 
 describe('public read-only links', () => {
-  it('are off until an entity admin allows them; only owners create them; the URL is shown once', async () => {
-    expect(await publicLinkState(ctx, owner, artId)).toEqual({ allowed: false, link: null });
+  it('are off until an entity admin allows them; only owners create them', async () => {
+    expect(await publicLinkState(ctx, owner, artId)).toEqual({ allowed: false, canManage: true, link: null });
     await expect(createPublicLink(ctx, owner, artId)).rejects.toThrow(/turned off for this entity/);
     await expect(setPublicLinksAllowed(ctx, owner, 'e1', true)).rejects.toBeInstanceOf(NotFound); // not an entity admin (nor member: no leak)
     await setPublicLinksAllowed(ctx, { userId: 'admin' }, 'e1', true);
@@ -50,8 +50,8 @@ describe('public read-only links', () => {
     await expect(createPublicLink(ctx, { userId: 'owner', tokenId: 't', tokenScope: 'read' }, artId)).rejects.toBeInstanceOf(Forbidden);
     const { url } = await createPublicLink(ctx, owner, artId);
     expect(url).toMatch(/^http:\/\/localhost:3000\/pub\/agp_[A-Za-z0-9_-]{43}$/);
-    expect(JSON.stringify(await ctx.db.selectFrom('public_links').selectAll().execute())).not.toContain(tokenOf(url)); // stored hashed
-    expect(await publicLinkState(ctx, owner, artId)).toEqual({ allowed: true, link: { createdAt: expect.any(String), createdBy: 'owner' } });
+    expect(JSON.stringify(await ctx.db.selectFrom('public_links').selectAll().execute())).not.toContain(tokenOf(url)); // hashed + encrypted, never plain
+    expect(await publicLinkState(ctx, owner, artId)).toEqual({ allowed: true, canManage: true, link: { createdAt: expect.any(String), createdBy: 'owner', url } });
     expect(await publicLinkTarget(ctx, tokenOf(url))).toMatchObject({ artifactId: artId, title: 'Launch plan', kind: 'html' });
     expect(await publicLinkTarget(ctx, 'agp_nope')).toBeNull();
     const actions = (await ctx.db.selectFrom('audit_events').select('action').where('action', 'like', '%public_link%').execute()).map((r) => r.action).sort();
@@ -106,4 +106,43 @@ describe('public read-only links', () => {
     await expect(Page({ params: Promise.resolve({ token: 'agp_bad' }) } as never)).rejects.toThrow('NEXT_NOT_FOUND');
     expect(scrubText(`GET /pub/${token}`)).toBe('GET /pub/[redacted]');
   });
+});
+
+describe('public link stays visible', () => {
+  it('editors and owners can copy the link again; commenters and viewers can\'t see it; only owners manage it', async () => {
+    const s = seed(ctx.db);
+    for (const u of ['commenter', 'viewer']) await s.user(u);
+    await s.share('project', 'p1', 'commenter', 'commenter');
+    await s.share('project', 'p1', 'viewer', 'viewer');
+    await setPublicLinksAllowed(ctx, { userId: 'admin' }, 'e1', true);
+    const { url } = await createPublicLink(ctx, owner, artId);
+    expect(await publicLinkState(ctx, owner, artId)).toMatchObject({ canManage: true, link: { url } });
+    expect(await publicLinkState(ctx, { userId: 'editor' }, artId)).toMatchObject({ canManage: false, link: { url } });
+    await expect(publicLinkState(ctx, { userId: 'commenter' }, artId)).rejects.toBeInstanceOf(Forbidden);
+    await expect(publicLinkState(ctx, { userId: 'viewer' }, artId)).rejects.toBeInstanceOf(Forbidden);
+    await expect(createPublicLink(ctx, { userId: 'editor' }, artId)).rejects.toBeInstanceOf(Forbidden);
+    await expect(removePublicLink(ctx, { userId: 'editor' }, artId)).rejects.toBeInstanceOf(Forbidden);
+    const { url: next } = await createPublicLink(ctx, owner, artId); // replacing shows the new URL
+    expect(next).not.toBe(url);
+    expect((await publicLinkState(ctx, { userId: 'editor' }, artId)).link?.url).toBe(next);
+  });
+
+  it('a link without a readable copy (made before links were kept, or APP_SECRET changed) still works but shows no URL', async () => {
+    await setPublicLinksAllowed(ctx, { userId: 'admin' }, 'e1', true);
+    const { url } = await createPublicLink(ctx, owner, artId);
+    const other = { ...ctx, config: { ...ctx.config, appSecret: 'a-different-app-secret-of-enough-length-000000' } };
+    expect((await publicLinkState(other, owner, artId)).link).toMatchObject({ url: null });
+    await ctx.db.updateTable('public_links').set({ token_enc: null }).where('artifact_id', '=', artId).execute();
+    expect((await publicLinkState(ctx, owner, artId)).link).toMatchObject({ createdBy: 'owner', url: null });
+    expect(await publicLinkTarget(ctx, tokenOf(url))).not.toBeNull();
+  });
+});
+
+it('public link pages never carry a watermark, even when the entity watermarks', async () => {
+  await setPublicLinksAllowed(ctx, { userId: 'admin' }, 'e1', true);
+  await ctx.db.updateTable('entities').set({ watermark: 1 }).where('id', '=', 'e1').execute();
+  const t = (await publicLinkTarget(ctx, tokenOf((await createPublicLink(ctx, owner, artId)).url)))!;
+  const page = await (await serve(t.versionId, t.linkId)).text();
+  expect(page).toContain('<h1>v1</h1>');
+  expect(page).not.toContain('MutationObserver(fix)');
 });

@@ -16,6 +16,7 @@ import { pageUrl, tokenExpiry, type PageTitles } from './pages';
 import { parseOpenMessage, parseRegionMessage, parseSelectionMessage } from './selection';
 import { ActionForm } from './ui';
 import { FRAME_ID, frameWindow, PagesSidebar, PresentButton } from './viewer-chrome';
+import { WatermarkLayer } from './watermark-layer';
 import type { AgentPresence } from '@/domain/presence';
 import { AgentPresenceStack } from './presence';
 import { useLivePulse } from './live-pulse';
@@ -108,7 +109,7 @@ const FLOATING = 'rounded-full shadow-md bg-background dark:bg-background hover:
 /** A `file` artifact's single file: how to show it and where to download it. */
 export type ViewerFile = { name: string; contentType: string; size: number; view: 'media' | 'inline' | 'pdf' | 'download'; downloadHref: string };
 
-export function ViewerBody({ frameSrc, title, openLink, pages, pageTitles, initialPage, file, pulse, ...panel }: { frameSrc: string; title: string; openLink: OpenLink; pages: string[]; pageTitles?: PageTitles; initialPage?: string; file?: ViewerFile; pulse: { version: number; comments: string; agents: AgentPresence[] } } & PanelProps) {
+export function ViewerBody({ frameSrc, title, openLink, pages, pageTitles, initialPage, file, pulse, watermark, ...panel }: { frameSrc: string; title: string; openLink: OpenLink; pages: string[]; pageTitles?: PageTitles; initialPage?: string; file?: ViewerFile; watermark?: string | null; pulse: { version: number; comments: string; agents: AgentPresence[] } } & PanelProps) {
   const { open, auto } = useContext(CommentsCtx);
   const openCount = panel.threads.filter((t) => !t.root.resolvedAt).length;
   const router = useRouter();
@@ -155,6 +156,8 @@ export function ViewerBody({ frameSrc, title, openLink, pages, pageTitles, initi
     <div className="relative flex min-h-0 flex-1">
       {pages.length > 1 && <PagesSidebar key={key} pages={pages} frameSrc={frameSrc} titles={pageTitles} initial={startPage} />}
       <div className="relative min-w-0 flex-1">
+        {/* The stage is what Present fullscreens: the frame plus its watermark, never the frame alone. */}
+        <div className="relative size-full">
         {file?.view === 'download' ? <DownloadCard file={file} /> : file?.view === 'pdf' ? (
           // The only unsandboxed frame: browsers won't show PDFs in sandboxed frames. The content host serves
           // this response as application/pdf + nosniff, framed by the app only (src/content/serve.ts).
@@ -170,6 +173,8 @@ export function ViewerBody({ frameSrc, title, openLink, pages, pageTitles, initi
             referrerPolicy="no-referrer"
           />
         )}
+        {watermark && <WatermarkLayer who={watermark} />}
+        </div>
         {/* Floating over the artifact's top-right corner, like the Pages button on the left. */}
         <div className="absolute top-3 right-3 z-10 flex items-center gap-2">
           {newer && (

@@ -30,8 +30,8 @@ export async function loadShare(ctx: Ctx, actor: Actor, target: ShareTarget) {
   });
   const canManage = invites !== null;
   const groups = canManage && ctx.config.google ? await listGroupGrants(ctx, actor, { scope: target.type, id: target.id }) : null;
-  // Artifact owners (not project-level managers): the artifact's public link, if the entity allows them.
-  const publicLink = target.type === 'artifact' && canManage
+  // Artifact editors and owners: the artifact's public link (owners manage it, editors copy it).
+  const publicLink = target.type === 'artifact'
     ? await publicLinkState(ctx, actor, target.id).catch((e) => { if (e instanceof Forbidden || e?.code === 'not_found') return null; throw e; })
     : null;
   return {

@@ -7,11 +7,11 @@
 // JSON for embedding inside <script>: escape "<" so a value can never close the tag.
 const embed = (v: unknown) => JSON.stringify(v).replace(/</g, '\\u003c');
 
-export function annotatorScript(opts: { appOrigin: string; file: string; files: string[] }): string {
+export function annotatorScript(opts: { appOrigin: string; file: string; files: string[]; mark?: string }): string {
   return `(function(){
 var O=${embed(opts.appOrigin)},F=${embed(opts.file)},FILES=${embed(opts.files)}.map(function(f){return f.normalize('NFC').toLowerCase()}),MAX=500,CTX=64;
 try{parent.postMessage({type:'ag:page',file:F},O)}catch(e){} // which page is open, for the viewer's Pages menu
-function send(q,p,s){try{parent.postMessage({type:'ag:selection',file:F,quote:q||'',prefix:p||'',suffix:s||''},O)}catch(e){}}
+${opts.mark ? markScript(opts.mark) : ''}function send(q,p,s){try{parent.postMessage({type:'ag:selection',file:F,quote:q||'',prefix:p||'',suffix:s||''},O)}catch(e){}}
 function report(){
   var sel=window.getSelection();
   if(!sel||sel.isCollapsed||!sel.rangeCount)return; // a plain click keeps the pending pin; the viewer's x clears it
@@ -76,10 +76,33 @@ document.addEventListener('click',function(e){
  * appear inside an artifact's own scripts. Browsers parse trailing content into the body. Bytes are not
  * re-encoded, so the artifact's own charset is preserved.
  */
-export function injectAnnotator(html: Uint8Array, opts: { appOrigin: string; file: string; files: string[] }): Uint8Array {
+export function injectAnnotator(html: Uint8Array, opts: { appOrigin: string; file: string; files: string[]; mark?: string }): Uint8Array {
   const tag = new TextEncoder().encode(`<script>${annotatorScript(opts)}</script>`);
   const out = new Uint8Array(html.length + tag.length);
   out.set(html, 0);
   out.set(tag, html.length);
   return out;
+}
+
+/**
+ * The viewer's watermark inside the page itself (entity setting, signed-in viewers only; see src/web/watermark.ts):
+ * a fixed layer on top of everything, `css` = its whole inline style. It puts itself back when removed, hidden or
+ * restyled (MutationObserver + a 1 s check, which also covers a replaced document element), and prints with the page.
+ */
+export function markScript(css: string): string {
+  return `(function(){
+var C=${embed(css)},el=document.createElement('div'),root=null;
+el.setAttribute('aria-hidden','true');
+function fix(){
+  var r=document.documentElement;
+  if(r&&el.parentNode!==r)r.appendChild(el);
+  if(el.getAttribute('style')!==C)el.setAttribute('style',C);
+  ['hidden','class','id','inert'].forEach(function(a){if(el.hasAttribute(a))el.removeAttribute(a)});
+  if(r&&r!==root){root=r;try{new MutationObserver(fix).observe(r,{childList:true})}catch(e){}}
+}
+fix();
+try{new MutationObserver(fix).observe(el,{attributes:true})}catch(e){}
+setInterval(fix,1000);
+})();
+`;
 }

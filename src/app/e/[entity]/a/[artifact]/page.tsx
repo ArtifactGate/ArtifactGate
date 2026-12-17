@@ -159,6 +159,7 @@ export default async function ArtifactPage({ params, searchParams }: PageProps<'
         initialPage={typeof sp.page === 'string' ? sp.page : undefined}
         userId={user.userId}
         pulse={pulse}
+        watermark={v.watermark}
         {...(v.file && { file: { ...v.file, downloadHref: `${self}/download?v=${version.number}` } })}
         title={artifact.title}
         artifactId={artifact.id}

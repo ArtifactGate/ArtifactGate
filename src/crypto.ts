@@ -1,7 +1,7 @@
 import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from 'node:crypto';
 
 /** One key per purpose, all derived from APP_SECRET (HKDF): an IdP secret and a TOTP seed never share a key. */
-export type SecretPurpose = 'idp-secret' | 'totp-seed';
+export type SecretPurpose = 'idp-secret' | 'totp-seed' | 'public-link';
 const key = (appSecret: string, purpose: SecretPurpose) =>
   Buffer.from(hkdfSync('sha256', appSecret, '', `artifactgate:${purpose}`, 32));
 

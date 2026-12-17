@@ -346,3 +346,49 @@ test('SSO link: spinner + "Redirecting to…" after the click, other links ignor
   await expect(busy).toHaveAttribute('aria-busy', 'true');
   await expect(busy).toHaveAttribute('aria-disabled', 'true');
 });
+
+test('watermark: entity setting tiles the viewer name over the artifact, also in Present; off again afterwards', async ({ page }) => {
+  const art = await mcp('publish_artifact', { entity: 'acme', project: 'demo', title: `Watermarked ${run}`, kind: 'html', files: [{ path: 'index.html', content: '<h1>Secret plan</h1>', encoding: 'utf8' }] });
+  await signIn(page);
+  const setWatermark = async (on: boolean) => {
+    await page.goto('/e/acme/settings');
+    const box = page.getByLabel(/Watermark artifacts/);
+    if ((await box.isChecked()) !== on) await box.click();
+    await page.getByRole('button', { name: 'Save settings' }).click();
+    await expect(page.getByText('Settings saved.')).toBeVisible();
+  };
+  await setWatermark(true);
+  try {
+    await page.goto(new URL(art.url).pathname);
+    const mark = page.getByTestId('watermark');
+    await expect(mark).toBeVisible();
+    const bg = decodeURIComponent(await mark.evaluate((el) => getComputedStyle(el).backgroundImage));
+    expect(bg).toMatch(/@[^ ]+ · \d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC/); // email + minute
+    expect(await mark.evaluate((el) => getComputedStyle(el).pointerEvents)).toBe('none');
+    await expect(page.frameLocator('#artifact-frame').getByRole('heading', { name: 'Secret plan' })).toBeVisible();
+    await page.screenshot({ path: 'test-results/watermark.png' });
+
+    // What someone would try in developer tools: delete it, hide it, restyle it. It comes back each time.
+    await mark.evaluate((el) => el.remove());
+    await expect(mark).toBeVisible();
+    await mark.evaluate((el) => { (el as HTMLElement).style.setProperty('display', 'none', 'important'); });
+    await expect(mark).toBeVisible();
+    await page.addStyleTag({ content: '[data-testid="watermark"]{opacity:0!important;visibility:hidden!important}' });
+    expect(await mark.evaluate((el) => [getComputedStyle(el).opacity, getComputedStyle(el).visibility].join())).toBe('1,visible');
+    // The page's own layer inside the artifact frame does the same.
+    const inner = page.frameLocator('#artifact-frame').locator('html > div[aria-hidden="true"]');
+    await expect(inner).toHaveCount(1);
+    expect(decodeURIComponent(await inner.evaluate((el) => getComputedStyle(el).backgroundImage))).toContain('@example.com');
+    await inner.evaluate((el) => el.remove());
+    await expect(inner).toHaveCount(1);
+    await inner.evaluate((el) => el.setAttribute('style', 'display:none'));
+    await expect.poll(() => inner.evaluate((el) => getComputedStyle(el).display)).toBe('block');
+    await page.getByRole('button', { name: 'Present' }).click();
+    await expect.poll(() => page.evaluate(() => !!document.fullscreenElement?.querySelector('[data-testid="watermark"]'))).toBe(true);
+    await page.keyboard.press('Escape');
+  } finally {
+    await setWatermark(false);
+  }
+  await page.goto(new URL(art.url).pathname);
+  await expect(page.getByTestId('watermark')).toHaveCount(0);
+});

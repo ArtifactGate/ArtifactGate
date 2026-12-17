@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
-import { requireRole } from './access';
+import { decryptSecret, encryptSecret } from '@/crypto';
+import { roleAtLeast, requireRole } from './access';
 import { recordAudit } from './audit';
 import type { Actor, Ctx } from './ctx';
 import { requireEntityAdmin } from './entities';
@@ -10,7 +11,9 @@ import { Forbidden } from './errors';
  * - Off by default: an entity admin allows them per entity (`entities.allow_public_links`); turning that off deletes
  *   the entity's links (they don't come back if it is turned on again).
  * - Owners of an artifact create its link (a new one replaces the old) or remove it; both audited.
- * - The token is stored hashed and shown once, like an API token.
+ * - The token is looked up by its hash; it is also kept encrypted (`token_enc`, APP_SECRET, purpose `public-link`) so
+ *   editors and owners can copy the link again. Links made before that (or after an APP_SECRET change) have no
+ *   readable copy: they keep working, the dialog asks for a new link to copy.
  * - What a link shows is decided per request (`publicLinkTarget`, `publicContentAllowed`): live link, entity still
  *   allows, artifact not deleted, the current version only. Nothing else (no comments, versions, names of the entity
  *   or project, people) is reachable through it.
@@ -26,16 +29,37 @@ async function entityOf(ctx: Ctx, artifactId: string) {
     .select(['a.entity_id', 'e.allow_public_links']).where('a.id', '=', artifactId).executeTakeFirstOrThrow();
 }
 
-/** For the share dialog (owners): is public sharing possible here, and is there a live link (never its token). */
-export async function publicLinkState(ctx: Ctx, actor: Actor, artifactId: string): Promise<{ allowed: boolean; link: { createdAt: string; createdBy: string } | null }> {
-  await requireRole(ctx, actor, { type: 'artifact', id: artifactId }, 'owner');
-  const e = await entityOf(ctx, artifactId);
-  const link = await ctx.db.selectFrom('public_links as l').innerJoin('users as u', 'u.id', 'l.created_by')
-    .select(['l.created_at', 'u.name']).where('l.artifact_id', '=', artifactId).executeTakeFirst();
-  return { allowed: Number(e.allow_public_links) === 1, link: link ? { createdAt: link.created_at, createdBy: link.name } : null };
+export type PublicLinkState = {
+  allowed: boolean;
+  /** Owners: may create, replace and remove the link. Editors only see and copy it. */
+  canManage: boolean;
+  /** `url` is null when the token can't be shown (made before links were kept, or APP_SECRET changed). */
+  link: { createdAt: string; createdBy: string; url: string | null } | null;
+};
+
+function readableUrl(ctx: Ctx, enc: string | null): string | null {
+  if (!enc) return null;
+  try {
+    return publicLinkUrl(ctx, decryptSecret(ctx.config.appSecret, enc, 'public-link'));
+  } catch {
+    return null; // APP_SECRET changed: the link still works by its hash, only the copy is lost
+  }
 }
 
-/** Creates the artifact's public link, replacing any earlier one (its URL stops working). Returns the new URL once. */
+/** For the share dialog (editors and owners): is public sharing possible here, and the live link's URL. */
+export async function publicLinkState(ctx: Ctx, actor: Actor, artifactId: string): Promise<PublicLinkState> {
+  const role = await requireRole(ctx, actor, { type: 'artifact', id: artifactId }, 'editor');
+  const e = await entityOf(ctx, artifactId);
+  const link = await ctx.db.selectFrom('public_links as l').innerJoin('users as u', 'u.id', 'l.created_by')
+    .select(['l.created_at', 'l.token_enc', 'u.name']).where('l.artifact_id', '=', artifactId).executeTakeFirst();
+  return {
+    allowed: Number(e.allow_public_links) === 1,
+    canManage: roleAtLeast(role, 'owner'),
+    link: link ? { createdAt: link.created_at, createdBy: link.name, url: readableUrl(ctx, link.token_enc) } : null,
+  };
+}
+
+/** Creates the artifact's public link, replacing any earlier one (its URL stops working). Returns the new URL. */
 export async function createPublicLink(ctx: Ctx, actor: Actor, artifactId: string): Promise<{ url: string }> {
   await requireRole(ctx, actor, { type: 'artifact', id: artifactId }, 'owner');
   if (actor.tokenScope === 'read') throw new Forbidden('this token is read-only');
@@ -45,7 +69,7 @@ export async function createPublicLink(ctx: Ctx, actor: Actor, artifactId: strin
   await ctx.db.transaction().execute(async (trx) => {
     const old = await trx.deleteFrom('public_links').where('artifact_id', '=', artifactId).executeTakeFirst();
     await trx.insertInto('public_links').values({
-      id: crypto.randomUUID(), artifact_id: artifactId, token_hash: hash(token), created_by: actor.userId, created_at: new Date().toISOString(),
+      id: crypto.randomUUID(), artifact_id: artifactId, token_hash: hash(token), token_enc: encryptSecret(ctx.config.appSecret, token, 'public-link'), created_by: actor.userId, created_at: new Date().toISOString(),
     }).execute();
     await recordAudit(ctx, { actor, action: 'artifact.public_link_created', targetType: 'artifact', targetId: artifactId, entityId: e.entity_id, metadata: { replaced: Number(old.numDeletedRows) > 0 } }, trx);
   });
