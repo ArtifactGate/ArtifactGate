@@ -152,7 +152,10 @@ describe('watermark inside the page', () => {
     await ctx.db.updateTable('users').set({ name: 'Vera' }).where('id', '=', 'v').execute();
     const page = await (await serve('')).text();
     expect(page).toContain('new MutationObserver(fix)');
-    expect(page).toContain(encodeURIComponent('Vera · v@x.com · ')); // name, email and when it was served, in the tile
+    // Name, email and when it was served, one row each in the tile.
+    expect(page).toContain(encodeURIComponent('>Vera</tspan>'));
+    expect(page).toContain(encodeURIComponent('>v@x.com</tspan>'));
+    expect(page).toMatch(/%3E\d{4}-\d{2}-\d{2}%20\d{2}%3A\d{2}%20UTC%3C%2Ftspan%3E/);
     expect(page).toMatch(/position:fixed!important;inset:0!important;z-index:2147483647!important;pointer-events:none!important/);
     expect(await (await serve('', mdVersion)).text()).toContain('new MutationObserver(fix)');
     expect(await (await serve('assets/app.css')).text()).toBe('h1{color:red}');
