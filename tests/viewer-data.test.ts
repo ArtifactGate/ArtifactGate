@@ -89,6 +89,9 @@ describe('watermark', () => {
     const svg = decodeURIComponent(watermarkTile('<b>"x" & y</b>').url);
     expect(svg).toContain('&#60;b&#62;&#34;x&#34; &#38; y&#60;/b&#62;');
     expect(svg).not.toContain('<b>');
+    // One row per " · " part, so a long line doesn't run into its neighbours.
+    const rows = decodeURIComponent(watermarkTile('Ann Example · ann.example@very-long-company-domain.example · 2026-12-17 14:05 UTC').url);
+    expect([...rows.matchAll(/<tspan[^>]*>([^<]*)<\/tspan>/g)].map((m) => m[1])).toEqual(['Ann Example', 'ann.example@very-long-company-domain.example', '2026-12-17 14:05 UTC']);
     // Every declaration !important (no stylesheet can hide it); the page's layer sits half a tile off the viewer's.
     const css = watermarkCss({ url: 'url("x")', width: 400, height: 240 }, { position: 'fixed', offset: true });
     expect(css.split(';').every((d) => d.endsWith('!important'))).toBe(true);

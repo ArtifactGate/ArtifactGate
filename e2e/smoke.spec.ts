@@ -363,7 +363,7 @@ test('watermark: entity setting tiles the viewer name over the artifact, also in
     const mark = page.getByTestId('watermark');
     await expect(mark).toBeVisible();
     const bg = decodeURIComponent(await mark.evaluate((el) => getComputedStyle(el).backgroundImage));
-    expect(bg).toMatch(/@[^ ]+ · \d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC/); // email + minute
+    expect(bg).toMatch(/@[^ <]+<\/tspan><tspan[^>]*>\d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC/); // email, then the minute on the next row
     expect(await mark.evaluate((el) => getComputedStyle(el).pointerEvents)).toBe('none');
     await expect(page.frameLocator('#artifact-frame').getByRole('heading', { name: 'Secret plan' })).toBeVisible();
     await page.screenshot({ path: 'test-results/watermark.png' });
