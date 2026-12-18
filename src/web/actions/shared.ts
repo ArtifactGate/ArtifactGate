@@ -36,7 +36,7 @@ export const req = (fd: FormData, k: string) => {
 };
 export const target = (fd: FormData): Target => {
   const type = str(fd, 'type');
-  if (type !== 'project' && type !== 'artifact') throw new InvalidInput('type must be project or artifact', 'type');
+  if (type !== 'project' && type !== 'folder' && type !== 'artifact') throw new InvalidInput('type must be project, folder or artifact', 'type');
   return { type, id: req(fd, 'id') };
 };
 export const entityRole = (fd: FormData) => {

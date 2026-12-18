@@ -3,10 +3,11 @@
 ## How things are organised
 
 - **Entity**: an organisation or team (`/e/<entity>`). Only instance admins create entities.
-- **Project**: a folder inside an entity (`/e/<entity>/p/<project>`). Any entity member can create one and becomes its owner.
-- **Artifact**: one HTML or Markdown document, possibly with extra files, or a single **file** of any type (image, PDF, audio, video, data, archive) (`/e/<entity>/a/<artifact>`). It lives in a project or directly in the entity. Every publish adds an immutable **version**.
+- **Project**: a group of artifacts inside an entity (`/e/<entity>/p/<project>`). Any entity member can create one and becomes its owner.
+- **Folder**: inside a project, to sort its artifacts (`/e/<entity>/f/<folder>`). Folders go two levels deep: a folder can hold subfolders, a subfolder can't. Editors of a project (or of a folder) create them with **New folder** / **New subfolder** and own the folders they create. See [Folders](#folders).
+- **Artifact**: one HTML or Markdown document, possibly with extra files, or a single **file** of any type (image, PDF, audio, video, data, archive) (`/e/<entity>/a/<artifact>`). It lives in a project (at its root or in a folder) or directly in the entity. Every publish adds an immutable **version**.
 
-Artifact links don't include the project, so moving an artifact never breaks its link.
+Artifact and folder links don't include the project or the folders above, so moving an artifact never breaks its link.
 
 Project owners use **Manage** on the project page to **rename** it (its link stays the same) or **archive** it. An archived project leaves the entity list (tick **archived** there to see it), and takes no new artifacts or versions until it's unarchived; everything in it stays readable, downloadable and commentable.
 
@@ -19,11 +20,21 @@ Project owners use **Manage** on the project page to **rename** it (its link sta
 | Entity member | Only projects and artifacts shared with them; can create projects and artifacts. |
 | External collaborator | Only what's shared with them, under **Library → Shared with me**. Can't create anything in that entity. |
 
-Roles on a project or artifact: **viewer** (read), **commenter** (+ comment), **editor** (+ publish versions, tags), **owner** (+ share, delete). Something you can't see looks exactly like something that doesn't exist.
+Roles on a project, folder or artifact: **viewer** (read), **commenter** (+ comment), **editor** (+ publish versions, tags), **owner** (+ share, delete). Something you can't see looks exactly like something that doesn't exist.
+
+## Folders
+
+A folder is shared like a project: **Share** on the folder page. A role on a folder reaches its subfolders and every artifact in them; people with access to the project already have access to all its folders. Someone's role on an artifact is the highest of their roles on its project, its folders and the artifact itself. Sharing a folder never takes access away from anyone.
+
+People shared on a folder (but not on its project) see only that folder: it shows on the entity page next to the projects, and the project, the folders above it and their other content stay hidden from them. They see the folder's subfolders and artifacts, and can publish into it if they're editors.
+
+**Moving** an artifact (**Manage → Move to** in the viewer, or an agent's `move_artifact`) changes who can see it: the people of the place it lands in get access, the people of the place it leaves lose theirs (its own sharing stays). So a move needs owner on the artifact and on the folder or project it leaves, and editor on where it lands. The list only offers places you may move it to.
+
+**Manage** on the folder page renames it (editors; the link stays) or deletes it (owners). Deleting a folder deletes its subfolders and artifacts with it; for 30 days its owners can restore everything at once from **Recently deleted** on the entity page. An artifact deleted with its folder comes back with the folder, not on its own. An archived project takes no new folders.
 
 ## Sharing
 
-On a project or artifact, **Share** opens a sharing dialog over the page. Everyone with access can open it to see who has access and **Copy link**; owners also add people by email, change a role from the dropdown next to each person (it saves right away; **Remove access** is at the bottom of that dropdown), and revoke pending invites. Someone without an account gets an invite (link shown to copy; also emailed if mail is set up). If your instance admin has connected Google Workspace, you can also give a Google group access there. Opening the `/share` address directly (or reloading while the dialog is open) shows the same as a full page, which also shows group sync errors.
+On a project, folder or artifact, **Share** opens a sharing dialog over the page. Everyone with access can open it to see who has access and **Copy link**; owners also add people by email, change a role from the dropdown next to each person (it saves right away; **Remove access** is at the bottom of that dropdown), and revoke pending invites. Someone without an account gets an invite (link shown to copy; also emailed if mail is set up). If your instance admin has connected Google Workspace, you can also give a Google group access there. Opening the `/share` address directly (or reloading while the dialog is open) shows the same as a full page, which also shows group sync errors.
 
 An artifact inside a project can also be shared on its own: owners of the artifact or the project use **Share** on the artifact. Someone's role on it is the higher of their project role and their artifact role. People who only have the artifact share see just that artifact — the project, its name and its other artifacts stay hidden from them; for them it appears under **Library → Shared with me** like an artifact with no project. Moving an artifact keeps its own sharing; taking it out of a project needs owner on that project.
 

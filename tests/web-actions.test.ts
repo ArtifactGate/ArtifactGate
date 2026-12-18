@@ -221,21 +221,21 @@ describe('artifact lifecycle actions', () => {
     expect((await restoreVersionAction(ctx, as('bob'), form({ artifactId: id, version: '1', expectedVersion: '3' }))).number).toBe(4);
   });
 
-  it('moveArtifactAction: empty toProjectId means loose', async () => {
+  it('moveArtifactAction: empty destination means loose', async () => {
     const id = await setup();
-    await moveArtifactAction(ctx, as('alice'), form({ artifactId: id, toProjectId: '' }));
+    await moveArtifactAction(ctx, as('alice'), form({ artifactId: id, to: '' }));
     expect((await ctx.db.selectFrom('artifacts').select('project_id').where('id', '=', id).executeTakeFirstOrThrow()).project_id).toBeNull();
   });
 });
 
 describe("'none' select sentinel (Radix Select can't carry an empty value)", () => {
-  it("moveArtifactAction: toProjectId 'none' means loose", async () => {
+  it("moveArtifactAction: destination 'none' means loose", async () => {
     const s = seed(ctx.db);
     await s.project('p9', 'acme', 'alice');
     await s.share('project', 'p9', 'alice', 'owner');
     const { publishArtifact } = await import('@/domain/artifacts');
     const { artifact } = await publishArtifact(ctx, { userId: 'alice' }, { entityId: 'acme', projectId: 'p9', title: 'Doc', kind: 'html', files: [{ path: 'index.html', content: 'x', encoding: 'utf8' }] });
-    await moveArtifactAction(ctx, as('alice'), form({ artifactId: artifact.id, toProjectId: 'none' }));
+    await moveArtifactAction(ctx, as('alice'), form({ artifactId: artifact.id, to: 'none' }));
     expect((await ctx.db.selectFrom('artifacts').select('project_id').where('id', '=', artifact.id).executeTakeFirstOrThrow()).project_id).toBeNull();
   });
 

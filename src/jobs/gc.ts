@@ -17,7 +17,7 @@ const BLOB_GRACE_MS = 3600_000; // blobs are written before their version commit
  * Purges artifacts soft-deleted more than 30 days ago (versions/files/shares cascade), then deletes blobs
  * that no version references and that are older than 1 h, then prunes audit events past AUDIT_RETENTION_DAYS.
  */
-export async function runGc(ctx: Ctx, now = Date.now()): Promise<{ purgedArtifacts: number; deletedBlobs: number; prunedAuditEvents: number }> {
+export async function runGc(ctx: Ctx, now = Date.now()): Promise<{ purgedArtifacts: number; purgedFolders: number; deletedBlobs: number; prunedAuditEvents: number }> {
   const cutoff = new Date(now - RESTORE_WINDOW_MS).toISOString();
   const expired = await ctx.db.selectFrom('artifacts').select(['id', 'entity_id']).where('deleted_at', '<', cutoff).execute();
   let purged = 0;
@@ -36,6 +36,8 @@ export async function runGc(ctx: Ctx, now = Date.now()): Promise<{ purgedArtifac
       await recordAudit(ctx, { actor: SYSTEM, action: 'artifact.purged', targetType: 'artifact', targetId: a.id, entityId: a.entity_id }, trx);
     });
   }
+
+  const purgedFolders = await purgeFolders(ctx, cutoff);
 
   const referenced = new Set((await ctx.db.selectFrom('version_files').select('blob_sha256').distinct().execute()).map((r) => r.blob_sha256));
   for (const sha of await stagedShas(ctx, now)) referenced.add(sha); // uploads still being assembled
@@ -59,8 +61,36 @@ export async function runGc(ctx: Ctx, now = Date.now()): Promise<{ purgedArtifac
   await pruneViews(ctx, now);
   const prunedAuditEvents = await pruneAudit(ctx, now);
   if (prunedAuditEvents) await recordAudit(ctx, { actor: SYSTEM, action: 'audit.pruned', metadata: { deleted: prunedAuditEvents, retentionDays: ctx.config.auditRetentionDays } });
-  await recordAudit(ctx, { actor: SYSTEM, action: 'gc.run', metadata: { purgedArtifacts: purged, deletedBlobs, prunedAuditEvents } });
-  return { purgedArtifacts: purged, deletedBlobs, prunedAuditEvents };
+  await recordAudit(ctx, { actor: SYSTEM, action: 'gc.run', metadata: { purgedArtifacts: purged, purgedFolders, deletedBlobs, prunedAuditEvents } });
+  return { purgedArtifacts: purged, purgedFolders, deletedBlobs, prunedAuditEvents };
+}
+
+/**
+ * Folders deleted more than 30 days ago, subfolders before parents, once no artifact row points at them any more (the
+ * artifacts of the same delete were purged just above; one still restorable keeps its folder for now). Their share
+ * lists, invites and group grants go with them.
+ */
+async function purgeFolders(ctx: Ctx, cutoff: string): Promise<number> {
+  const expired = await ctx.db.selectFrom('folders').select(['id', 'entity_id', 'parent_id']).where('deleted_at', '<', cutoff).execute();
+  expired.sort((a, b) => Number(!a.parent_id) - Number(!b.parent_id) || a.id.localeCompare(b.id));
+  let purged = 0;
+  for (const f of expired) {
+    await ctx.db.transaction().execute(async (trx) => {
+      await lockRow(trx, 'folders', f.id); // same lock as restoreFolder
+      const still = await trx.selectFrom('folders').select('id').where('id', '=', f.id).where('deleted_at', '<', cutoff).executeTakeFirst();
+      if (!still) return;
+      const used = await trx.selectFrom('artifacts').select('id').where('folder_id', '=', f.id).limit(1).executeTakeFirst()
+        ?? await trx.selectFrom('folders').select('id').where('parent_id', '=', f.id).limit(1).executeTakeFirst();
+      if (used) return;
+      purged++;
+      await trx.deleteFrom('share_members').where('target_type', '=', 'folder').where('target_id', '=', f.id).execute();
+      await trx.deleteFrom('group_grants').where('scope', '=', 'folder').where('target_id', '=', f.id).execute();
+      await trx.deleteFrom('invites').where('scope', '=', 'folder').where('target_id', '=', f.id).execute(); // no FK: by hand
+      await trx.deleteFrom('folders').where('id', '=', f.id).execute();
+      await recordAudit(ctx, { actor: SYSTEM, action: 'folder.purged', targetType: 'folder', targetId: f.id, entityId: f.entity_id }, trx);
+    });
+  }
+  return purged;
 }
 
 /**

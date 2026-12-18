@@ -48,8 +48,12 @@ Any other MCP client: HTTP transport, URL above, header `Authorization: Bearer a
 | `create_project` | Create a project in an entity (you own it) |
 | `rename_project` | Change a project's name (owner; slug and links stay) |
 | `archive_project`, `unarchive_project` | Archive (hidden, no new artifacts or versions) or unarchive a project (owner) |
-| `list_artifacts` | Artifacts in an entity or project (same filters and paging) |
-| `publish_artifact` | New artifact (`content` or `files`, `kind` = `html`/`markdown`, or `file` with exactly one file of any type in `files`, usually base64; optional `project`, `tags`, `message`). Unknown project names are created. |
+| `list_artifacts` | Artifacts in an entity, project or `folder` (same filters and paging); each carries its `folder` path |
+| `list_folders` | A project's folders, or (without `project`) the folders shared with you on their own; `path` is what `folder` takes |
+| `create_folder` | Folder at a project's root, or a subfolder in a top-level folder (`parent`); you own it |
+| `rename_folder`, `delete_folder` | Rename (editor; link stays) or delete a folder with everything in it (owner; restorable for 30 days) |
+| `move_artifact` | Into a `folder`, to a `project`'s root, or `no_project: true`; access follows the new place (owner on the artifact and on what it leaves, editor where it lands) |
+| `publish_artifact` | New artifact (`content` or `files`, `kind` = `html`/`markdown`, or `file` with exactly one file of any type in `files`, usually base64; optional `project`, `folder`, `tags`, `message`). Unknown project names and missing folders are created. `folder` = `"reports"` or `"reports/2026"` in the project, or a folder's slug without `project`. |
 | `update_artifact` | New version of an existing artifact (optional `expected_version`: refused with `conflict` if someone published in between). `partial: true` keeps the files you don't send (send only `data.json`, say); `remove` drops paths. `begin_upload` with `artifact_id` takes the same two fields |
 | `begin_upload` | Staged upload for big or many files: declare `files: [{path, sha256, size}]` plus the `publish_artifact` fields (or `artifact_id` for a new version) and an optional `idempotency_key`. Returns `upload_id`, `upload_url` and `missing` (only contents the server doesn't have yet) |
 | `upload_file` | One missing file of a staged upload as base64, for clients that can't `PUT` the raw bytes to `upload_url` (`Authorization: Bearer <token>`) |

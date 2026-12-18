@@ -98,10 +98,11 @@ export async function resolveEntity(ctx: Ctx, actor: Actor, slug: string): Promi
   if (await isInstanceAdmin(ctx, actor.userId)) return { ...e, role: 'admin' };
   const share = await ctx.db.selectFrom('share_members as s')
     .leftJoin('projects as p', (j) => j.onRef('p.id', '=', 's.target_id').on('s.target_type', '=', 'project'))
+    .leftJoin('folders as f', (j) => j.onRef('f.id', '=', 's.target_id').on('s.target_type', '=', 'folder'))
     .leftJoin('artifacts as a', (j) => j.onRef('a.id', '=', 's.target_id').on('s.target_type', '=', 'artifact'))
     .select('s.user_id')
     .where('s.user_id', '=', actor.userId)
-    .where((eb) => eb.or([eb('p.entity_id', '=', e.id), eb('a.entity_id', '=', e.id)]))
+    .where((eb) => eb.or([eb('p.entity_id', '=', e.id), eb('f.entity_id', '=', e.id), eb('a.entity_id', '=', e.id)]))
     .executeTakeFirst();
   if (!share) throw new NotFound('entity');
   return { ...e, role: 'guest' };
@@ -119,9 +120,10 @@ export async function listEntities(ctx: Ctx, actor: Actor): Promise<{ id: string
       eb('em.user_id', 'is not', null),
       eb.exists(eb.selectFrom('share_members as s')
         .leftJoin('projects as p', (j) => j.onRef('p.id', '=', 's.target_id').on('s.target_type', '=', 'project'))
+        .leftJoin('folders as f', (j) => j.onRef('f.id', '=', 's.target_id').on('s.target_type', '=', 'folder'))
         .leftJoin('artifacts as a', (j) => j.onRef('a.id', '=', 's.target_id').on('s.target_type', '=', 'artifact'))
         .select('s.user_id').where('s.user_id', '=', actor.userId)
-        .where((e2) => e2.or([e2('p.entity_id', '=', e2.ref('e.id')), e2('a.entity_id', '=', e2.ref('e.id'))]))),
+        .where((e2) => e2.or([e2('p.entity_id', '=', e2.ref('e.id')), e2('f.entity_id', '=', e2.ref('e.id')), e2('a.entity_id', '=', e2.ref('e.id'))]))),
     ]));
   }
   const rows = await q.orderBy('e.slug').execute();
@@ -135,8 +137,9 @@ export async function ownEntities(ctx: Ctx, actor: Actor) {
   const ids = new Set([
     ...(await ctx.db.selectFrom('entity_members').select('entity_id as id').where('user_id', '=', actor.userId).execute()).map((r) => r.id),
     ...(await ctx.db.selectFrom('share_members as s').leftJoin('projects as p', (j) => j.onRef('p.id', '=', 's.target_id').on('s.target_type', '=', 'project'))
+      .leftJoin('folders as f', (j) => j.onRef('f.id', '=', 's.target_id').on('s.target_type', '=', 'folder'))
       .leftJoin('artifacts as a', (j) => j.onRef('a.id', '=', 's.target_id').on('s.target_type', '=', 'artifact'))
-      .select(['p.entity_id as pe', 'a.entity_id as ae']).where('s.user_id', '=', actor.userId).execute()).flatMap((r) => [r.pe, r.ae]),
+      .select(['p.entity_id as pe', 'f.entity_id as fe', 'a.entity_id as ae']).where('s.user_id', '=', actor.userId).execute()).flatMap((r) => [r.pe, r.fe, r.ae]),
   ]);
   return all.filter((e) => ids.has(e.id));
 }
@@ -184,12 +187,13 @@ export async function refuseManagedRemoval(trx: Transaction<DB>, source: string)
   throw new InvalidInput(`They have access through the Google group ${g?.group_email ?? '(removed)'}. Remove them from that group in Google, or remove the group here.`);
 }
 
-/** A non-member can't stay owner of the entity's projects / loose artifacts (external collaborators can't be owner): owner → editor. */
+/** A non-member can't stay owner of the entity's projects / folders / loose artifacts (external collaborators can't be owner): owner → editor. */
 export async function downgradeOwnerShares(ctx: Ctx, trx: Transaction<DB>, actor: AnyActor, entityId: string, userId: string): Promise<void> {
   const r = await trx.updateTable('share_members').set({ role: 'editor' })
     .where('user_id', '=', userId).where('role', '=', 'owner')
     .where((eb) => eb.or([
       eb.and([eb('target_type', '=', 'project'), eb('target_id', 'in', eb.selectFrom('projects').select('id').where('entity_id', '=', entityId))]),
+      eb.and([eb('target_type', '=', 'folder'), eb('target_id', 'in', eb.selectFrom('folders').select('id').where('entity_id', '=', entityId))]),
       eb.and([eb('target_type', '=', 'artifact'), eb('target_id', 'in', eb.selectFrom('artifacts').select('id').where('entity_id', '=', entityId))]),
     ]))
     .executeTakeFirst();

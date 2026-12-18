@@ -4,6 +4,8 @@ import { NotFound } from './errors';
 /** Readable app paths. Slugs are unique per entity and never change on rename, so these links stay stable. */
 export const projectPath = (entitySlug: string, projectSlug: string) => `/e/${entitySlug}/p/${projectSlug}`;
 export const artifactPath = (entitySlug: string, artifactSlug: string) => `/e/${entitySlug}/a/${artifactSlug}`;
+/** Folder slugs are unique per entity, so the path leaves out the project and parent (never shown to folder-only members). */
+export const folderPath = (entitySlug: string, folderSlug: string) => `/e/${entitySlug}/f/${folderSlug}`;
 
 /**
  * Slug → id for URL routing. NOT access-checked: callers must load through getProject/getArtifact,

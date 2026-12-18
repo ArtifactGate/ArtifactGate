@@ -7,8 +7,7 @@ import { Separator } from '@/components/ui/separator';
 import { roleAtLeast } from '@/domain/access';
 import { loadViewer } from '@/content/viewer';
 import { artifactPulse } from '@/domain/activity';
-import { artifactIdBySlug, artifactPath, projectPath } from '@/domain/locate';
-import { listProjects } from '@/domain/projects';
+import { artifactIdBySlug, artifactPath, folderPath, projectPath } from '@/domain/locate';
 import { getCtx } from '@/runtime';
 import { listThreads } from '@/domain/comments';
 import { pendingDispatchesForArtifact } from '@/domain/dispatch';
@@ -16,7 +15,7 @@ import { tagEditorData, tagsFor } from '@/domain/tags';
 import { KindBadge } from '@/web/kind-icon';
 import { TagEditor, TagList } from '@/web/tags';
 import {
-  addCommentForm, cancelDispatchForm, deleteArtifactForm, deleteCommentForm, editCommentForm, enqueueDispatchForm, moveArtifactForm, NONE, openArtifactLink, replyCommentForm, resolveAllForm, resolveCommentForm, restoreVersionForm, setTagsForm,
+  addCommentForm, cancelDispatchForm, deleteArtifactForm, deleteCommentForm, editCommentForm, enqueueDispatchForm, moveArtifactForm, openArtifactLink, replyCommentForm, resolveAllForm, resolveCommentForm, restoreVersionForm, setTagsForm,
 } from '@/web/actions';
 import { CommentsProvider, ViewerBody } from '@/web/comments';
 import { ChromeProvider, CollapseToolbarButton, PrintButton, ToolbarLabel as Label, ViewerToolbar } from '@/web/viewer-chrome';
@@ -44,8 +43,9 @@ export default async function ArtifactPage({ params, searchParams }: PageProps<'
   const archivedProject = !!breadcrumb.project?.archived_at; // takes no new versions: don't offer Make current
   const canRestore = roleAtLeast(v.role, 'editor') && version.number !== v.versions[0]?.number && !archivedProject;
   const isOwner = roleAtLeast(v.role, 'owner');
-  const projects = isOwner ? (await listProjects(ctx, currentActor(user), artifact.entity_id)).filter((p) => !p.archived_at || p.id === artifact.project_id) : [];
-  const back = breadcrumb.project ? projectPath(breadcrumb.entity.slug, breadcrumb.project.slug) : `/e/${breadcrumb.entity.slug}`;
+  const folder = breadcrumb.folders?.at(-1);
+  const back = folder ? folderPath(breadcrumb.entity.slug, folder.slug)
+    : breadcrumb.project ? projectPath(breadcrumb.entity.slug, breadcrumb.project.slug) : `/e/${breadcrumb.entity.slug}`;
   const [threads, dispatches, tagMap] = await Promise.all([
     listThreads(ctx, currentActor(user), { artifactId: artifact.id, version: version.number }),
     pendingDispatchesForArtifact(ctx, currentActor(user), artifact.id),
@@ -75,7 +75,8 @@ export default async function ArtifactPage({ params, searchParams }: PageProps<'
             <nav aria-label="Breadcrumb" className="hidden shrink-0 items-center gap-1.5 text-xs text-muted-foreground lg:flex">
               <Link href={`/e/${breadcrumb.entity.slug}`} className="hover:text-foreground">{breadcrumb.entity.slug}</Link>
               <span aria-hidden>/</span>
-              {breadcrumb.project && <><Link href={back} className="max-w-40 truncate hover:text-foreground">{breadcrumb.project.slug}</Link><span aria-hidden>/</span></>}
+              {breadcrumb.project && <><Link href={projectPath(breadcrumb.entity.slug, breadcrumb.project.slug)} className="max-w-40 truncate hover:text-foreground">{breadcrumb.project.slug}</Link><span aria-hidden>/</span></>}
+              {breadcrumb.folders?.map((f) => <span key={f.id} className="contents"><Link href={folderPath(breadcrumb.entity.slug, f.slug)} className="max-w-40 truncate hover:text-foreground">{f.name}</Link><span aria-hidden>/</span></span>)}
             </nav>
             <h1 className="flex min-w-0 items-center gap-2 text-sm font-semibold tracking-tight" title={version.message ? `v${version.number}: ${version.message}` : undefined}>
               <span className="truncate">{artifact.title}</span>
@@ -124,15 +125,10 @@ export default async function ArtifactPage({ params, searchParams }: PageProps<'
                   <Button variant="outline" size="sm"><SettingsIcon />Manage</Button>
                 </PopoverTrigger>
                 <PopoverContent align="end" className="grid w-80 gap-4">
-                  {v.canMove && <><ActionForm action={moveArtifactForm} className="grid gap-3">
+                  {v.moveTo && <><ActionForm action={moveArtifactForm} className="grid gap-3">
                     <input type="hidden" name="artifactId" value={artifact.id} />
-                    <Field label="Move to" htmlFor="move-to" hint="The artifact keeps its own sharing; in a project, the project's members get access too.">
-                      <FormSelect
-                        id="move-to"
-                        name="toProjectId"
-                        defaultValue={artifact.project_id ?? NONE}
-                        options={[{ value: NONE, label: 'No project (own sharing)' }, ...projects.map((p) => ({ value: p.id, label: p.name }))]}
-                      />
+                    <Field label="Move to" htmlFor="move-to" hint="Access follows the place: it keeps its own sharing, and people with access to the project or folder it lands in get access too.">
+                      <FormSelect id="move-to" name="to" defaultValue={v.moveTo.current} options={v.moveTo.options} />
                     </Field>
                     <div><Button variant="outline" size="sm" type="submit">Move</Button></div>
                   </ActionForm>

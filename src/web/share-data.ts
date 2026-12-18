@@ -3,12 +3,28 @@ import type { Actor, Ctx } from '@/domain/ctx';
 import { Forbidden } from '@/domain/errors';
 import { listGroupGrants } from '@/domain/group-grants';
 import { listInvites } from '@/domain/invites';
-import { artifactPathById, projectPath } from '@/domain/locate';
+import { artifactPathById, folderPath, projectPath } from '@/domain/locate';
+import { getFolder, visibleFolderPath } from '@/domain/folders';
 import { getProject } from '@/domain/projects';
 import { listShareMembers } from '@/domain/sharing';
 import { publicLinkState } from '@/domain/public-links';
 
-export type ShareTarget = { type: 'project' | 'artifact'; id: string };
+export type ShareTarget = { type: 'project' | 'folder' | 'artifact'; id: string };
+/** The nearest place above the target the viewer can see (whose members also have access), or null. */
+export type ShareScope = { name: string; path: string } | null;
+
+/** Nearest visible container of something filed in `folderId` (null = project root) of project `projectId`. */
+async function containerOf(ctx: Ctx, actor: Actor, folderId: string | null, projectId: string | null): Promise<ShareScope> {
+  const crumbs = await visibleFolderPath(ctx, actor, folderId);
+  const f = crumbs.at(-1);
+  if (f) {
+    const e = await ctx.db.selectFrom('folders as f').innerJoin('entities as e', 'e.id', 'f.entity_id').select('e.slug').where('f.id', '=', f.id).executeTakeFirstOrThrow();
+    return { name: f.name, path: folderPath(e.slug, f.slug) };
+  }
+  if (!projectId) return null;
+  const p = await getProject(ctx, actor, projectId);
+  return { name: p.name, path: projectPath(p.entity_slug, p.slug) };
+}
 
 /**
  * Everything the share page and the share dialog show. Throws NotFound for someone without access. Only owners
@@ -16,14 +32,19 @@ export type ShareTarget = { type: 'project' | 'artifact'; id: string };
  */
 export async function loadShare(ctx: Ctx, actor: Actor, target: ShareTarget) {
   const members = await listShareMembers(ctx, actor, target);
-  const { title, backPath, project } = target.type === 'project'
-    ? await getProject(ctx, actor, target.id).then((p) => ({ title: p.name, backPath: projectPath(p.entity_slug, p.slug), project: null }))
-    : await getArtifact(ctx, actor, { artifactId: target.id }).then(async ({ artifact: a }) => ({
-      title: a.title,
-      backPath: await artifactPathById(ctx, a.id),
-      // project_id is null when the actor can't see the project, so the note never names a hidden project.
-      project: a.project_id ? await getProject(ctx, actor, a.project_id) : null,
-    }));
+  let title: string, backPath: string, scope: ShareScope;
+  if (target.type === 'project') {
+    const p = await getProject(ctx, actor, target.id);
+    [title, backPath, scope] = [p.name, projectPath(p.entity_slug, p.slug), null];
+  } else if (target.type === 'folder') {
+    const f = await getFolder(ctx, actor, target.id);
+    [title, backPath] = [f.name, folderPath(f.entity_slug, f.slug)];
+    // project / path are already cut to what the actor sees, so the note never names a hidden place.
+    scope = await containerOf(ctx, actor, f.path.length > 1 ? f.path.at(-2)!.id : null, f.project?.id ?? null);
+  } else {
+    const { artifact: a } = await getArtifact(ctx, actor, { artifactId: target.id });
+    [title, backPath, scope] = [a.title, await artifactPathById(ctx, a.id), await containerOf(ctx, actor, a.folder_id, a.project_id)];
+  }
   const invites = await listInvites(ctx, actor, { scope: target.type, id: target.id }).catch((e) => {
     if (e instanceof Forbidden) return null;
     throw e;
@@ -37,7 +58,7 @@ export async function loadShare(ctx: Ctx, actor: Actor, target: ShareTarget) {
   return {
     title,
     backPath,
-    scopeNote: project ? { projectName: project.name, projectPath: projectPath(project.entity_slug, project.slug) } : null,
+    scope,
     members,
     pending: invites?.filter((i) => !i.accepted_at) ?? [],
     canManage,

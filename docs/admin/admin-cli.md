@@ -8,7 +8,7 @@
 | `create-admin --email <e> [--name <n>]` | Create (or promote) an instance admin. Their first verified sign-in with that email binds to the account. |
 | `create-entity --slug <s> --name <n> --admin-email <e>` | Create an entity with a first admin (created if needed). |
 | `create-token --email <e> --name <n> [--scope read\|write] [--entity <slug>]` | Mint an API token for an existing user. Printed once. Default scope `write`. |
-| `gc` | Purge artifacts deleted more than 30 days ago, unreferenced files, and expired audit events (normally daily). |
+| `gc` | Purge artifacts and folders deleted more than 30 days ago, unreferenced files, and expired audit events (normally daily). |
 | `seed-docs` | Publish the built-in User and Admin guides, or a new version if `docs/` changed (normally at startup). See [Deployment](deployment.md#built-in-guides). |
 | `group-sync` | Resolve every Google group grant now. Exit 1 if any failed. Needs [Google groups](google-groups.md) configured. |
 | `check [--fast]` | Every stored file every version uses is present and (unless `--fast`) unchanged. Lists what's missing or corrupt and which versions use it; exit 1 if anything is. |

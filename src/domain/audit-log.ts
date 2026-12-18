@@ -4,7 +4,7 @@ import { recordAudit } from './audit';
 import type { Actor, Ctx } from './ctx';
 import { requireEntityAdmin } from './entities';
 import { Forbidden, InvalidInput } from './errors';
-import { artifactPath, projectPath } from './locate';
+import { artifactPath, folderPath, projectPath } from './locate';
 import { startsWith } from '@/db/portable';
 
 /** Action groups for the filter; an action belongs to the first group whose prefix it starts with. */
@@ -14,7 +14,7 @@ export const AUDIT_GROUPS = {
   tokens: { label: 'Tokens', prefixes: ['token.'] },
   sharing: { label: 'Sharing & invites', prefixes: ['share.', 'invite.'] },
   artifacts: { label: 'Artifacts', prefixes: ['artifact.'] },
-  projects: { label: 'Projects', prefixes: ['project.'] },
+  projects: { label: 'Projects & folders', prefixes: ['project.', 'folder.'] },
   comments: { label: 'Comments', prefixes: ['comment.', 'dispatch.'] },
   tags: { label: 'Tags', prefixes: ['tag.', 'tags.'] },
   entities: { label: 'Entities', prefixes: ['entity.'] },
@@ -41,6 +41,7 @@ const LABELS: Record<string, string> = {
   'artifact.public_link_created': 'Created public link', 'artifact.public_link_removed': 'Turned off public link',
   'artifact.deleted': 'Deleted artifact', 'artifact.restored': 'Restored artifact', 'artifact.purged': 'Purged artifact',
   'project.created': 'Created project', 'project.renamed': 'Renamed project', 'project.archived': 'Archived project', 'project.unarchived': 'Unarchived project',
+  'folder.created': 'Created folder', 'folder.renamed': 'Renamed folder', 'folder.deleted': 'Deleted folder', 'folder.restored': 'Restored folder', 'folder.purged': 'Purged folder',
   'comment.created': 'Commented', 'comment.edited': 'Edited comment', 'comment.deleted': 'Deleted comment',
   'comment.resolved': 'Resolved comment', 'comment.reopened': 'Reopened comment',
   'dispatch.queued': 'Sent feedback to agent', 'dispatch.claimed': 'Agent claimed feedback',
@@ -135,6 +136,9 @@ async function enrich(ctx: Ctx, scope: AuditScope, rows: Raw[]): Promise<AuditRo
   const projIds = ids((r) => r.target_type === 'project', (r) => r.target_id);
   const projs = await inChunks(projIds, (chunk) => ctx.db.selectFrom('projects as p').innerJoin('entities as e', 'e.id', 'p.entity_id')
     .select(['p.id', 'p.name', 'p.slug', 'e.slug as entitySlug']).where('p.id', 'in', chunk).execute());
+  const folderIds = ids((r) => r.target_type === 'folder', (r) => r.target_id);
+  const folders = await inChunks(folderIds, (chunk) => ctx.db.selectFrom('folders as f').innerJoin('entities as e', 'e.id', 'f.entity_id')
+    .select(['f.id', 'f.name', 'f.slug', 'f.deleted_at', 'e.slug as entitySlug']).where('f.id', 'in', chunk).execute());
   const commentIds = ids((r) => r.target_type === 'comment', (r) => r.target_id);
   const comments = await inChunks(commentIds, (chunk) => ctx.db.selectFrom('comments as c').innerJoin('artifacts as a', 'a.id', 'c.artifact_id')
     .innerJoin('entities as e', 'e.id', 'a.entity_id')
@@ -147,7 +151,7 @@ async function enrich(ctx: Ctx, scope: AuditScope, rows: Raw[]): Promise<AuditRo
   const clients = await inChunks(clientIds, (chunk) => ctx.db.selectFrom('oauth_clients').select(['id', 'name']).where('id', 'in', chunk).execute());
 
   const by = <T extends { id: string }>(xs: T[]) => new Map(xs.map((x) => [x.id, x]));
-  const [T, U, E, A, P, G, I, C, O] = [by(tokens), by(users), by(entities), by(arts), by(projs), by(tags), by(idps), by(comments), by(clients)];
+  const [T, U, E, A, P, F, G, I, C, O] = [by(tokens), by(users), by(entities), by(arts), by(projs), by(folders), by(tags), by(idps), by(comments), by(clients)];
   const instance = scope.kind === 'instance';
 
   return rows.map((r) => {
@@ -168,6 +172,7 @@ async function enrich(ctx: Ctx, scope: AuditScope, rows: Raw[]): Promise<AuditRo
       switch (r.target_type) {
         case 'artifact': { const a = A.get(id); target = a ? plain(a.deleted_at ? `${a.title} (deleted)` : a.title, a.deleted_at ? null : artifactPath(a.entitySlug, a.slug)) : plain('Purged artifact'); break; }
         case 'project': { const p = P.get(id); target = p ? plain(p.name, projectPath(p.entitySlug, p.slug)) : plain('Deleted project'); break; }
+        case 'folder': { const f = F.get(id); target = f ? plain(f.deleted_at ? `${f.name} (deleted)` : f.name, f.deleted_at ? null : folderPath(f.entitySlug, f.slug)) : plain('Purged folder'); break; }
         case 'entity': { const e = E.get(id); target = e ? plain(e.name, `/e/${e.slug}`) : plain('Deleted entity'); break; }
         case 'user': { const u = U.get(id); target = u ? plain(u.email, instance ? `/admin/users/${u.id}` : null) : plain('Deleted user'); break; }
         case 'token': { const t = T.get(id); target = plain(t ? `“${t.name}” of ${t.email}` : 'Deleted token'); break; }

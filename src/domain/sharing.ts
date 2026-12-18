@@ -2,7 +2,7 @@ import { lockRow } from '@/db/lock';
 import { refuseManagedRemoval } from './entities';
 import type { Transaction } from 'kysely';
 import type { DB } from '@/db/types';
-import { requireRole, type Role, type Target } from './access';
+import { entityOfTarget, requireRole, type Role, type Target } from './access';
 import { recordAudit } from './audit';
 import type { Actor, Ctx } from './ctx';
 import { Conflict, Forbidden, InvalidInput, NotFound } from './errors';
@@ -11,15 +11,15 @@ import { assertGrantAllowed, isInsider } from './invites';
 const ROLES: readonly string[] = ['viewer', 'commenter', 'editor', 'owner'];
 
 /**
- * Checks the actor's role on a project or artifact. Returns the owning entity id and whether the target needs an
- * owner of its own: projects and loose artifacts do; an artifact in a project is always owned by the project's owners.
+ * Checks the actor's role on a project, folder or artifact. Returns the owning entity id and whether the target needs
+ * an owner of its own: projects and loose artifacts do; folders and artifacts in a project are always owned by the
+ * project's owners.
  */
 async function authorize(ctx: Ctx, actor: Actor, t: Target, min: Role, mutate: boolean): Promise<{ entityId: string; needsOwner: boolean }> {
   if (mutate && actor.tokenId) throw new Forbidden('API tokens cannot change sharing');
   await requireRole(ctx, actor, t, min);
-  if (t.type === 'project') {
-    return { entityId: (await ctx.db.selectFrom('projects').select('entity_id').where('id', '=', t.id).executeTakeFirstOrThrow()).entity_id, needsOwner: true };
-  }
+  if (t.type === 'project') return { entityId: (await entityOfTarget(ctx.db, t))!, needsOwner: true };
+  if (t.type === 'folder') return { entityId: (await entityOfTarget(ctx.db, t))!, needsOwner: false };
   const a = await ctx.db.selectFrom('artifacts').select(['entity_id', 'project_id']).where('id', '=', t.id).executeTakeFirstOrThrow();
   return { entityId: a.entity_id, needsOwner: !a.project_id };
 }
@@ -38,7 +38,7 @@ export async function listShareMembers(ctx: Ctx, actor: Actor, target: Target) {
   return rows.map((r) => ({ userId: r.user_id, email: r.email, name: r.name, role: r.role, source: r.source, external: r.member === null && !(Number(r.is_instance_admin) === 1 && r.status === 'active') })); // same rule as isInsider
 }
 
-const tableOf = (t: Target): 'projects' | 'artifacts' => (t.type === 'project' ? 'projects' : 'artifacts');
+const tableOf = (t: Target): 'projects' | 'folders' | 'artifacts' => (t.type === 'project' ? 'projects' : t.type === 'folder' ? 'folders' : 'artifacts');
 
 /** `onlyExisting`: a role change for someone already on the list; NotFound('member') instead of adding them. */
 export async function setShareMember(ctx: Ctx, actor: Actor, target: Target, userId: string, role: string, opts: { onlyExisting?: boolean } = {}): Promise<void> {

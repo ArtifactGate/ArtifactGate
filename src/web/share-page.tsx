@@ -1,10 +1,10 @@
-import Link from 'next/link';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { getCtx } from '@/runtime';
-import { loadShare } from '@/web/share-data';
+import { loadShare, type ShareTarget } from '@/web/share-data';
+import { ShareScopeNote } from '@/web/share-scope';
 import { removeShareForm, revokeInviteForm, setShareRoleForm, shareForm } from '@/web/actions';
 import { Empty, Field, Page, PageHeader, Row, RowList, Section, SectionGrid, roleBadge } from '@/web/page';
 import type { SessionUser } from '@/auth/sessions';
@@ -16,10 +16,10 @@ import { PublicLinkControls, showPublicLink } from '@/web/public-link';
 const ROLES = ['viewer', 'commenter', 'editor', 'owner'].map((r) => ({ value: r, label: r[0].toUpperCase() + r.slice(1) }));
 
 /** Sharing page body for a project or artifact. Routes sign the user in before the slug lookup (no existence probe while signed out). */
-export async function SharePage({ type, id, user }: { type: 'project' | 'artifact'; id: string; user: SessionUser }) {
+export async function SharePage({ type, id, user }: { type: ShareTarget['type']; id: string; user: SessionUser }) {
   const ctx = await getCtx();
   const actor = currentActor(user);
-  const { title, backPath: back, scopeNote, members, pending, canManage, publicLink } = await orNotFound(loadShare(ctx, actor, { type, id }));
+  const { title, backPath: back, scope, members, pending, canManage, publicLink } = await orNotFound(loadShare(ctx, actor, { type, id }));
   const hidden = <><input type="hidden" name="type" value={type} /><input type="hidden" name="id" value={id} /></>;
 
   return (
@@ -27,9 +27,7 @@ export async function SharePage({ type, id, user }: { type: 'project' | 'artifac
       <PageHeader
         crumbs={[{ href: '/', label: 'Home' }, { href: back, label: title }, { label: 'Sharing' }]}
         title={<>Share “{title}”</>}
-        description={type === 'project' ? 'Access applies to every artifact in this project.' : scopeNote ? (
-          <>Access to this artifact only. Members of <Link className="underline" href={`${scopeNote.projectPath}/share`}>{scopeNote.projectName}</Link> also have access.</>
-        ) : 'Access to this artifact only.'}
+        description={<ShareScopeNote type={type} scope={scope} share />}
       />
 
       <Section title="People with access" flush>

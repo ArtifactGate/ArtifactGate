@@ -2,7 +2,7 @@
 name: artifactgate
 description: Publish HTML or Markdown artifacts (plans, reports, mockups, specs, review docs) to an ArtifactGate server so people can view, diff and comment on them, check queued agent feedback dispatches, and read their review comments back. Use when the user says "publish/share/post this to ArtifactGate", "put this plan where the team can review it", "check ArtifactGate inbox / queued feedback", "check the comments on that artifact", or "address the review feedback". Works over MCP (artifactgate tools) or, when MCP isn't available, the `ag` CLI.
 metadata:
-  version: "2026-11-28"
+  version: "2026-12-18"
 ---
 
 # ArtifactGate
@@ -24,7 +24,8 @@ This skill's version is `metadata.version` above. `capabilities` returns `client
 ## Where things go
 
 - **Entity** = an organization (slug like `acme`). Run `list_entities` / `ag entities` if you don't know it; if there's exactly one, use it.
-- **Project** = optional folder inside an entity (slug like `roadmap`). Publishing to an unknown project name creates it. Omit it for an entity-level artifact.
+- **Project** = optional group inside an entity (slug like `roadmap`). Publishing to an unknown project name creates it. Omit it for an entity-level artifact.
+- **Folder** = optional, inside a project, two levels at most: `folder: "reports"` or `"reports/2026"` with `project` (missing folders are created on publish). Folders are shared on their own: whoever has access to a folder sees what's in it, so filing or moving an artifact changes who can see it — only move when asked. Someone shared on a folder alone (not its project) passes the folder's slug without `project` (`list_folders {entity}` shows them).
 - **Kind** = `html` or `markdown` (a page or site: a single body becomes `index.html` / `index.md`; several files must include that entry file), or `file`: exactly one file of any type in `files` (base64) — screenshots, charts, PDFs, recordings, data exports, archives. Images/PDF/audio/video show in the browser, other types as a download. `ag publish shot.png …` picks `file` by itself.
 
 ## Publish vs update
@@ -58,9 +59,13 @@ When checking queued feedback or asked to address feedback:
 | `create_project {entity, name}` | `ag project create <entity> <name>` |
 | `rename_project {entity, project, name}` | `ag project rename <entity> <project> <name>` |
 | `archive_project` / `unarchive_project {entity, project}` | `ag project archive\|unarchive <entity> <project>` |
-| `list_artifacts {entity, project?, tags?, match?, limit?, offset?}` | `ag list <entity> [--project p] [--tag t]... [--any] [--limit n] [--offset n]` |
+| `list_artifacts {entity, project?, folder?, tags?, match?, limit?, offset?}` | `ag list <entity> [--project p] [--folder f] [--tag t]... [--any] [--limit n] [--offset n]` |
+| `list_folders {entity, project?}` (`path` = what `folder` takes) | `ag folders <entity> [--project p]` |
+| `create_folder {entity, project?, parent?, name}` | `ag folder create <entity> <name> [--project p] [--parent f]` |
+| `rename_folder {entity, project?, folder, name}` / `delete_folder {entity, project?, folder}` (deletes everything in it; restorable 30 days) | `ag folder rename <entity> <folder> <name>` / `ag folder delete <entity> <folder>` (+ `--project p`) |
+| `move_artifact {artifact_id, entity?, project?, folder?, no_project?}` — access follows the new place | `ag move <artifact_id> --entity e [--project p] [--folder f]` / `--no-project` |
 | Big or many files: `begin_upload {…publish fields or artifact_id (+ partial?, remove?), files: [{path, sha256, size}], idempotency_key?}` → send each `missing` file (HTTP `PUT` raw bytes to `upload_url` with the Bearer token, or `upload_file` base64) → `commit_upload {upload_id}`. Only changed contents are sent | `ag publish` / `ag update` do this by themselves over 4 MB (or `--staged`) |
-| `publish_artifact {entity, title, kind, content \| files, project?, tags?, message?}` | `ag publish <file\|dir> --entity e --title t [--project p] [--kind k] [--tag t]... [-m msg]` |
+| `publish_artifact {entity, title, kind, content \| files, project?, folder?, tags?, message?}` | `ag publish <file\|dir> --entity e --title t [--project p] [--folder f] [--kind k] [--tag t]... [-m msg]` |
 | `update_artifact {artifact_id, content \| files, message?, expected_version?}` | `ag update <artifact_id> <file\|dir> [-m msg] [--expect n]` |
 | Only some files changed (e.g. a daily report's `data.json`): `update_artifact {artifact_id, files: [changed], partial: true, remove?: [paths]}`; the rest of the latest version is kept | `ag update <artifact_id> data.json --partial [--remove path]` |
 | Keep publishing while files are edited locally (`get_artifact` files carry `sha256`: send only what differs) | `ag watch <artifact_id> <file\|dir>` — one version per burst of saves; a folder is the whole artifact |

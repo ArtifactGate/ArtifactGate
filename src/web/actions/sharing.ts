@@ -115,7 +115,7 @@ export async function updateEntityForm(_: ActionState, fd: FormData) {
 
 const grantScope = (fd: FormData) => {
   const s = str(fd, 'scope');
-  if (s !== 'entity' && s !== 'project' && s !== 'artifact') throw new InvalidInput('scope must be entity, project or artifact', 'scope');
+  if (s !== 'entity' && s !== 'project' && s !== 'folder' && s !== 'artifact') throw new InvalidInput('scope must be entity, project, folder or artifact', 'scope');
   return s;
 };
 

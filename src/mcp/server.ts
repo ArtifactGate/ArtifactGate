@@ -1,6 +1,6 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
-import { deleteArtifact, getArtifact, listArtifacts, listVersions, publishArtifact, readArtifactFile, restoreVersion, updateArtifact, validateArtifactInput, type FileInput, type OnCommit } from '@/domain/artifacts';
+import { deleteArtifact, getArtifact, listArtifacts, listVersions, moveArtifact, publishArtifact, readArtifactFile, restoreVersion, updateArtifact, validateArtifactInput, type FileInput, type OnCommit } from '@/domain/artifacts';
 import { diffVersions, type FileDiff } from '@/domain/diff';
 import type { Actor, Ctx } from '@/domain/ctx';
 import { listEntities, resolveEntity } from '@/domain/entities';
@@ -10,9 +10,10 @@ import { claimableFeedback, claimDispatch, completeDispatch, countPendingDispatc
 import { assertCanUseTags, checkTagNames, matchesTags, setTags, tagsFor } from '@/domain/tags';
 import { DomainError, InvalidInput, NotFound } from '@/domain/errors';
 import { count, inSpan } from '@/ops/telemetry';
-import { artifactPath, artifactPathById, projectPath } from '@/domain/locate';
+import { artifactPath, artifactPathById, folderPath, projectPath } from '@/domain/locate';
 import { entryPath, isTextPath } from '@/domain/paths';
 import { createProject, listProjects, renameProject, resolveProject, setProjectArchived } from '@/domain/projects';
+import { createFolder, deleteFolder, listProjectFolders, renameFolder, resolveFolder, resolveFolderPath, sharedFolders, visibleFolderPath, visibleFolderPaths, type Folder } from '@/domain/folders';
 import { LIMITS, limitsFor } from '@/ops/rate-limit';
 import { omniSearch } from '@/domain/search';
 import { clientVersions } from '@/content/downloads';
@@ -153,6 +154,7 @@ const FAMILIES: Record<string, string[]> = {
   partial_update: ['update_artifact.partial', 'update_artifact.remove'],
   staged_upload: ['begin_upload', 'upload_file', 'commit_upload'],
   paged_lists: ['list_artifacts.offset', 'list_projects.offset', 'list_versions.offset', 'list_comments.offset'],
+  folders: ['list_folders', 'create_folder', 'rename_folder', 'delete_folder', 'move_artifact', 'publish_artifact.folder'],
   partial_reads: ['read_artifact_file.offset', 'read_artifact_file.max_bytes'],
 };
 
@@ -280,23 +282,126 @@ export function buildMcpServer(ctx: Ctx, actor: Actor): McpServer {
     }));
   }
 
-  server.registerTool('list_artifacts', {
-    description: 'Artifacts you can see in an entity, optionally within one project, with their tags. Optionally filter by tags.',
-    inputSchema: { entity: entityArg, project: z.string().optional().describe('Project slug or name; omit for every artifact in the entity'), ...tagFilter, ...pageArgs(200) },
+  // ── Folders: two levels inside a project, each shareable on its own ──
+  const folderArg = z.string().describe('Folder path inside the project: "reports" or "reports/2026" (slug or name per level). Without project: the folder\'s slug (for folders shared with you on their own)');
+  /** The folder named by (entity, project?, folder); `create` makes missing levels (with a project only). */
+  const findFolder = async (a: { entity: string; project?: string; folder: string }, create = false): Promise<Folder> => {
+    const e = await resolveEntity(ctx, actor, a.entity);
+    if (!a.project) return resolveFolder(ctx, actor, { entityId: e.id, folder: a.folder });
+    const p = await resolveProject(ctx, actor, { entityId: e.id, projectSlug: a.project, createIfMissing: create });
+    return resolveFolderPath(ctx, actor, { projectId: p.id, path: a.folder, createIfMissing: create });
+  };
+  /** The folder path as the caller may see it (slugs, outermost first), or null: pass it back as `folder`. */
+  const folderOf = async (folderId: string | null) => (await visibleFolderPath(ctx, actor, folderId)).map((c) => c.slug).join('/') || null;
+  const folderUrl = (entitySlug: string, slug: string) => `${ctx.config.appUrl}${folderPath(entitySlug, slug)}`;
+
+  server.registerTool('list_folders', {
+    description: 'Folders you can see: every folder of a project (parents before their subfolders), or without project the folders shared with you on their own and their subfolders. `path` is what other tools take as `folder`.',
+    inputSchema: { entity: entityArg, project: z.string().optional().describe('Project slug or name'), ...pageArgs(200) },
   }, run(async (a) => {
     const e = await resolveEntity(ctx, actor, a.entity);
-    const p = a.project ? await resolveProject(ctx, actor, { entityId: e.id, projectSlug: a.project, createIfMissing: false }) : undefined;
-    const rows = await listArtifacts(ctx, actor, { entityId: e.id, projectId: p?.id });
+    let rows: (Folder & { role: string })[];
+    if (a.project) {
+      const p = await resolveProject(ctx, actor, { entityId: e.id, projectSlug: a.project, createIfMissing: false });
+      rows = await listProjectFolders(ctx, actor, p.id);
+    } else {
+      rows = [];
+      for (const f of await sharedFolders(ctx, actor, e.id)) {
+        rows.push(...(await listProjectFolders(ctx, actor, f.project_id)).filter((x) => x.id === f.id || x.parent_id === f.id));
+      }
+    }
+    const paths = await visibleFolderPaths(ctx, actor, rows.map((r) => r.id));
+    return page(rows.map((f) => ({
+      path: (paths.get(f.id) ?? []).map((c) => c.slug).join('/'), name: f.name, slug: f.slug, role: f.role,
+      // In project lists, `path` is project-relative; without a project, a top folder's slug is its path.
+      url: folderUrl(e.slug, f.slug),
+    })), a, 200);
+  }));
+
+  server.registerTool('create_folder', {
+    description: 'Create a folder at a project\'s root, or a subfolder inside a top-level folder (two levels at most). You own it and can share it on its own. Requires editor on where it goes. publish_artifact also creates missing folders.',
+    inputSchema: { entity: entityArg, project: z.string().optional().describe('Project slug or name (omit to create inside `parent` given by slug)'), parent: z.string().optional().describe('Top-level folder to create it in (path inside the project, or its slug without project)'), name: z.string() },
+  }, run(async (a) => {
+    await publishAllowed(); // creates something: same budget as publishing
+    const e = await resolveEntity(ctx, actor, a.entity);
+    let f: Folder;
+    if (a.parent) {
+      const parent = await findFolder({ entity: a.entity, project: a.project, folder: a.parent });
+      f = await createFolder(ctx, actor, { parentId: parent.id, name: a.name });
+    } else {
+      if (!a.project) throw new InvalidInput('give project (and optionally parent)', 'project');
+      const p = await resolveProject(ctx, actor, { entityId: e.id, projectSlug: a.project, createIfMissing: false });
+      f = await createFolder(ctx, actor, { projectId: p.id, name: a.name });
+    }
+    return { folder: await folderOf(f.id), name: f.name, slug: f.slug, url: folderUrl(e.slug, f.slug) };
+  }));
+
+  server.registerTool('rename_folder', {
+    description: 'Change a folder\'s display name (its slug and links stay). Requires editor on the folder.',
+    inputSchema: { entity: entityArg, project: z.string().optional(), folder: folderArg, name: z.string() },
+  }, run(async (a) => {
+    const f = await findFolder(a);
+    await renameFolder(ctx, actor, { folderId: f.id, name: a.name });
+    return { folder: await folderOf(f.id), name: a.name.trim() };
+  }));
+
+  server.registerTool('delete_folder', {
+    description: 'Delete a folder with everything in it (its subfolders and artifacts). An owner can restore it, with everything, from the entity page for 30 days; then it is purged. Requires owner on the folder.',
+    inputSchema: { entity: entityArg, project: z.string().optional(), folder: folderArg },
+  }, run(async (a) => {
+    const f = await findFolder(a);
+    const r = await deleteFolder(ctx, actor, f.id);
+    return { deleted: true, artifacts: r.artifacts, folders: r.folders, restorable_days: 30 };
+  }));
+
+  server.registerTool('move_artifact', {
+    description: 'Move an artifact: into a folder, to a project\'s root, or out of projects (no_project: true). Access follows the place: people with access to where it lands can see it, those of where it left lose that access. Requires owner on the artifact and on the project or folder it leaves, and editor on where it lands.',
+    inputSchema: {
+      artifact_id: artifactIdArg, entity: z.string().optional().describe('Entity slug (needed with project or folder)'),
+      project: z.string().optional().describe('Target project slug or name (its root, or with folder: where the folder is)'),
+      folder: folderArg.optional(), no_project: z.boolean().optional().describe('Make it an entity-level artifact with its own sharing'),
+    },
+  }, run(async (a) => {
+    if (a.no_project) {
+      if (a.project || a.folder) throw new InvalidInput('no_project leaves out project and folder', 'no_project');
+      await moveArtifact(ctx, actor, { artifactId: a.artifact_id, toProjectId: null });
+    } else {
+      if (!a.entity || (!a.project && !a.folder)) throw new InvalidInput('give entity and project and/or folder, or no_project: true', 'project');
+      if (a.folder) {
+        const f = await findFolder({ entity: a.entity, project: a.project, folder: a.folder });
+        await moveArtifact(ctx, actor, { artifactId: a.artifact_id, toFolderId: f.id });
+      } else {
+        const e = await resolveEntity(ctx, actor, a.entity);
+        const p = await resolveProject(ctx, actor, { entityId: e.id, projectSlug: a.project!, createIfMissing: false });
+        await moveArtifact(ctx, actor, { artifactId: a.artifact_id, toProjectId: p.id, toFolderId: null });
+      }
+    }
+    const { artifact } = await getArtifact(ctx, actor, { artifactId: a.artifact_id });
+    return { artifact_id: artifact.id, folder: await folderOf(artifact.folder_id), url: await artifactUrlById(artifact.id) };
+  }));
+
+  server.registerTool('list_artifacts', {
+    description: 'Artifacts you can see in an entity, optionally within one project (all its folders) or one folder (just that folder), with their tags and folder. Optionally filter by tags.',
+    inputSchema: { entity: entityArg, project: z.string().optional().describe('Project slug or name; omit for every artifact in the entity'), folder: folderArg.optional(), ...tagFilter, ...pageArgs(200) },
+  }, run(async (a) => {
+    const e = await resolveEntity(ctx, actor, a.entity);
+    const f = a.folder ? await findFolder({ entity: a.entity, project: a.project, folder: a.folder }) : undefined;
+    const p = !f && a.project ? await resolveProject(ctx, actor, { entityId: e.id, projectSlug: a.project, createIfMissing: false }) : undefined;
+    const rows = await listArtifacts(ctx, actor, f ? { folderId: f.id } : { entityId: e.id, projectId: p?.id });
     const tags = await tagsFor(ctx, rows.map((r) => ({ type: 'artifact' as const, id: r.id })));
+    const folders = await visibleFolderPaths(ctx, actor, rows.map((r) => r.folder_id));
     return page(rows
-      .map((r) => ({ artifact_id: r.id, slug: r.slug, title: r.title, kind: r.kind, tags: tags.get(`artifact:${r.id}`) ?? [], updated_at: r.updated_at, url: artifactUrl(e.slug, r.slug) }))
+      .map((r) => ({
+        artifact_id: r.id, slug: r.slug, title: r.title, kind: r.kind, folder: (r.folder_id && folders.get(r.folder_id)?.map((c) => c.slug).join('/')) || null,
+        tags: tags.get(`artifact:${r.id}`) ?? [], updated_at: r.updated_at, url: artifactUrl(e.slug, r.slug),
+      }))
       .filter((r) => matchesTags(r.tags, a.tags, a.match)), a, 200);
   }));
 
   server.registerTool('publish_artifact', {
-    description: 'Publish a new artifact: an HTML or Markdown site, or kind "file" for a single file of any type (image, PDF, audio/video show in the browser; anything else is offered as a download). Omit project for an entity-level artifact; an unknown project name is created.',
+    description: 'Publish a new artifact: an HTML or Markdown site, or kind "file" for a single file of any type (image, PDF, audio/video show in the browser; anything else is offered as a download). Omit project for an entity-level artifact; an unknown project name is created. folder files it in a folder of that project (missing folders are created); without project, folder is the slug of a folder shared with you.',
     inputSchema: {
-      entity: entityArg, project: z.string().optional(), title: z.string(), kind: z.enum(['html', 'markdown', 'file']), ...body,
+      entity: entityArg, project: z.string().optional(), folder: folderArg.optional(), title: z.string(), kind: z.enum(['html', 'markdown', 'file']), ...body,
       tags: z.array(z.string()).optional().describe('Tags to apply (entity-scoped; new names are created if you are an entity member)'),
     },
   }, run(async (a) => {
@@ -304,7 +409,7 @@ export function buildMcpServer(ctx: Ctx, actor: Actor): McpServer {
     return doPublish(a, toFiles(a.kind, a));
   }));
 
-  type PublishArgs = { entity: string; project?: string; title: string; kind: 'html' | 'markdown' | 'file'; message?: string; tags?: string[] };
+  type PublishArgs = { entity: string; project?: string; folder?: string; title: string; kind: 'html' | 'markdown' | 'file'; message?: string; tags?: string[] };
   async function doPublish(a: PublishArgs, files: FileInput[], onCommit?: OnCommit) {
     validateArtifactInput(ctx, { title: a.title, kind: a.kind, files }); // before any side effect such as creating the project
     const e = await resolveEntity(ctx, actor, a.entity);
@@ -313,9 +418,13 @@ export function buildMcpServer(ctx: Ctx, actor: Actor): McpServer {
       await assertCanUseTags(ctx, actor, e.id, a.tags);
     }
     const p = a.project ? await resolveProject(ctx, actor, { entityId: e.id, projectSlug: a.project, createIfMissing: true }) : undefined;
-    const { artifact, version } = await publishArtifact(ctx, actor, { entityId: e.id, projectId: p?.id, title: a.title, kind: a.kind, files, message: a.message, onCommit });
+    const f = a.folder ? await findFolder({ entity: a.entity, project: a.project, folder: a.folder }, true) : undefined;
+    const { artifact, version } = await publishArtifact(ctx, actor, { entityId: e.id, projectId: p?.id, folderId: f?.id, title: a.title, kind: a.kind, files, message: a.message, onCommit });
     const tags = a.tags?.length ? await setTags(ctx, actor, { target: { type: 'artifact', id: artifact.id }, names: a.tags }) : [];
-    return { artifact_id: artifact.id, version: version.number, entity: e.slug, project: p?.slug ?? null, tags, url: artifactUrl(e.slug, artifact.slug) };
+    return {
+      artifact_id: artifact.id, version: version.number, entity: e.slug, project: p?.slug ?? null,
+      ...(f && { folder: await folderOf(f.id) }), tags, url: artifactUrl(e.slug, artifact.slug),
+    };
   }
 
   const expectedVersion = z.number().int().positive().optional()
@@ -354,7 +463,7 @@ export function buildMcpServer(ctx: Ctx, actor: Actor): McpServer {
   server.registerTool('begin_upload', {
     description: 'Start a staged upload for a large artifact (or any time files are big or many). Declare every file by path, sha256 and size, plus what to publish: entity/title/kind (new artifact, same fields as publish_artifact) or artifact_id (new version). Returns upload_id and `missing`: only the contents the server lacks. Send each missing file as raw bytes with HTTP PUT to upload_url (same Bearer token), or base64 via upload_file, then call commit_upload. Pass idempotency_key to make retries safe.',
     inputSchema: {
-      entity: z.string().optional(), project: z.string().optional(), title: z.string().optional(), kind: z.enum(['html', 'markdown', 'file']).optional(),
+      entity: z.string().optional(), project: z.string().optional(), folder: folderArg.optional(), title: z.string().optional(), kind: z.enum(['html', 'markdown', 'file']).optional(),
       tags: z.array(z.string()).optional(), artifact_id: z.string().optional().describe('Set for a new version of this artifact instead of a new artifact'),
       expected_version: expectedVersion, message: z.string().optional().describe('Version note'), ...partial,
       files: z.array(stagedFile), idempotency_key: z.string().optional().describe('8-128 characters; the same key with the same request returns the same upload'),
@@ -364,7 +473,7 @@ export function buildMcpServer(ctx: Ctx, actor: Actor): McpServer {
     let target: UploadTarget;
     let request: Record<string, unknown>;
     if (a.artifact_id) {
-      if (a.entity || a.project || a.title || a.kind || a.tags) throw new InvalidInput('with artifact_id, leave out entity, project, title, kind and tags');
+      if (a.entity || a.project || a.folder || a.title || a.kind || a.tags) throw new InvalidInput('with artifact_id, leave out entity, project, folder, title, kind and tags');
       const { artifact } = await getArtifact(ctx, actor, { artifactId: a.artifact_id });
       target = { mode: 'update', artifactId: artifact.id, kind: artifact.kind, partial: a.partial };
       request = { artifact_id: artifact.id, message: a.message, expected_version: a.expected_version, partial: a.partial, remove: a.remove };
@@ -379,8 +488,11 @@ export function buildMcpServer(ctx: Ctx, actor: Actor): McpServer {
       }
       // An unknown project is created at commit (like publish_artifact); any other error (archived, DB) is real.
       const p = a.project ? await resolveProject(ctx, actor, { entityId: e.id, projectSlug: a.project, createIfMissing: false }).catch((err) => { if (err instanceof NotFound) return undefined; throw err; }) : undefined;
-      target = { mode: 'publish', entityId: e.id, projectId: p?.id, kind: a.kind };
-      request = { entity: a.entity, project: a.project, title: a.title, kind: a.kind, tags: a.tags, message: a.message };
+      // Likewise a missing folder (in a project) is created at commit; an existing one is authorized now.
+      const f = !a.folder || (a.project && !p) ? undefined
+        : await findFolder({ entity: a.entity, project: a.project, folder: a.folder }).catch((err) => { if (err instanceof NotFound && a.project) return undefined; throw err; });
+      target = { mode: 'publish', entityId: e.id, projectId: p?.id, folderId: f?.id, kind: a.kind };
+      request = { entity: a.entity, project: a.project, folder: a.folder, title: a.title, kind: a.kind, tags: a.tags, message: a.message };
     }
     const r = await beginUpload(ctx, actor, { target, request, files: a.files, idempotencyKey: a.idempotency_key });
     return {
@@ -466,6 +578,7 @@ export function buildMcpServer(ctx: Ctx, actor: Actor): McpServer {
     return {
       artifact_id: artifact.id, title: artifact.title, kind: artifact.kind, slug: artifact.slug, version: version.number,
       message: version.message, created_at: version.created_at, url: await artifactUrlById(artifact.id),
+      folder: await folderOf(artifact.folder_id),
       pending_dispatches: pendingDispatches,
       files: files.map((f) => ({ path: f.path, content_type: f.contentType, size: f.size, sha256: f.sha256 })), // sha256: compare before re-sending (ag watch)
       entry_text: shown ? new TextDecoder().decode(shown) : null,

@@ -35,7 +35,7 @@ describe('mcp tools', () => {
   it('lists the fixed tool set', async () => {
     const c = await connect({ userId: 'm' });
     const names = (await c.listTools()).tools.map((t) => t.name).sort();
-    expect(names).toEqual(['add_comment', 'archive_project', 'begin_upload', 'capabilities', 'claim_dispatch', 'commit_upload', 'complete_dispatch', 'create_project', 'delete_artifact', 'delete_comment', 'diff_versions', 'edit_comment', 'get_artifact', 'get_comment', 'list_artifacts', 'list_comments', 'list_dispatches', 'list_entities', 'list_projects', 'list_versions', 'publish_artifact', 'read_artifact_file', 'rename_project', 'reply_comment', 'resolve_comment', 'resolve_comments', 'restore_version', 'search', 'set_tags', 'unarchive_project', 'update_artifact', 'upload_file']);
+    expect(names).toEqual(['add_comment', 'archive_project', 'begin_upload', 'capabilities', 'claim_dispatch', 'commit_upload', 'complete_dispatch', 'create_folder', 'create_project', 'delete_artifact', 'delete_comment', 'delete_folder', 'diff_versions', 'edit_comment', 'get_artifact', 'get_comment', 'list_artifacts', 'list_comments', 'list_dispatches', 'list_entities', 'list_folders', 'list_projects', 'list_versions', 'move_artifact', 'publish_artifact', 'read_artifact_file', 'rename_folder', 'rename_project', 'reply_comment', 'resolve_comment', 'resolve_comments', 'restore_version', 'search', 'set_tags', 'unarchive_project', 'update_artifact', 'upload_file']);
   });
 
   it('publish then get roundtrip (auto-creates project)', async () => {
@@ -93,6 +93,35 @@ describe('mcp tools', () => {
     expect(last.content.slice(1).map((b) => b.text).join('')).not.toMatch(/More results/);
   });
 
+  it('folders: publish into a path (created), list, move, rename, delete; folder-only callers address by slug', async () => {
+    const c = await connect({ userId: 'm' });
+    const pub = json(await call(c, 'publish_artifact', { entity: 'acme', project: 'docs', folder: 'Reports/2026', title: 'Q1', kind: 'markdown', content: '# q1' }));
+    expect(pub).toMatchObject({ project: 'docs', folder: 'reports/2026' });
+    expect(json(await call(c, 'get_artifact', { artifact_id: pub.artifact_id })).folder).toBe('reports/2026');
+    expect(json(await call(c, 'list_folders', { entity: 'acme', project: 'docs' })).map((f: { path: string; role: string }) => [f.path, f.role]))
+      .toEqual([['reports', 'owner'], ['reports/2026', 'owner']]);
+    expect(json(await call(c, 'list_artifacts', { entity: 'acme', project: 'docs', folder: 'reports' }))).toEqual([]);
+    expect(json(await call(c, 'list_artifacts', { entity: 'acme', project: 'docs', folder: 'reports/2026' })).map((a: { folder: string }) => a.folder)).toEqual(['reports/2026']);
+    expect(json(await call(c, 'move_artifact', { artifact_id: pub.artifact_id, entity: 'acme', project: 'docs', folder: 'reports' }))).toMatchObject({ folder: 'reports' });
+    expect(json(await call(c, 'create_folder', { entity: 'acme', project: 'docs', name: 'Drafts' }))).toMatchObject({ folder: 'drafts', url: 'http://localhost:3000/e/acme/f/drafts' });
+    expect((await call(c, 'create_folder', { entity: 'acme', project: 'docs', parent: 'reports/2026', name: 'too deep' })).content[0].text).toMatch(/two levels/);
+    expect(json(await call(c, 'rename_folder', { entity: 'acme', project: 'docs', folder: 'reports', name: 'Annual reports' }))).toEqual({ folder: 'reports', name: 'Annual reports' });
+
+    // Someone shared on the subfolder only: addresses it by slug, never sees the project or the parent.
+    await seed(ctx.db).share('folder', (await ctx.db.selectFrom('folders').select('id').where('slug', '=', '2026').executeTakeFirstOrThrow()).id, 'stranger', 'editor');
+    const s = await connect({ userId: 'stranger' });
+    expect(json(await call(s, 'list_folders', { entity: 'acme' })).map((f: { path: string }) => f.path)).toEqual(['2026']);
+    const theirs = json(await call(s, 'publish_artifact', { entity: 'acme', folder: '2026', title: 'Mine', kind: 'markdown', content: '# m' }));
+    expect(theirs).toMatchObject({ project: null, folder: '2026' });
+    expect((await call(s, 'list_folders', { entity: 'acme', project: 'docs' })).isError).toBe(true);
+
+    expect(json(await call(c, 'delete_folder', { entity: 'acme', project: 'docs', folder: 'reports' }))).toEqual({ deleted: true, artifacts: 2, folders: 2, restorable_days: 30 });
+    expect((await call(c, 'get_artifact', { artifact_id: pub.artifact_id })).isError).toBe(true);
+    // Out of projects altogether.
+    const loose = json(await call(c, 'publish_artifact', { entity: 'acme', project: 'docs', folder: 'drafts', title: 'L', kind: 'markdown', content: '# l' }));
+    expect(json(await call(c, 'move_artifact', { artifact_id: loose.artifact_id, no_project: true }))).toMatchObject({ folder: null });
+  });
+
   it('publish with a tag list that would be refused publishes nothing', async () => {
     const c = await connect({ userId: 'm' });
     const tooMany = Array.from({ length: 21 }, (_, i) => `t${i}`);
@@ -129,7 +158,7 @@ describe('mcp tools', () => {
     expect(p).toMatchObject({ project: 'launch-plan', name: 'Launch Plan', url: 'http://localhost:3000/e/acme/p/launch-plan' });
 
     const caps = json(await call(c, 'capabilities', {}));
-    expect(caps.tools).toEqual(['comments', 'feedback_dispatch', 'tags', 'search', 'version_diff', 'expected_version', 'partial_update', 'staged_upload', 'paged_lists', 'partial_reads']);
+    expect(caps.tools).toEqual(['comments', 'feedback_dispatch', 'tags', 'search', 'version_diff', 'expected_version', 'partial_update', 'staged_upload', 'paged_lists', 'folders', 'partial_reads']);
     expect((c.getServerVersion() as { version: string }).version).toBe((await import('../package.json')).default.version);
     expect(caps).toMatchObject({ max_upload_bytes: ctx.config.maxUploadBytes, rate_limits: { publishes_per_minute_per_user: 30 } });
     expect(Object.keys(caps.kinds)).toEqual(['html', 'markdown', 'file']);

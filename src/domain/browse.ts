@@ -1,18 +1,21 @@
 import { listArtifacts } from './artifacts';
 import { commentStats } from './comments';
 import type { Actor, Ctx } from './ctx';
+import { sharedFolders, visibleFolderPaths } from './folders';
 import { listProjects } from './projects';
 import { rankTitleMatch, searchArtifactBodies, type SearchTier } from './search';
 import { matchesTags, tagsFor } from './tags';
 
 export type BrowseItem = {
-  type: 'project' | 'artifact';
+  type: 'project' | 'folder' | 'artifact';
   id: string;
   slug: string;
   title: string;
   kind?: 'html' | 'markdown' | 'file';
   projectId?: string | null;
   projectName?: string | null;
+  /** Artifacts: names of the folders it sits in that the viewer can see (outermost first); [] at a project root or when hidden. */
+  folderNames?: string[];
   tags: string[];
   updatedAt: string;
   archived?: boolean;
@@ -39,14 +42,18 @@ export type BrowseFilter = {
 };
 
 /**
- * Projects and entity-level artifacts of one entity, filtered by tags/search. Built on listProjects/listArtifacts,
- * so it shows exactly what those already allow the actor to see.
+ * Projects, folders reached only through a folder share, and entity-level artifacts of one entity, filtered by
+ * tags/search. Built on listProjects/listArtifacts/sharedFolders, so it shows exactly what those already allow the
+ * actor to see. Artifacts inside a visible project or folder are reached through it (they show here when searching
+ * or filtering by tag).
  */
 export async function browseEntity(ctx: Ctx, actor: Actor, f: BrowseFilter): Promise<BrowseItem[]> {
   // ponytail: filters in memory over one entity's visible items; move to SQL if an entity grows to many thousands.
   const allProjects = await listProjects(ctx, actor, f.entityId);
   const projects = allProjects.filter((p) => f.archived || !p.archived_at);
   const artifacts = await listArtifacts(ctx, actor, { entityId: f.entityId });
+  const folders = await sharedFolders(ctx, actor, f.entityId);
+  const folderNames = await visibleFolderPaths(ctx, actor, artifacts.map((a) => a.folder_id));
   const tags = await tagsFor(ctx, [
     ...projects.map((p) => ({ type: 'project' as const, id: p.id })),
     ...artifacts.map((a) => ({ type: 'artifact' as const, id: a.id })),
@@ -77,19 +84,25 @@ export async function browseEntity(ctx: Ctx, actor: Actor, f: BrowseFilter): Pro
     archived: !!p.archived_at, ...statsOf(projectStats.get(p.id)),
   }));
   const matchingProjects = new Set(projectItems.filter((p) => tagMatch(p.tags)).map((p) => p.id));
+  // Folders carry no tags: they show in a plain listing or a search by name.
+  const folderItems: BrowseItem[] = want.length ? [] : folders.map((x) => ({
+    type: 'folder', id: x.id, slug: x.slug, title: x.name, tags: [], updatedAt: x.created_at, openComments: 0, lastCommentAt: null,
+  }));
 
   const candidates: BrowseItem[] = [
     ...projectItems.filter((p) => matchingProjects.has(p.id)),
+    ...folderItems,
     ...artifacts
       .map((a): BrowseItem => ({
         type: 'artifact', id: a.id, slug: a.slug, title: a.title, kind: a.kind, projectId: a.project_id,
         projectName: a.project_id ? projectName.get(a.project_id) ?? null : null,
+        folderNames: a.folder_id ? (folderNames.get(a.folder_id) ?? []).map((c) => c.name) : [],
         tags: tags.get(`artifact:${a.id}`) ?? [], updatedAt: a.updated_at, ...statsOf(stats.get(a.id)),
       }))
-      .filter((a) => (a.projectId
-        // In-project artifacts show when they carry a filtered tag themselves, when `deep` pulls them in through
-        // their project's tags, or when searching. A plain listing reaches them through their project.
-        ? (want.length ? tagMatch(a.tags) || (!!f.deep && matchingProjects.has(a.projectId)) : !!q)
+      .filter((a) => (a.projectId || a.folderNames!.length
+        // In-project (or in-folder) artifacts show when they carry a filtered tag themselves, when `deep` pulls them
+        // in through their project's tags, or when searching. A plain listing reaches them through their project/folder.
+        ? (want.length ? tagMatch(a.tags) || (!!f.deep && !!a.projectId && matchingProjects.has(a.projectId)) : !!q)
         : tagMatch(a.tags))),
   ];
 

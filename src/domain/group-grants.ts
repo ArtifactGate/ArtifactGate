@@ -12,11 +12,12 @@ import { authorizeTarget } from './invites';
 const ROLES: Record<GrantScope, readonly string[]> = {
   entity: ['member', 'admin'],
   project: ['viewer', 'commenter', 'editor'],
+  folder: ['viewer', 'commenter', 'editor'],
   artifact: ['viewer', 'commenter', 'editor'],
 };
 
 export async function createGroupGrant(ctx: Ctx, actor: Actor, input: { scope: GrantScope; targetId: string; groupEmail: string }): Promise<{ id: string }> {
-  if (!Object.hasOwn(ROLES, input.scope)) throw new InvalidInput('scope must be entity, project or artifact', 'scope');
+  if (!Object.hasOwn(ROLES, input.scope)) throw new InvalidInput('scope must be entity, project, folder or artifact', 'scope');
   const entityId = await authorizeTarget(ctx, actor, { scope: input.scope, id: input.targetId }, 'group access');
   const dir = getDirectory(ctx);
   if (!dir) throw new InvalidInput('Google group sync is not configured');

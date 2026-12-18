@@ -1,10 +1,12 @@
 import { redirect } from 'next/navigation';
 import { DomainError, InvalidInput } from '@/domain/errors';
 import { limitsFor } from '@/ops/rate-limit';
+import { parseDestination } from '@/domain/move-targets';
 import { deleteArtifact, moveArtifact, restoreArtifact, restoreVersion, type Version } from '@/domain/artifacts';
 import { addComment, deleteComment, editComment, replyComment, resolveThreads, setResolved, type Anchor } from '@/domain/comments';
 import { cancelDispatch, enqueueDispatch } from '@/domain/dispatch';
 import { createProject, renameProject, setProjectArchived } from '@/domain/projects';
+import { createFolder, deleteFolder, renameFolder, restoreFolder } from '@/domain/folders';
 import { deleteTag, mergeTags, renameTag, setTags } from '@/domain/tags';
 import { safeReturnTo } from '@/auth/oidc';
 import { resolveArtifactLink } from '@/domain/links';
@@ -45,6 +47,39 @@ export const renameProjectAction: Core<void> = (ctx, user, fd) => renameProject(
 export async function renameProjectForm(_: ActionState, fd: FormData) {
   'use server';
   return run(renameProjectAction, fd, () => ({ ok: 'Renamed.' }));
+}
+
+// ── Folders ─────────────────────────────────────────────────────────────────
+
+/** In a project's root (`projectId`) or a top-level folder (`parentId`). */
+export const createFolderAction: Core<{ id: string; name: string }> = async (ctx, user, fd) => {
+  const f = await createFolder(ctx, currentActor(user), { projectId: optional(fd, 'projectId'), parentId: optional(fd, 'parentId'), name: req(fd, 'name') });
+  return { id: f.id, name: f.name };
+};
+export async function createFolderForm(_: ActionState, fd: FormData) {
+  'use server';
+  return run(createFolderAction, fd, (r) => ({ ok: `Folder “${r.name}” created.` }));
+}
+
+export const renameFolderAction: Core<void> = (ctx, user, fd) => renameFolder(ctx, currentActor(user), { folderId: req(fd, 'folderId'), name: str(fd, 'name') });
+export async function renameFolderForm(_: ActionState, fd: FormData) {
+  'use server';
+  return run(renameFolderAction, fd, () => ({ ok: 'Renamed.' }));
+}
+
+/** Deletes the folder with everything in it (restorable for 30 days), then goes to `returnTo`. */
+export const deleteFolderAction: Core<{ artifacts: number; folders: number }> = (ctx, user, fd) => deleteFolder(ctx, currentActor(user), req(fd, 'folderId'));
+export async function deleteFolderForm(_: ActionState, fd: FormData) {
+  'use server';
+  const r = await run(deleteFolderAction, fd, () => null);
+  if (r?.error) return r;
+  redirect(safeReturnTo(str(fd, 'returnTo') || '/'));
+}
+
+export const restoreFolderAction: Core<void> = (ctx, user, fd) => restoreFolder(ctx, currentActor(user), req(fd, 'folderId'));
+export async function restoreFolderForm(_: ActionState, fd: FormData) {
+  'use server';
+  return run(restoreFolderAction, fd, () => ({ ok: 'Restored.' }));
 }
 
 /** archived = '1' archives, anything else unarchives. */
@@ -89,9 +124,9 @@ export async function restoreVersionForm(_: ActionState, fd: FormData) {
   redirect(safeReturnTo(str(fd, 'returnTo') || '/'));
 }
 
-/** toProjectId '' or 'none' = make it a loose (entity-level) artifact. */
+/** `to`: `p:<projectId>` (its root), `f:<folderId>`, or '' / 'none' = make it a loose (entity-level) artifact. */
 export const moveArtifactAction: Core<void> = (ctx, user, fd) =>
-  moveArtifact(ctx, currentActor(user), { artifactId: req(fd, 'artifactId'), toProjectId: optional(fd, 'toProjectId') ?? null });
+  moveArtifact(ctx, currentActor(user), { artifactId: req(fd, 'artifactId'), ...parseDestination(str(fd, 'to')) });
 export async function moveArtifactForm(_: ActionState, fd: FormData) {
   'use server';
   return run(moveArtifactAction, fd, () => ({ ok: 'Moved.' }));

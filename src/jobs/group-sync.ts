@@ -4,6 +4,7 @@ import type { DB, GrantScope } from '@/db/types';
 import { recordAudit } from '@/domain/audit';
 import { SYSTEM, type Ctx } from '@/domain/ctx';
 import { downgradeOwnerShares } from '@/domain/entities';
+import { entityOfTarget } from '@/domain/access';
 import { expandGroup, getDirectory } from '@/google/directory';
 import { insertIfAbsent } from '@/db/portable';
 
@@ -103,9 +104,7 @@ export async function reconcileTarget(ctx: Ctx, trx: Transaction<DB>, target: { 
 
   if (added || removed || changed) {
     // The grant may be gone already (deleted grant → removals only): find the entity from the target itself.
-    entityId ??= target.scope === 'project'
-      ? (await trx.selectFrom('projects').select('entity_id').where('id', '=', target.targetId).executeTakeFirst())?.entity_id
-      : (await trx.selectFrom('artifacts').select('entity_id').where('id', '=', target.targetId).executeTakeFirst())?.entity_id;
+    if (target.scope !== 'entity') entityId ??= await entityOfTarget(trx, { type: target.scope, id: target.targetId });
     await recordAudit(ctx, { actor: SYSTEM, action: 'group_sync.applied', targetType: target.scope, targetId: target.targetId, entityId, metadata: { added, removed, changed } }, trx);
   }
   return { added, removed, changed };

@@ -4,7 +4,8 @@ import { sql, type Transaction } from 'kysely';
 import { extractSearchText } from '@/content/search-text';
 import { zip } from '@/content/zip';
 import type { ArtifactsTable, DB, VersionsTable } from '@/db/types';
-import { effectiveRole, isEntityMember, isInstanceAdmin, requireEntityCreator, requireRole, visibleProjectId, ownedArtifacts } from './access';
+import { effectiveRole, isEntityMember, isInstanceAdmin, requireEntityCreator, requireRole, visibleFolderId, visibleProjectId, ownedArtifacts } from './access';
+import { assertFolderLiveLocked, destinationFolder } from './folders';
 import { recordAudit } from './audit';
 import type { Actor, Ctx } from './ctx';
 import { Conflict, Forbidden, InvalidInput, NotFound } from './errors';
@@ -22,7 +23,7 @@ export type ContentFileInput = { path: string; content: string; encoding: 'utf8'
 export type FileInput = ContentFileInput | { path: string; bytes: Uint8Array; sha256?: string };
 export type Artifact = ArtifactsTable;
 export type Version = VersionsTable;
-export type ArtifactSummary = Pick<Artifact, 'id' | 'entity_id' | 'project_id' | 'slug' | 'title' | 'kind' | 'updated_at'>;
+export type ArtifactSummary = Pick<Artifact, 'id' | 'entity_id' | 'project_id' | 'folder_id' | 'slug' | 'title' | 'kind' | 'updated_at'>;
 /** Runs inside the publishing transaction (staged uploads mark themselves committed atomically with the version). */
 export type OnCommit = (trx: Transaction<DB>, published: { artifactId: string; version: number }) => Promise<void>;
 type FileMeta = { path: string; contentType: string; size: number; sha256: string };
@@ -110,13 +111,20 @@ export function validateArtifactInput(ctx: Ctx, input: { title: string; kind: Ar
 
 export async function publishArtifact(
   ctx: Ctx, actor: Actor,
-  input: { entityId: string; projectId?: string; title: string; kind: Artifact['kind']; files: FileInput[]; message?: string; onCommit?: OnCommit },
+  input: { entityId: string; projectId?: string; folderId?: string; title: string; kind: Artifact['kind']; files: FileInput[]; message?: string; onCommit?: OnCommit },
 ): Promise<{ artifact: Artifact; version: Version }> {
-  if (input.projectId) {
-    await requireRole(ctx, actor, { type: 'project', id: input.projectId }, 'editor');
-    const p = await ctx.db.selectFrom('projects').select('entity_id').where('id', '=', input.projectId).executeTakeFirstOrThrow();
+  let projectId = input.projectId;
+  if (input.folderId) {
+    // Editor on the folder is enough: someone shared on a folder publishes into it without seeing its project.
+    const f = await destinationFolder(ctx, actor, input.folderId, input.projectId);
+    if (f.entity_id !== input.entityId) throw new InvalidInput('folder belongs to a different entity', 'folder');
+    projectId = f.project_id;
+    await assertProjectActive(ctx.db, projectId);
+  } else if (projectId) {
+    await requireRole(ctx, actor, { type: 'project', id: projectId }, 'editor');
+    const p = await ctx.db.selectFrom('projects').select('entity_id').where('id', '=', projectId).executeTakeFirstOrThrow();
     if (p.entity_id !== input.entityId) throw new InvalidInput('project belongs to a different entity', 'project');
-    await assertProjectActive(ctx.db, input.projectId);
+    await assertProjectActive(ctx.db, projectId);
   } else {
     await requireEntityCreator(ctx, actor, input.entityId);
   }
@@ -129,11 +137,13 @@ export async function publishArtifact(
   const versionId = crypto.randomUUID();
   // Two publishes of the same title can pick the same free slug: the loser retries and gets the next one.
   return keepStored(ctx, decoded, files, retryOnUnique(() => ctx.db.transaction().execute(async (trx) => {
-    await assertProjectActiveLocked(trx, input.projectId ?? null); // the check above was outside the transaction
+    // Lock order everywhere: folder → artifact → project. The checks above were outside the transaction.
+    await assertFolderLiveLocked(trx, input.folderId ?? null);
+    await assertProjectActiveLocked(trx, projectId ?? null);
     const slug = await uniqueSlug(slugify(title), async (s) =>
       !!(await trx.selectFrom('artifacts').select('id').where('entity_id', '=', input.entityId).where('slug', '=', s).executeTakeFirst()));
     const artifact: Artifact = {
-      id: artifactId, entity_id: input.entityId, project_id: input.projectId ?? null, slug, title, kind: input.kind,
+      id: artifactId, entity_id: input.entityId, project_id: projectId ?? null, folder_id: input.folderId ?? null, deleted_with: null, slug, title, kind: input.kind,
       created_by: actor.userId, current_version_id: versionId, created_at: now, updated_at: now, deleted_at: null,
     };
     const version: Version = { id: versionId, artifact_id: artifactId, number: 1, created_by_user: actor.userId, created_by_token: actor.tokenId ?? null, message: input.message ?? null, created_at: now };
@@ -141,7 +151,7 @@ export async function publishArtifact(
     await trx.insertInto('versions').values(version).execute();
     await trx.insertInto('version_files').values(files.map((f) => ({ version_id: versionId, path: f.path, blob_sha256: f.sha256, size: f.size, content_type: f.contentType }))).execute();
     await upsertSearchIndex(trx, artifactId, versionId, bodyText, now);
-    if (!input.projectId) {
+    if (!projectId) {
       await trx.insertInto('share_members').values({ target_type: 'artifact', target_id: artifactId, user_id: actor.userId, role: 'owner', source: 'direct', created_at: now }).execute();
     }
     count('versions', { kind: 'publish' });
@@ -266,7 +276,7 @@ export async function listVersions(ctx: Ctx, actor: Actor, input: { artifactId: 
 export async function getArtifact(ctx: Ctx, actor: Actor, input: { artifactId: string; version?: number }): Promise<{ artifact: Artifact; version: Version; files: FileMeta[] }> {
   await requireRole(ctx, actor, { type: 'artifact', id: input.artifactId }, 'viewer');
   const row = await ctx.db.selectFrom('artifacts').selectAll().where('id', '=', input.artifactId).executeTakeFirstOrThrow();
-  const artifact = { ...row, project_id: await visibleProjectId(ctx, actor, row.project_id) };
+  const artifact = { ...row, project_id: await visibleProjectId(ctx, actor, row.project_id), folder_id: await visibleFolderId(ctx, actor, row.folder_id) };
   let q = ctx.db.selectFrom('versions').selectAll().where('artifact_id', '=', input.artifactId);
   q = input.version === undefined ? q.where('id', '=', artifact.current_version_id!) : q.where('number', '=', input.version);
   const version = await q.executeTakeFirst();
@@ -302,18 +312,27 @@ export async function downloadVersion(ctx: Ctx, actor: Actor, input: { artifactI
   return { filename: `${base}.zip`, contentType: 'application/zip', bytes: await zip(entries) };
 }
 
-/** Artifacts the actor can view. Mirrors effectiveRole's rules in SQL; project_id is null where the project is hidden. */
-export async function listArtifacts(ctx: Ctx, actor: Actor, input: { entityId?: string; projectId?: string }): Promise<ArtifactSummary[]> {
+/**
+ * Artifacts the actor can view. Mirrors effectiveRole's rules in SQL; project_id / folder_id are null where the
+ * project / folder is hidden. `folderId`: only artifacts filed directly in that folder; `projectId` without it: the
+ * whole project (`rootOnly`: just the ones at its root).
+ */
+export async function listArtifacts(ctx: Ctx, actor: Actor, input: { entityId?: string; projectId?: string; folderId?: string; rootOnly?: boolean }): Promise<ArtifactSummary[]> {
   const user = await ctx.db.selectFrom('users').select('status').where('id', '=', actor.userId).executeTakeFirst();
   if (!user || user.status !== 'active') return [];
   const admin = await isInstanceAdmin(ctx, actor.userId);
   let q = ctx.db.selectFrom('artifacts as a')
-    .select(['a.id', 'a.entity_id', 'a.project_id', 'a.slug', 'a.title', 'a.kind', 'a.updated_at'])
+    .select(['a.id', 'a.entity_id', 'a.project_id', 'a.folder_id', 'a.slug', 'a.title', 'a.kind', 'a.updated_at'])
     .where('a.deleted_at', 'is', null);
   if (input.entityId) q = q.where('a.entity_id', '=', input.entityId);
   if (input.projectId) {
     if (!(await visibleProjectId(ctx, actor, input.projectId))) return [];
     q = q.where('a.project_id', '=', input.projectId);
+    if (input.rootOnly) q = q.where('a.folder_id', 'is', null);
+  }
+  if (input.folderId) {
+    if (!(await visibleFolderId(ctx, actor, input.folderId))) return [];
+    q = q.where('a.folder_id', '=', input.folderId);
   }
   if (actor.tokenEntityId) q = q.where('a.entity_id', '=', actor.tokenEntityId);
   if (actor.tokenProjectId) q = q.where('a.project_id', '=', actor.tokenProjectId);
@@ -324,17 +343,28 @@ export async function listArtifacts(ctx: Ctx, actor: Actor, input: { entityId?: 
       eb.exists(eb.selectFrom('share_members as s').select('s.user_id').where('s.user_id', '=', actor.userId)
         .where((e2) => e2.or([
           e2.and([e2('s.target_type', '=', 'project'), e2('s.target_id', '=', e2.ref('a.project_id'))]),
+          // The artifact's folder or that folder's parent.
+          e2.and([e2('s.target_type', '=', 'folder'), e2.or([
+            e2('s.target_id', '=', e2.ref('a.folder_id')),
+            e2('s.target_id', 'in', e2.selectFrom('folders as pf').select('pf.parent_id').whereRef('pf.id', '=', 'a.folder_id')),
+          ])]),
           e2.and([e2('s.target_type', '=', 'artifact'), e2('s.target_id', '=', e2.ref('a.id'))]),
         ]))),
     ]));
   }
   const rows = await q.orderBy('a.updated_at', 'desc').execute();
-  // ponytail: one access check per distinct project; fine for one entity's listing, fold into SQL if it shows up.
+  // ponytail: one access check per distinct project / folder; fine for one entity's listing, fold into SQL if it shows up.
   const visible = new Map<string, string | null>();
   for (const r of rows) {
     if (r.project_id && !visible.has(r.project_id)) visible.set(r.project_id, await visibleProjectId(ctx, actor, r.project_id));
   }
-  return rows.map((r) => (r.project_id ? { ...r, project_id: visible.get(r.project_id)! } : r));
+  const folders = new Map<string, string | null>();
+  for (const r of rows) {
+    if (!r.folder_id || folders.has(r.folder_id)) continue;
+    // A visible project shows all its folders; otherwise check the folder itself.
+    folders.set(r.folder_id, visible.get(r.project_id!) ? r.folder_id : await visibleFolderId(ctx, actor, r.folder_id));
+  }
+  return rows.map((r) => ({ ...r, project_id: r.project_id ? visible.get(r.project_id)! : null, folder_id: r.folder_id ? folders.get(r.folder_id)! : null }));
 }
 
 /** Version count per artifact id. Callers pass ids they already listed through listArtifacts (access-checked). */
@@ -352,7 +382,7 @@ export async function deleteArtifact(ctx: Ctx, actor: Actor, artifactId: string)
   await requireRole(ctx, actor, { type: 'artifact', id: artifactId }, 'owner');
   const art = await ctx.db.selectFrom('artifacts').select('entity_id').where('id', '=', artifactId).executeTakeFirstOrThrow();
   await ctx.db.transaction().execute(async (trx) => {
-    await trx.updateTable('artifacts').set({ deleted_at: new Date().toISOString() }).where('id', '=', artifactId).where('deleted_at', 'is', null).execute();
+    await trx.updateTable('artifacts').set({ deleted_at: new Date().toISOString(), deleted_with: null }).where('id', '=', artifactId).where('deleted_at', 'is', null).execute();
     await recordAudit(ctx, { actor, action: 'artifact.deleted', targetType: 'artifact', targetId: artifactId, entityId: art.entity_id }, trx);
   });
 }
@@ -362,7 +392,14 @@ export async function restoreArtifact(ctx: Ctx, actor: Actor, artifactId: string
   if (!art?.deleted_at || Date.now() - Date.parse(art.deleted_at) > RESTORE_WINDOW_MS) throw new NotFound('artifact');
   await requireRole(ctx, actor, { type: 'artifact', id: artifactId }, 'owner', { includeDeleted: true });
   await ctx.db.transaction().execute(async (trx) => {
-    await trx.updateTable('artifacts').set({ deleted_at: null }).where('id', '=', artifactId).execute();
+    const { folder_id } = await trx.selectFrom('artifacts').select('folder_id').where('id', '=', artifactId).executeTakeFirstOrThrow();
+    if (folder_id) {
+      // Its folder must be live: restoring it elsewhere would change who can see it. Worded without "folder" (it may be hidden).
+      await lockRow(trx, 'folders', folder_id);
+      const f = await trx.selectFrom('folders').select('deleted_at').where('id', '=', folder_id).executeTakeFirst();
+      if (f?.deleted_at) throw new Conflict('the place this artifact was in is deleted: restore that first');
+    }
+    await trx.updateTable('artifacts').set({ deleted_at: null, deleted_with: null }).where('id', '=', artifactId).execute();
     await recordAudit(ctx, { actor, action: 'artifact.restored', targetType: 'artifact', targetId: artifactId, entityId: art.entity_id }, trx);
   });
 }
@@ -371,35 +408,56 @@ export async function restoreArtifact(ctx: Ctx, actor: Actor, artifactId: string
 export async function listDeletedArtifacts(ctx: Ctx, actor: Actor, input: { entityId: string }): Promise<(ArtifactSummary & { deleted_at: string })[]> {
   const cutoff = new Date(Date.now() - RESTORE_WINDOW_MS).toISOString();
   const rows = await ctx.db.selectFrom('artifacts')
-    .select(['id', 'entity_id', 'project_id', 'slug', 'title', 'kind', 'updated_at', 'deleted_at'])
-    .where('entity_id', '=', input.entityId).where('deleted_at', '>', cutoff).orderBy('deleted_at', 'desc').execute();
+    .select(['id', 'entity_id', 'project_id', 'folder_id', 'slug', 'title', 'kind', 'updated_at', 'deleted_at'])
+    // Artifacts deleted with a folder come back with it (listDeletedFolders), not one by one.
+    .where('entity_id', '=', input.entityId).where('deleted_at', '>', cutoff).where('deleted_with', 'is', null).orderBy('deleted_at', 'desc').execute();
   const owned = await ownedArtifacts(ctx, actor, input.entityId, rows);
   return rows.filter((r) => owned.has(r.id)).map((r) => ({ ...r, deleted_at: r.deleted_at! }));
 }
 
 /**
- * Needs owner on the artifact, owner on the project it leaves (if any) and editor on the target (same entity).
+ * Moves an artifact to another project (or out of projects), or to another folder of its project. Access follows the
+ * location, so every move needs: owner on the artifact; owner on the project it leaves (if any) and on the folder it
+ * leaves (if any); editor on where it lands (the target folder, else the target project). Same entity only.
  * Its own share list and group grants move with it. Project → loose: the creator becomes owner if still an active
- * entity member, else the mover.
+ * entity member, else the mover. `toFolderId` omitted = the target project's root; `toProjectId` omitted with a
+ * folder = that folder's project.
  */
-export async function moveArtifact(ctx: Ctx, actor: Actor, input: { artifactId: string; toProjectId: string | null }): Promise<void> {
+export async function moveArtifact(ctx: Ctx, actor: Actor, input: { artifactId: string; toProjectId?: string | null; toFolderId?: string | null }): Promise<void> {
   await requireRole(ctx, actor, { type: 'artifact', id: input.artifactId }, 'owner');
-  const art = await ctx.db.selectFrom('artifacts').select(['entity_id', 'project_id', 'created_by']).where('id', '=', input.artifactId).executeTakeFirstOrThrow();
-  // Leaving a project needs owner on it. Checked before the no-op return and worded without "project", so an
-  // artifact-only owner can't confirm the hidden project: "no project" is a no-op (as for a loose artifact).
-  if (art.project_id && (await effectiveRole(ctx, actor, { type: 'project', id: art.project_id })) !== 'owner') {
-    if (!input.toProjectId && !(await visibleProjectId(ctx, actor, art.project_id))) return;
+  const art = await ctx.db.selectFrom('artifacts').select(['entity_id', 'project_id', 'folder_id', 'created_by']).where('id', '=', input.artifactId).executeTakeFirstOrThrow();
+  const toFolderId = input.toFolderId ?? null;
+  if (toFolderId && input.toProjectId === null) throw new InvalidInput('a folder is always inside a project', 'folder');
+  if (!toFolderId && input.toProjectId === undefined) throw new InvalidInput('say where to move it', 'project');
+  const dest = toFolderId ? await destinationFolder(ctx, actor, toFolderId, input.toProjectId) : null;
+  const toProjectId = dest ? dest.project_id : input.toProjectId!;
+  // Leaving a project needs owner on it; staying in it needs to see where it is (the project, or the folder it sits
+  // in). Checked before the no-op return and worded without "project", so an artifact-only owner can't confirm the
+  // hidden project: "no project" is a no-op (as for a loose artifact), anything else is refused alike.
+  if (art.project_id) {
+    const projectRole = await effectiveRole(ctx, actor, { type: 'project', id: art.project_id });
+    if (projectRole !== 'owner') {
+      const seesPlace = !!projectRole || !!(await visibleFolderId(ctx, actor, art.folder_id));
+      if (!seesPlace && !toProjectId) return;
+      if (!seesPlace || toProjectId !== art.project_id) throw new Forbidden('requires owner');
+    }
+  }
+  if (art.project_id === toProjectId && art.folder_id === toFolderId) return;
+  // Leaving a folder takes away its members' access: owner on it (same wording, it may be hidden).
+  if (art.folder_id && art.folder_id !== toFolderId && (await effectiveRole(ctx, actor, { type: 'folder', id: art.folder_id })) !== 'owner') {
     throw new Forbidden('requires owner');
   }
-  if (art.project_id === input.toProjectId) return;
-  if (input.toProjectId) {
-    const target = await ctx.db.selectFrom('projects').select('entity_id').where('id', '=', input.toProjectId).executeTakeFirst();
+  if (dest) {
+    if (dest.entity_id !== art.entity_id) throw new InvalidInput('artifacts can only move within their entity', 'folder');
+    await assertProjectActive(ctx.db, dest.project_id);
+  } else if (toProjectId) {
+    const target = await ctx.db.selectFrom('projects').select('entity_id').where('id', '=', toProjectId).executeTakeFirst();
     if (target && target.entity_id !== art.entity_id) throw new InvalidInput('artifacts can only move within their entity', 'project');
-    await requireRole(ctx, actor, { type: 'project', id: input.toProjectId }, 'editor');
-    await assertProjectActive(ctx.db, input.toProjectId);
+    await requireRole(ctx, actor, { type: 'project', id: toProjectId }, 'editor');
+    await assertProjectActive(ctx.db, toProjectId);
   }
   let owner = art.created_by;
-  if (!input.toProjectId) {
+  if (!toProjectId) {
     // The creator only gets ownership back if they're still an active member of the entity — never a removed
     // member or an outside collaborator (spec §7.7: external collaborators can't be owners).
     const creator = await ctx.db.selectFrom('users').select('status').where('id', '=', art.created_by).executeTakeFirst();
@@ -407,13 +465,17 @@ export async function moveArtifact(ctx: Ctx, actor: Actor, input: { artifactId: 
   }
   const now = new Date().toISOString();
   await ctx.db.transaction().execute(async (trx) => {
-    await lockRow(trx, 'artifacts', input.artifactId); // artifact before project, the same order as insertVersion
-    await assertProjectActiveLocked(trx, input.toProjectId); // re-checked under the project lock
-    await trx.updateTable('artifacts').set({ project_id: input.toProjectId, updated_at: now }).where('id', '=', input.artifactId).execute();
-    if (!input.toProjectId) {
+    await assertFolderLiveLocked(trx, toFolderId); // folder → artifact → project, the order every writer takes
+    await lockRow(trx, 'artifacts', input.artifactId);
+    if (toProjectId !== art.project_id) await assertProjectActiveLocked(trx, toProjectId); // re-checked under the project lock
+    await trx.updateTable('artifacts').set({ project_id: toProjectId, folder_id: toFolderId, updated_at: now }).where('id', '=', input.artifactId).execute();
+    if (!toProjectId) {
       await trx.insertInto('share_members').values({ target_type: 'artifact', target_id: input.artifactId, user_id: owner, role: 'owner', source: 'direct', created_at: now })
         .onConflict((oc) => oc.columns(['target_type', 'target_id', 'user_id']).doUpdateSet({ role: 'owner', source: 'direct' })).execute();
     }
-    await recordAudit(ctx, { actor, action: 'artifact.moved', targetType: 'artifact', targetId: input.artifactId, entityId: art.entity_id, metadata: { from: art.project_id, to: input.toProjectId } }, trx);
+    await recordAudit(ctx, {
+      actor, action: 'artifact.moved', targetType: 'artifact', targetId: input.artifactId, entityId: art.entity_id,
+      metadata: { from: art.project_id, to: toProjectId, fromFolder: art.folder_id, toFolder: toFolderId },
+    }, trx);
   });
 }

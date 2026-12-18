@@ -15,7 +15,7 @@ import { parseArgs } from 'node:util';
 
 // Bump whenever this file changes (date; a second change that day: 2026-11-24.2). The server reports the version it
 // ships (capabilities → clients.ag), so older copies know to update; tests/client-versions.test.ts enforces the bump.
-export const VERSION = '2026-11-28.2';
+export const VERSION = '2026-12-18';
 
 /** a newer than b, for versions like 2026-11-24 or 2026-11-24.2 (missing → never newer). */
 export function isNewer(a, b) {
@@ -41,11 +41,25 @@ Usage: ag <command> [args] [options]
   project rename <entity> <project> <name>   Rename a project (slug and links stay)
   project archive|unarchive <entity> <project>
                                              Archived = hidden, no new artifacts or versions
-  list <entity> [--project p] [--tag t]... [--any] [--limit n] [--offset n]
-                                             Artifacts in an entity / project
-  publish <file|dir> --entity e --title t [--project p] [--kind html|markdown|file]
+  folders <entity> [--project p] [--limit n] [--offset n]
+                                             Folders of a project (without --project: folders
+                                             shared with you on their own)
+  folder create <entity> <name> [--project p] [--parent folder]
+                                             Create a folder (two levels at most; you own it)
+  folder rename <entity> <folder> <name> [--project p]
+  folder delete <entity> <folder> [--project p]
+                                             Delete a folder with everything in it (restorable
+                                             for 30 days). <folder>: a path inside --project
+                                             ("reports/2026"), or the folder's slug without it
+  list <entity> [--project p] [--folder f] [--tag t]... [--any] [--limit n] [--offset n]
+                                             Artifacts in an entity / project / folder
+  publish <file|dir> --entity e --title t [--project p] [--folder f] [--kind html|markdown|file]
           [--tag t]... [-m message] [--staged]
-                                             Publish a new artifact
+                                             Publish a new artifact (--folder: missing folders
+                                             in --project are created)
+  move <artifact_id> --entity e [--project p] [--folder f] | --no-project
+                                             Move into a folder / a project's root / out of
+                                             projects; access follows the new place
   update <artifact_id> <file|dir> [-m message] [--expect n] [--staged]
                                              Publish a new version (--expect: refuse unless
                                              vn is still the latest)
@@ -109,7 +123,7 @@ Over 4 MB (or with --staged), publish/update send files one by one and skip thos
 
 const OPTIONS = {
   url: { type: 'string' }, token: { type: 'string' },
-  entity: { type: 'string' }, project: { type: 'string' }, title: { type: 'string' }, kind: { type: 'string' },
+  entity: { type: 'string' }, project: { type: 'string' }, folder: { type: 'string' }, parent: { type: 'string' }, 'no-project': { type: 'boolean' }, title: { type: 'string' }, kind: { type: 'string' },
   tag: { type: 'string', multiple: true }, any: { type: 'boolean' },
   message: { type: 'string', short: 'm' }, version: { type: 'string' }, out: { type: 'string' }, expect: { type: 'string' },
   unresolved: { type: 'boolean' }, quote: { type: 'string' }, region: { type: 'string' }, file: { type: 'string' }, reopen: { type: 'boolean' },
@@ -865,7 +879,29 @@ export async function main(argv, io = {}) {
         else throw new Usage('project create <entity> <name> | rename|archive|unarchive <entity> <project> [name]');
         break;
       }
-      case 'list': call = ['list_artifacts', { entity: need(pos[0], '<entity>'), ...(o.project ? { project: o.project } : {}), ...tagFilter(o), ...paging(o) }]; break;
+      case 'list': call = ['list_artifacts', { entity: need(pos[0], '<entity>'), ...(o.project ? { project: o.project } : {}), ...(o.folder ? { folder: o.folder } : {}), ...tagFilter(o), ...paging(o) }]; break;
+      case 'folders': call = ['list_folders', { entity: need(pos[0], '<entity>'), ...(o.project ? { project: o.project } : {}), ...paging(o) }]; break;
+      case 'folder': {
+        const [sub, entity, a1, a2] = pos;
+        const where = o.project ? { project: o.project } : {};
+        if (sub === 'create') call = ['create_folder', { entity: need(entity, '<entity>'), name: need(a1, '<name>'), ...where, ...(o.parent ? { parent: o.parent } : {}) }];
+        else if (sub === 'rename') call = ['rename_folder', { entity: need(entity, '<entity>'), folder: need(a1, '<folder>'), name: need(a2, '<name>'), ...where }];
+        else if (sub === 'delete') call = ['delete_folder', { entity: need(entity, '<entity>'), folder: need(a1, '<folder>'), ...where }];
+        else throw new Usage('folder create <entity> <name> | rename <entity> <folder> <name> | delete <entity> <folder> [--project p]');
+        if (sub === 'create' && !o.project && !o.parent) throw new Usage('folder create needs --project (and/or --parent)');
+        break;
+      }
+      case 'move': {
+        const id = need(pos[0], '<artifact_id>');
+        if (o['no-project']) {
+          if (o.project || o.folder) throw new Usage('--no-project leaves out --project and --folder');
+          call = ['move_artifact', { artifact_id: id, no_project: true }];
+        } else {
+          if (!o.project && !o.folder) throw new Usage('move needs --project and/or --folder, or --no-project');
+          call = ['move_artifact', { artifact_id: id, entity: need(o.entity, '--entity'), ...(o.project ? { project: o.project } : {}), ...(o.folder ? { folder: o.folder } : {}) }];
+        }
+        break;
+      }
       case 'publish': {
         const src = need(pos[0], '<file|dir>');
         need(o.entity, '--entity');
@@ -878,7 +914,7 @@ export async function main(argv, io = {}) {
         }
         call = ['publish_artifact', {
           entity: o.entity, title: o.title, kind: o.kind ?? kind, ...body,
-          ...(o.project ? { project: o.project } : {}), ...(o.tag ? { tags: o.tag } : {}), ...(o.message ? { message: o.message } : {}),
+          ...(o.project ? { project: o.project } : {}), ...(o.folder ? { folder: o.folder } : {}), ...(o.tag ? { tags: o.tag } : {}), ...(o.message ? { message: o.message } : {}),
         }];
         break;
       }

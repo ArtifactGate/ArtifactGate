@@ -34,6 +34,9 @@ export const seed = (db: Kysely<DB>) => ({
     db.insertInto('projects').values({ id, entity_id: entityId, slug: id, name: id, created_by: createdBy, created_at: now() }).execute(),
   artifact: (id: string, entityId: string, projectId: string | null, createdBy: string) =>
     db.insertInto('artifacts').values({ id, entity_id: entityId, project_id: projectId, slug: id, title: id, kind: 'html', created_by: createdBy, current_version_id: null, created_at: now(), updated_at: now(), deleted_at: null }).execute(),
-  share: (type: 'project' | 'artifact', targetId: string, userId: string, role: 'viewer' | 'commenter' | 'editor' | 'owner') =>
+  folder: (id: string, entityId: string, projectId: string, parentId: string | null, createdBy: string) =>
+    db.insertInto('folders').values({ id, entity_id: entityId, project_id: projectId, parent_id: parentId, slug: id, name: id, created_by: createdBy, created_at: now(), deleted_at: null, deleted_with: null }).execute(),
+  file: (artifactId: string, folderId: string | null) => db.updateTable('artifacts').set({ folder_id: folderId }).where('id', '=', artifactId).execute(),
+  share: (type: 'project' | 'folder' | 'artifact', targetId: string, userId: string, role: 'viewer' | 'commenter' | 'editor' | 'owner') =>
     db.insertInto('share_members').values({ target_type: type, target_id: targetId, user_id: userId, role, source: 'direct', created_at: now() }).execute(),
 });

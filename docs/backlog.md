@@ -7,6 +7,7 @@ Open items, prioritised. Done list: [roadmap.md](roadmap.md). Tick items in the 
 ## Open
 
 ### Artifacts
+- [ ] P3 Folders: move a folder (to another parent or project), folder results in ⌘K search, folders under **Library → Shared with me**, tokens narrowed to one folder, a "Move to" picker on table rows (today only on the artifact page)
 
 ### Agents
 - [ ] P3 WebMCP tools in the viewer

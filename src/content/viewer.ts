@@ -1,4 +1,6 @@
 import { effectiveRole, type Role } from '@/domain/access';
+import { visibleFolderPath, type FolderCrumb } from '@/domain/folders';
+import { moveDestinations, type MoveDestination } from '@/domain/move-targets';
 import { getArtifact, listVersions, type Artifact, type Version } from '@/domain/artifacts';
 import type { Actor, Ctx } from '@/domain/ctx';
 import { listPages, pageTitle, type PageTitles } from '@/web/pages';
@@ -11,11 +13,13 @@ export type ViewerData = {
   artifact: Artifact;
   version: Version;
   versions: { number: number; message: string | null; created_at: string; author: string }[];
-  breadcrumb: { entity: { slug: string; name: string }; project?: { id: string; slug: string; name: string; archived_at: string | null } };
+  /** Only places the viewer can see: `folders` is the visible tail of the artifact's folder path (absent when none). */
+  breadcrumb: { entity: { slug: string; name: string }; project?: { id: string; slug: string; name: string; archived_at: string | null }; folders?: FolderCrumb[] };
   frameSrc: string;
   role: Role;
-  /** Owner of the artifact and, if it sits in a project, owner of that project too (see moveArtifact). */
+  /** The viewer may move it somewhere (see moveArtifact); `moveTo` lists where, null when nowhere. */
   canMove: boolean;
+  moveTo: { current: string; options: MoveDestination[] } | null;
   /** Document files of this version for the Pages menu, entry first. */
   pages: string[];
   /** Their first headings, for menu labels (missing = no heading). */
@@ -67,19 +71,20 @@ export async function loadViewer(ctx: Ctx, actor: Actor, input: { artifactId: st
   const project = artifact.project_id
     ? await ctx.db.selectFrom('projects').select(['id', 'slug', 'name', 'archived_at']).where('id', '=', artifact.project_id).executeTakeFirstOrThrow()
     : undefined;
-  const realProject = (await ctx.db.selectFrom('artifacts').select('project_id').where('id', '=', artifact.id).executeTakeFirstOrThrow()).project_id;
-  const canMove = role === 'owner' && (!realProject || (await effectiveRole(ctx, actor, { type: 'project', id: realProject })) === 'owner');
+  const folders = await visibleFolderPath(ctx, actor, artifact.folder_id);
+  const moveTo = await moveDestinations(ctx, actor, artifact.id);
   const token = mintContentToken(ctx.config.appSecret, { versionId: version.id, userId: actor.userId });
   const pages = artifact.kind === 'file' ? [] : listPages(files.map((f) => f.path), entryPath(artifact.kind, []));
   return {
     artifact,
     version,
     versions,
-    breadcrumb: { entity, ...(project && { project }) },
+    breadcrumb: { entity, ...(project && { project }), ...(folders.length && { folders }) },
     // A file artifact's page in a subfolder opens at its real path, so its relative links resolve.
     frameSrc: contentUrl(ctx.config, { versionId: version.id, token, path: artifact.kind === 'file' && files[0] && fileView(files[0].contentType) === 'inline' ? files[0].path : '' }),
     role,
-    canMove,
+    canMove: moveTo !== null,
+    moveTo,
     ...(artifact.kind === 'file' && files[0] && {
       file: { name: files[0].path.slice(files[0].path.lastIndexOf('/') + 1), contentType: files[0].contentType, size: files[0].size, view: fileView(files[0].contentType) },
     }),

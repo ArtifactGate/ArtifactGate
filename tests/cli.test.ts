@@ -65,6 +65,24 @@ describe('ag cli', () => {
     expect(Buffer.compare(await fs.readFile(outFile), png)).toBe(0);
   });
 
+  it('folders: create, publish into, list, move, rename, delete', async () => {
+    const md = path.join(dir, 'note.md');
+    await fs.writeFile(md, '# note');
+    expect((await ag(['project', 'create', 'acme', 'Docs'])).code).toBe(0);
+    expect((await ag(['folder', 'create', 'acme', 'Reports', '--project', 'docs'])).json()).toMatchObject({ folder: 'reports' });
+    const pub = (await ag(['publish', md, '--entity', 'acme', '--title', 'Q1', '--project', 'docs', '--folder', 'reports/2026'])).json();
+    expect(pub.folder).toBe('reports/2026');
+    expect((await ag(['folders', 'acme', '--project', 'docs'])).json().map((f: { path: string }) => f.path)).toEqual(['reports', 'reports/2026']);
+    expect((await ag(['list', 'acme', '--project', 'docs', '--folder', 'reports/2026'])).json()).toHaveLength(1);
+    expect((await ag(['move', pub.artifact_id, '--entity', 'acme', '--project', 'docs', '--folder', 'reports'])).json()).toMatchObject({ folder: 'reports' });
+    expect((await ag(['folder', 'rename', 'acme', 'reports', 'Annual', '--project', 'docs'])).json()).toEqual({ folder: 'reports', name: 'Annual' });
+    expect((await ag(['folder', 'delete', 'acme', 'reports', '--project', 'docs'])).json()).toMatchObject({ deleted: true, artifacts: 1, folders: 2 });
+    // Usage errors never reach the server.
+    expect((await ag(['folder', 'create', 'acme', 'X'])).code).toBe(2);
+    expect((await ag(['move', pub.artifact_id])).code).toBe(2);
+    expect((await ag(['move', pub.artifact_id, '--no-project', '--folder', 'x'])).code).toBe(2);
+  });
+
   it('read --out fetches a large file in chunks; lists take --limit/--offset and note more on stderr; output is indented', async () => {
     const bytes = crypto.randomBytes(5 * 1024 * 1024 + 123); // three 2 MB reads
     const { artifact: { id: artifact_id } } = await publishArtifact(ctx, { userId: 'm' }, { entityId: 'acme', title: 'Big', kind: 'file', files: [{ path: 'big.bin', bytes }] });

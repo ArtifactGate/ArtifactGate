@@ -1,4 +1,4 @@
-import { ArrowDownIcon, FolderIcon } from 'lucide-react';
+import { ArrowDownIcon, FolderClosedIcon, FolderIcon } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 /**
@@ -29,8 +29,11 @@ export function KindBadge({ kind, className }: { kind: 'html' | 'markdown' | 'fi
   );
 }
 
-/** Kind marker before a title in lists: format badge for artifacts, muted folder for projects. */
-export function KindIcon({ kind, className }: { kind: 'html' | 'markdown' | 'file' | 'project'; className?: string }) {
+/** Kind marker before a title in lists: format badge for artifacts, muted folder for projects and folders. */
+export function KindIcon({ kind, className }: { kind: 'html' | 'markdown' | 'file' | 'project' | 'folder'; className?: string }) {
+  if (kind === 'folder') {
+    return <FolderClosedIcon role="img" aria-label="Folder" size={16} strokeWidth={1.5} className={cn('shrink-0 text-primary', className)} />;
+  }
   if (kind === 'project') {
     return <FolderIcon role="img" aria-label="Project" size={16} strokeWidth={1.5} className={cn('shrink-0 text-muted-foreground', className)} />;
   }

@@ -3,6 +3,7 @@ import { redirect } from 'next/navigation';
 import { listIdps } from '@/auth/idps';
 import { DomainError, Forbidden } from '@/domain/errors';
 import { acceptInvite, inviteStatusForUser } from '@/domain/invites';
+import { folderPathById } from '@/domain/folders';
 import type { Ctx } from '@/domain/ctx';
 import { getCtx } from '@/runtime';
 import { Alert, AlertDescription } from '@/components/ui/alert';
@@ -42,6 +43,7 @@ async function acceptedTarget(ctx: Ctx, userId: string, token: string): Promise<
   const s = await inviteStatusForUser(ctx, userId, token);
   if (!s?.acceptedByMe) return null;
   if (s.scope === 'entity') return s.entitySlug ? `/e/${s.entitySlug}` : '/';
+  if (s.scope === 'folder') return (await folderPathById(ctx, s.targetId)) ?? '/';
   return s.scope === 'project' ? `/p/${s.targetId}` : `/a/${s.targetId}`;
 }
 

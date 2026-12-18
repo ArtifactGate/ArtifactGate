@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import { sendMail } from '@/auth/mailer';
 import type { Kysely, Transaction } from 'kysely';
 import type { DB, InvitesTable } from '@/db/types';
-import { isEntityMember, isInstanceAdmin, requireRole, type Role } from './access';
+import { entityOfTarget, isEntityMember, isInstanceAdmin, requireRole, type Role } from './access';
 import { recordAudit } from './audit';
 import type { Actor, Ctx } from './ctx';
 import { Forbidden, InvalidInput, NotFound } from './errors';
@@ -42,7 +42,7 @@ type Target = { scope: InviteScope; id: string };
 
 /**
  * Authorizes the actor to manage invites (or group grants: `what`) on the target: entity admins for an entity,
- * owners for a project / artifact. Returns the owning entity id.
+ * owners for a project / folder / artifact. Returns the owning entity id.
  */
 export async function authorizeTarget(ctx: Ctx, actor: Actor, t: Target, what = 'invites'): Promise<string> {
   if (actor.tokenId) throw new Forbidden(`API tokens cannot manage ${what}`);
@@ -56,10 +56,7 @@ export async function authorizeTarget(ctx: Ctx, actor: Actor, t: Target, what = 
     return t.id;
   }
   await requireRole(ctx, actor, { type: t.scope, id: t.id }, 'owner');
-  if (t.scope === 'project') {
-    return (await ctx.db.selectFrom('projects').select('entity_id').where('id', '=', t.id).executeTakeFirstOrThrow()).entity_id;
-  }
-  return (await ctx.db.selectFrom('artifacts').select('entity_id').where('id', '=', t.id).executeTakeFirstOrThrow()).entity_id;
+  return (await entityOfTarget(ctx.db, { type: t.scope, id: t.id }))!;
 }
 
 export async function createInvite(
@@ -126,11 +123,9 @@ export async function applyInvite(ctx: Ctx, trx: Transaction<DB>, inv: InvitesTa
     entityId = inv.target_id;
     if (!(await trx.selectFrom('entities').select('id').where('id', '=', entityId).executeTakeFirst())) return false;
   } else {
-    const row = inv.scope === 'project'
-      ? await trx.selectFrom('projects').select('entity_id').where('id', '=', inv.target_id).executeTakeFirst()
-      : await trx.selectFrom('artifacts').select('entity_id').where('id', '=', inv.target_id).where('deleted_at', 'is', null).executeTakeFirst();
-    if (!row) return false;
-    entityId = row.entity_id;
+    const owner = await entityOfTarget(trx, { type: inv.scope, id: inv.target_id }, { live: true });
+    if (!owner) return false;
+    entityId = owner;
     // Re-check at accept time: membership and the entity's sharing policy may have changed since the invite was created.
     await assertGrantAllowed(ctx, trx, { entityId, userIsEntityMember: await isInsider(trx, userId, entityId), role: inv.role });
   }

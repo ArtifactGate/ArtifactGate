@@ -1,4 +1,3 @@
-import Link from 'next/link';
 import { MailIcon, UsersIcon } from 'lucide-react';
 import type { SessionUser } from '@/auth/sessions';
 import { Badge } from '@/components/ui/badge';
@@ -13,6 +12,7 @@ import { SourceBadge } from './group-grants';
 import { fmtDate, isPast, currentActor, orNotFound } from './session';
 import { AutoRoleSelect, CopyLinkButton, Reveal, ShareDialogFrame } from './share-dialog-client';
 import { initials, loadShare, memberEditable, type ShareTarget } from './share-data';
+import { ShareScopeNote } from './share-scope';
 import { PublicLinkControls, showPublicLink } from './public-link';
 import { ActionForm, FormSelect } from './ui';
 
@@ -40,9 +40,7 @@ export async function ShareDialog({ target, user, link }: { target: ShareTarget;
   const base = { type: target.type, id: target.id };
   const description = !d.canManage
     ? 'Only owners can change who has access. Send the link to someone who already has access.'
-    : target.type === 'project' ? 'Access applies to every artifact in this project.'
-      : d.scopeNote ? <>Access to this artifact only. Members of <Link className="underline" href={d.scopeNote.projectPath}>{d.scopeNote.projectName}</Link> also have access.</>
-        : 'Access to this artifact only.';
+    : <ShareScopeNote type={target.type} scope={d.scope} />;
 
   return (
     <ShareDialogFrame title={d.title} description={description} footer={<CopyLinkButton url={link} />}>

@@ -6,14 +6,18 @@ export interface UsersTable { id: string; email: string; name: string; status: '
 export interface EntitiesTable { id: string; slug: string; name: string; allow_external_sharing: Bool; allow_public_links: Generated<Bool>; watermark: Generated<Bool>; created_by: string | null; created_at: string }
 export interface EntityMembersTable { entity_id: string; user_id: string; role: 'admin' | 'member'; source: string; created_at: string }
 export interface ProjectsTable { id: string; entity_id: string; slug: string; name: string; created_by: string; created_at: string; archived_at: string | null }
+export interface FoldersTable {
+  id: string; entity_id: string; project_id: string; parent_id: string | null; slug: string; name: string;
+  created_by: string; created_at: string; deleted_at: string | null; deleted_with: string | null;
+}
 export interface ArtifactsTable {
-  id: string; entity_id: string; project_id: string | null; slug: string; title: string; kind: 'html' | 'markdown' | 'file';
+  id: string; entity_id: string; project_id: string | null; folder_id: string | null; deleted_with: string | null; slug: string; title: string; kind: 'html' | 'markdown' | 'file';
   created_by: string; current_version_id: string | null; created_at: string; updated_at: string; deleted_at: string | null;
 }
 export interface ArtifactSearchTable { artifact_id: string; version_id: string; body_text: string; updated_at: string }
 export interface VersionsTable { id: string; artifact_id: string; number: number; created_by_user: string; created_by_token: string | null; message: string | null; created_at: string }
 export interface VersionFilesTable { version_id: string; path: string; blob_sha256: string; size: number; content_type: string }
-export interface ShareMembersTable { target_type: 'project' | 'artifact'; target_id: string; user_id: string; role: 'viewer' | 'commenter' | 'editor' | 'owner'; source: string; created_at: string }
+export interface ShareMembersTable { target_type: 'project' | 'folder' | 'artifact'; target_id: string; user_id: string; role: 'viewer' | 'commenter' | 'editor' | 'owner'; source: string; created_at: string }
 export interface ApiTokensTable {
   id: string; user_id: string; name: string; token_hash: string; scope: 'read' | 'write'; entity_id: string | null; project_id: string | null;
   last_used_at: string | null; expires_at: string | null; revoked_at: string | null; created_at: string;
@@ -27,7 +31,7 @@ export interface IdentitiesTable { id: string; user_id: string; provider_id: str
 export interface SessionsTable { id: string; user_id: string; token_hash: string; created_at: string; last_seen_at: string; expires_at: string }
 export interface LoginAttemptsTable { id: string; provider_id: string; state: string; nonce: string; code_verifier: string; return_to: string; link_user_id: string | null; created_at: string }
 export interface InvitesTable {
-  id: string; email: string; scope: 'entity' | 'project' | 'artifact'; target_id: string;
+  id: string; email: string; scope: 'entity' | 'project' | 'folder' | 'artifact'; target_id: string;
   role: 'admin' | 'member' | 'viewer' | 'commenter' | 'editor' | 'owner'; token_hash: string; created_by: string;
   expires_at: string; accepted_at: string | null; accepted_by: string | null; created_at: string;
 }
@@ -54,7 +58,7 @@ export interface UploadsTable { id: string; user_id: string; idem_key: string | 
 export interface CliLoginsTable { code_hash: string; user_id: string; challenge: string; name: string; scope: 'read' | 'write'; created_at: string; expires_at: string; used_at: string | null }
 export interface AuthTokensTable { id: string; user_id: string; purpose: 'reset' | 'admin_reset' | 'verify'; token_hash: string; expires_at: string; used_at: string | null; created_at: string }
 
-export type GrantScope = 'entity' | 'project' | 'artifact';
+export type GrantScope = 'entity' | 'project' | 'folder' | 'artifact';
 export interface GroupGrantsTable {
   id: string; scope: GrantScope; target_id: string; entity_id: string; group_email: string; role: string; created_by: string; created_at: string;
   last_synced_at: string | null; last_error: string | null; failures: Generated<number>;
@@ -77,6 +81,7 @@ export interface DB {
   entities: EntitiesTable;
   entity_members: EntityMembersTable;
   projects: ProjectsTable;
+  folders: FoldersTable;
   artifacts: ArtifactsTable;
   artifact_search: ArtifactSearchTable;
   versions: VersionsTable;

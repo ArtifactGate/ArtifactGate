@@ -392,3 +392,34 @@ test('watermark: entity setting tiles the viewer name over the artifact, also in
   await page.goto(new URL(art.url).pathname);
   await expect(page.getByTestId('watermark')).toHaveCount(0);
 });
+
+test('folders: an agent publishes into a subfolder, a person browses down to it and makes a folder', async ({ page }) => {
+  const art = await mcp('publish_artifact', {
+    entity: 'acme', project: 'demo', folder: `Reports ${run}/Q4 ${run}`, title: `Quarter close ${run}`, kind: 'markdown', content: '# Quarter close\n\nAll numbers are in.',
+  });
+  expect(art.folder).toMatch(new RegExp(`^reports-${run}/q4-${run}$`));
+
+  await signIn(page);
+  await page.goto('/e/acme/p/demo');
+  await page.getByRole('link', { name: `Reports ${run}`, exact: true }).click();
+  await expect(page.getByRole('heading', { name: `Reports ${run}` })).toBeVisible();
+  await page.getByRole('link', { name: `Q4 ${run}`, exact: true }).click();
+  await expect(page.getByRole('heading', { name: `Q4 ${run}` })).toBeVisible();
+  // The breadcrumb walks back up through the parent folder and the project.
+  await expect(page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('link', { name: `Reports ${run}` })).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('link', { name: 'demo' })).toBeVisible();
+
+  await page.getByRole('link', { name: `Quarter close ${run}` }).click();
+  await expect(page).toHaveURL(new RegExp(`${new URL(art.url).pathname}(\\?v=\\d+)?$`));
+  await expect(page.frameLocator('iframe').first().getByText('All numbers are in.')).toBeVisible();
+
+  // A person makes a folder at the project root; the agent sees it.
+  await page.goto('/e/acme/p/demo');
+  await page.getByRole('button', { name: 'New folder' }).click();
+  await page.getByLabel('Folder name').fill(`Drafts ${run}`);
+  await page.getByRole('button', { name: 'Create', exact: true }).click();
+  await expect(page.getByText(`Folder “Drafts ${run}” created.`)).toBeVisible();
+  await expect(page.getByRole('link', { name: `Drafts ${run}`, exact: true })).toBeVisible();
+  const folders = await mcp('list_folders', { entity: 'acme', project: 'demo' });
+  expect(JSON.stringify(folders)).toContain(`Drafts ${run}`);
+});

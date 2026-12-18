@@ -7,18 +7,18 @@ import { Input } from '@/components/ui/input';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Separator } from '@/components/ui/separator';
 import { Button } from '@/components/ui/button';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { roleAtLeast } from '@/domain/access';
-import { countVersions, listArtifacts } from '@/domain/artifacts';
-import { artifactPath, projectIdBySlug, projectPath } from '@/domain/locate';
+import { listArtifacts } from '@/domain/artifacts';
+import { listFolders } from '@/domain/folders';
+import { FolderContents, NewFolderButton } from '@/web/folder-contents';
+import { projectIdBySlug, projectPath } from '@/domain/locate';
 import { getProject } from '@/domain/projects';
 import { tagEditorData, tagsFor } from '@/domain/tags';
 import { renameProjectForm, setProjectArchivedForm, setTagsForm } from '@/web/actions';
 import { ActionForm } from '@/web/ui';
-import { KindIcon } from '@/web/kind-icon';
 import { TagEditor, TagList } from '@/web/tags';
 import { getCtx } from '@/runtime';
-import { Empty, Field, Page, PageHeader, Section, roleBadge } from '@/web/page';
+import { Field, Page, PageHeader, Section, roleBadge } from '@/web/page';
 import { currentActor, fmtDate, orNotFound, requireUser } from '@/web/session';
 
 export async function generateMetadata({ params }: PageProps<'/e/[entity]/p/[project]'>) {
@@ -32,9 +32,9 @@ export default async function ProjectPage({ params }: PageProps<'/e/[entity]/p/[
   const ctx = await getCtx();
   const actor = currentActor(user);
   const p = await orNotFound(projectIdBySlug(ctx, entity, project).then((id) => getProject(ctx, actor, id)));
-  const artifacts = await listArtifacts(ctx, actor, { projectId: p.id });
-  const versions = await countVersions(ctx, artifacts.map((a) => a.id));
-  const tags = await tagsFor(ctx, [{ type: 'project', id: p.id }, ...artifacts.map((a) => ({ type: 'artifact' as const, id: a.id }))]);
+  const artifacts = await listArtifacts(ctx, actor, { projectId: p.id, rootOnly: true });
+  const folders = await listFolders(ctx, actor, { projectId: p.id, parentId: null });
+  const tags = await tagsFor(ctx, [{ type: 'project', id: p.id }]);
   const editor = roleAtLeast(p.role, 'editor') ? await tagEditorData(ctx, actor, p.entity_id) : null;
   const isOwner = roleAtLeast(p.role, 'owner');
   const archive = (archived: boolean) => (
@@ -62,6 +62,7 @@ export default async function ProjectPage({ params }: PageProps<'/e/[entity]/p/[
         )}
         actions={(
           <>
+            {roleAtLeast(p.role, 'editor') && !p.archived_at && <NewFolderButton projectId={p.id} />}
             {editor && <TagEditor type="project" id={p.id} current={tags.get(`project:${p.id}`) ?? []} {...editor} action={setTagsForm} />}
             <Button asChild><Link href={`${projectPath(p.entity_slug, p.slug)}/share`} scroll={false}><Share2Icon />Share</Link></Button>
             {isOwner && (
@@ -94,32 +95,8 @@ export default async function ProjectPage({ params }: PageProps<'/e/[entity]/p/[
         </Alert>
       )}
 
-      <Section title="Artifacts" flush>
-        {artifacts.length ? (
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Artifact</TableHead>
-                <TableHead className="w-28 text-right">Versions</TableHead>
-                <TableHead className="w-36 text-right">Updated</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {artifacts.map((a) => (
-                <TableRow key={a.id}>
-                  <TableCell>
-                    <div className="grid min-w-0 gap-1">
-                      <span className="flex min-w-0 items-center gap-2"><KindIcon kind={a.kind} /><Link className="truncate font-medium hover:underline" href={artifactPath(p.entity_slug, a.slug)}>{a.title}</Link></span>
-                      <TagList tags={tags.get(`artifact:${a.id}`) ?? []} />
-                    </div>
-                  </TableCell>
-                  <TableCell className="whitespace-nowrap text-right tabular-nums text-muted-foreground">{versions.get(a.id) ?? 0}</TableCell>
-                  <TableCell className="whitespace-nowrap text-right tabular-nums text-muted-foreground">{fmtDate(a.updated_at)}</TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        ) : <Empty>No artifacts yet. Agents publish into this project over MCP.</Empty>}
+      <Section title="Contents" flush>
+        <FolderContents ctx={ctx} entitySlug={p.entity_slug} folders={folders} artifacts={artifacts} empty="Nothing here yet. Agents publish into this project over MCP." />
       </Section>
     </Page>
   );

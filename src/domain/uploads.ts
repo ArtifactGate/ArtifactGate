@@ -24,7 +24,7 @@ import { assertProjectActive } from './projects';
  */
 export type StagedFile = { path: string; sha256: string; size: number };
 export type UploadTarget =
-  | { mode: 'publish'; entityId: string; projectId?: string; kind: 'html' | 'markdown' | 'file' }
+  | { mode: 'publish'; entityId: string; projectId?: string; folderId?: string; kind: 'html' | 'markdown' | 'file' }
   | { mode: 'update'; artifactId: string; kind: 'html' | 'markdown' | 'file'; partial?: boolean };
 
 const TTL_MS = 24 * 3600_000;
@@ -62,6 +62,10 @@ async function authorize(ctx: Ctx, actor: Actor, t: UploadTarget): Promise<void>
     await requireRole(ctx, actor, { type: 'artifact', id: t.artifactId }, 'editor');
     const a = await ctx.db.selectFrom('artifacts').select('project_id').where('id', '=', t.artifactId).executeTakeFirst();
     if (a?.project_id) await assertProjectActive(ctx.db, a.project_id);
+  } else if (t.folderId) {
+    await requireRole(ctx, actor, { type: 'folder', id: t.folderId }, 'editor');
+    const f = await ctx.db.selectFrom('folders').select('project_id').where('id', '=', t.folderId).executeTakeFirstOrThrow();
+    await assertProjectActive(ctx.db, f.project_id);
   } else if (t.projectId) {
     await requireRole(ctx, actor, { type: 'project', id: t.projectId }, 'editor');
     await assertProjectActive(ctx.db, t.projectId);

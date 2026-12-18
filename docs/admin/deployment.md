@@ -155,7 +155,7 @@ Helm: `replicaCount: 3` does this (it refuses SQLite or local storage, switches 
 ## Background jobs
 
 Run inside the app processes; with several replicas, one of them runs each job per interval:
-- Daily cleanup: purges artifacts deleted more than 30 days ago, files nothing references (files of unfinished staged uploads are kept until they expire), audit events older than `AUDIT_RETENTION_DAYS`, expired uploads, `ag login` and OAuth codes, dead refresh tokens, MCP apps nobody signed in with, and week-old expired `MCP:` tokens. By hand: `pnpm admin gc`.
+- Daily cleanup: purges artifacts and folders deleted more than 30 days ago, files nothing references (files of unfinished staged uploads are kept until they expire), audit events older than `AUDIT_RETENTION_DAYS`, expired uploads, `ag login` and OAuth codes, dead refresh tokens, MCP apps nobody signed in with, and week-old expired `MCP:` tokens. By hand: `pnpm admin gc`.
 - Google group sync every `GROUP_SYNC_INTERVAL` minutes, if configured. By hand: `pnpm admin group-sync`.
 
 ## Built-in guides

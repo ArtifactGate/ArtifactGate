@@ -6,13 +6,15 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { listDeletedArtifacts } from '@/domain/artifacts';
+import { listDeletedFolders } from '@/domain/folders';
+import type { BrowseItem } from '@/domain/browse';
 import { browseEntity } from '@/domain/browse';
 import { resolveEntity } from '@/domain/entities';
-import { artifactPath, projectPath } from '@/domain/locate';
+import { artifactPath, folderPath, projectPath } from '@/domain/locate';
 import { listTags } from '@/domain/tags';
 import { getCtx } from '@/runtime';
 import { cn } from '@/lib/utils';
-import { createProjectForm, restoreArtifactForm } from '@/web/actions';
+import { createProjectForm, restoreArtifactForm, restoreFolderForm } from '@/web/actions';
 import { Highlight } from '@/web/highlight';
 import { Empty, Page, PageHeader, Row, RowList, Section } from '@/web/page';
 import { currentActor, fmtDate, orNotFound, requireUser } from '@/web/session';
@@ -80,6 +82,7 @@ export default async function EntityPage({ params, searchParams }: PageProps<'/e
     listTags(ctx, actor, e.id),
     listDeletedArtifacts(ctx, actor, { entityId: e.id }),
   ]);
+  const deletedFolders = await listDeletedFolders(ctx, actor, { entityId: e.id });
   const isOn = (t: string) => view.tags.some((x) => x.toLowerCase() === t.toLowerCase());
 
   return (
@@ -94,7 +97,7 @@ export default async function EntityPage({ params, searchParams }: PageProps<'/e
 
       <Section
         title="Projects and artifacts"
-        description="Artifacts inside projects are reached through their project; search and tag filters include them."
+        description="Artifacts inside projects and folders are reached through them; search and tag filters include them."
         flush
         action={e.role !== 'guest' && (
           <ActionForm action={createProjectForm} className="flex gap-2">
@@ -165,10 +168,10 @@ export default async function EntityPage({ params, searchParams }: PageProps<'/e
             {items.map((i) => (
               <Row key={`${i.type}:${i.id}`}>
                 <div className="flex min-w-0 items-start gap-3">
-                  <KindIcon kind={i.type === 'project' ? 'project' : i.kind ?? 'html'} className="mt-0.5" />
+                  <KindIcon kind={i.type === 'artifact' ? i.kind ?? 'html' : i.type} className="mt-0.5" />
                   <div className="grid min-w-0 gap-1">
                     <div className="flex min-w-0 flex-wrap items-center gap-2">
-                      <Link className="truncate font-medium hover:underline" href={(i.type === 'project' ? projectPath : artifactPath)(e.slug, i.slug)}>
+                      <Link className="truncate font-medium hover:underline" href={itemPath(e.slug, i)}>
                         {view.q ? <Highlight text={i.title} query={view.q} /> : i.title}
                       </Link>
                       {i.match === 'content' && <Badge variant="outline">content match</Badge>}
@@ -185,15 +188,15 @@ export default async function EntityPage({ params, searchParams }: PageProps<'/e
                       </p>
                     )}
                     <span className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                      {i.projectName && <span>in {i.projectName}</span>}
+                      {(i.projectName || i.folderNames?.length) && <span>in {[i.projectName, ...(i.folderNames ?? [])].filter(Boolean).join(' / ')}</span>}
                       <span>updated {fmtDate(i.updatedAt)}</span>
                       {i.lastCommentAt && <span>commented {fmtDate(i.lastCommentAt)}</span>}
                       <TagList tags={i.tags} />
                     </span>
                   </div>
                 </div>
-                {!i.projectId && (
-                  <Button variant="outline" size="sm" asChild><Link href={`${(i.type === 'project' ? projectPath : artifactPath)(e.slug, i.slug)}/share`}><Share2Icon />Share</Link></Button>
+                {!i.projectId && !i.folderNames?.length && (
+                  <Button variant="outline" size="sm" asChild><Link href={`${itemPath(e.slug, i)}/share`}><Share2Icon />Share</Link></Button>
                 )}
               </Row>
             ))}
@@ -203,9 +206,24 @@ export default async function EntityPage({ params, searchParams }: PageProps<'/e
         )}
       </Section>
 
-      {trash.length > 0 && (
+      {(trash.length > 0 || deletedFolders.length > 0) && (
         <Section title="Recently deleted" description="Restorable for 30 days, then removed for good." flush>
           <RowList>
+            {deletedFolders.map((f) => (
+              <Row key={f.id}>
+                <div className="flex min-w-0 items-start gap-3">
+                  <KindIcon kind="folder" className="mt-0.5" />
+                  <div className="grid min-w-0">
+                    <span className="truncate font-medium">{f.name}</span>
+                    <span className="text-xs text-muted-foreground">folder · {f.artifacts} artifact{f.artifacts === 1 ? '' : 's'} with it · deleted {fmtDate(f.deleted_at)}</span>
+                  </div>
+                </div>
+                <ActionForm action={restoreFolderForm}>
+                  <input type="hidden" name="folderId" value={f.id} />
+                  <Button variant="outline" size="sm" type="submit">Restore</Button>
+                </ActionForm>
+              </Row>
+            ))}
             {trash.map((a) => (
               <Row key={a.id}>
                 <div className="flex min-w-0 items-start gap-3">
@@ -227,3 +245,6 @@ export default async function EntityPage({ params, searchParams }: PageProps<'/e
     </Page>
   );
 }
+
+const itemPath = (entitySlug: string, i: BrowseItem) =>
+  (i.type === 'project' ? projectPath : i.type === 'folder' ? folderPath : artifactPath)(entitySlug, i.slug);

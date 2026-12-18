@@ -35,8 +35,13 @@ The token is never printed. Prefer a profile or the env var over `--token` (flag
 | `ag project create <entity> <name>` | `create_project` |
 | `ag project rename <entity> <project> <name>` | `rename_project` |
 | `ag project archive\|unarchive <entity> <project>` | `archive_project` / `unarchive_project` |
-| `ag list <entity> [--project p] [--tag t]... [--any] [--limit n] [--offset n]` | `list_artifacts` |
-| `ag publish <file\|dir> --entity e --title t [--project p] [--kind html\|markdown\|file] [--tag t]... [-m msg] [--staged]` | `publish_artifact`; over 4 MB or with `--staged`: `begin_upload` → `PUT` → `commit_upload` |
+| `ag folders <entity> [--project p] [--limit n] [--offset n]` | `list_folders` (without `--project`: folders shared with you on their own) |
+| `ag folder create <entity> <name> [--project p] [--parent f]` | `create_folder` (two levels at most; you own it) |
+| `ag folder rename <entity> <folder> <name> [--project p]` | `rename_folder` |
+| `ag folder delete <entity> <folder> [--project p]` | `delete_folder`: the folder with everything in it, restorable for 30 days. `<folder>` is a path inside `--project` (`reports/2026`), or the folder's slug without it |
+| `ag list <entity> [--project p] [--folder f] [--tag t]... [--any] [--limit n] [--offset n]` | `list_artifacts` |
+| `ag move <artifact_id> --entity e [--project p] [--folder f]` / `ag move <artifact_id> --no-project` | `move_artifact`: access follows the new place |
+| `ag publish <file\|dir> --entity e --title t [--project p] [--folder f] [--kind html\|markdown\|file] [--tag t]... [-m msg] [--staged]` | `publish_artifact`; over 4 MB or with `--staged`: `begin_upload` → `PUT` → `commit_upload` |
 | `ag update <artifact_id> <file\|dir> [-m msg] [--expect n] [--staged]` | `update_artifact` (staged like publish: only changed files are sent) |
 | `ag update <artifact_id> [file\|dir] --partial [--remove path]…` | `update_artifact` with `partial`: the files given replace or add paths (a single file keeps its own name), `--remove` drops paths, everything else in the latest version is kept |
 | `ag export <artifact_id> <dir>` | The artifact's history as a git repository in a new folder: one commit per version on `main` (author = who published it, date, version note, an `ArtifactGate-Version: N` trailer), tags `v1`, `v2`, …, the latest version checked out. Authors have no email address in the export. Read tokens work. Needs `git` 2.28+ |
