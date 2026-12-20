@@ -75,7 +75,8 @@ describe('cli login codes', () => {
   it('login links: loopback port, state and challenge are checked; the callback is always 127.0.0.1', () => {
     const { challenge } = pkce();
     const ok = { port: '51234', state: 'abcdefghijklmnop', challenge, name: 'box' };
-    expect(parseCliLoginParams(ok)).toEqual({ port: 51234, state: 'abcdefghijklmnop', challenge, name: 'box' });
+    expect(parseCliLoginParams(ok)).toEqual({ port: 51234, state: 'abcdefghijklmnop', challenge, name: 'box', scope: 'write' }); // no scope = write (older ag)
+    expect(parseCliLoginParams({ ...ok, scope: 'read' })?.scope).toBe('read');
     for (const bad of [{ ...ok, port: '80' }, { ...ok, port: '70000' }, { ...ok, state: 'x' }, { ...ok, state: 'a b'.repeat(8) }, { ...ok, challenge: 'x' }]) expect(parseCliLoginParams(bad)).toBeNull();
     expect(cliCallbackUrl(parseCliLoginParams(ok)!, { code: 'c' })).toBe('http://127.0.0.1:51234/callback?state=abcdefghijklmnop&code=c');
   });
@@ -114,7 +115,7 @@ const browser = (decision: 'approve' | 'deny' = 'approve', user = 'm') => (link:
   void (async () => {
     const p = parseCliLoginParams(Object.fromEntries(new URL(link).searchParams))!;
     const target = decision === 'approve'
-      ? cliCallbackUrl(p, { code: await approveCliLogin(ctx, { userId: user }, { challenge: p.challenge, name: p.name, scope: 'write' }) })
+      ? cliCallbackUrl(p, { code: await approveCliLogin(ctx, { userId: user }, { challenge: p.challenge, name: p.name, scope: 'write', requested: p.scope }) })
       : cliCallbackUrl(p, { error: 'access_denied' });
     await fetch(target);
   })();
@@ -168,6 +169,26 @@ describe('ag login / profiles / logout', () => {
     expect(other.err).toMatch(/profile "default" is for http:\/\/localhost:3000/);
     const again = await ag(['login'], { openBrowser: browser() } as never); // URL remembered; old token mentioned
     expect(again.json().note).toMatch(/previous token still works/);
+  });
+
+  it('ag login --scope read gets a read token even if the approval form says write', async () => {
+    expect((await ag(['login', '--url', 'http://localhost:3000', '--scope', 'read'], { openBrowser: browser() } as never)).json()).toMatchObject({ scope: 'read' });
+  });
+
+  it('macOS keychain: the token goes to `security -i` on stdin, never argv, and is read back', async () => {
+    let stored = '';
+    const calls: string[][] = [];
+    const exec = async (cmd: string, args: string[], input?: string) => {
+      calls.push([cmd, ...args]);
+      if (args[0] === '-i') stored = / -w (\S+)\n$/.exec(input!)![1];
+      if (args[0] === 'find-generic-password') return `${stored}\n`;
+      return '';
+    };
+    expect((await ag(['login', '--url', 'http://localhost:3000', '--keychain'], { openBrowser: browser(), exec, platform: 'darwin' } as never)).json()).toMatchObject({ stored: 'keychain' });
+    expect(stored).toMatch(/^ag_/);
+    expect(calls.flat().join(' ')).not.toContain(stored);
+    const silent = async (_c: string, args: string[]) => (args[0] === 'find-generic-password' ? 'old\n' : ''); // -i "succeeded" but wrote nothing
+    expect((await ag(['login', '--url', 'http://localhost:3000', '--keychain'], { openBrowser: browser(), exec: silent, platform: 'darwin' } as never)).err).toMatch(/did not read back/);
   });
 
   it('macOS keychain failures never echo the token (Node puts argv in the error message)', async () => {
@@ -257,16 +278,19 @@ describe('ag connect / doctor', () => {
 
   it('claude: replaces the user-scope entry through the claude CLI; doctor reports a bad token', async () => {
     const calls: string[][] = [];
-    const exec = async (cmd: string, args: string[]) => {
+    let piped = '';
+    const exec = async (cmd: string, args: string[], input?: string) => {
       calls.push([cmd, ...args]);
+      if (input) piped = input;
       if (args[1] === 'get') return 'artifactgate:\n  Type: http\n  URL: http://localhost:3000/mcp\n';
       return '';
     };
     expect((await ag(['connect', 'claude'], { env: env(token), exec } as never)).code).toBe(0);
     expect(calls).toEqual([
       ['claude', 'mcp', 'remove', '--scope', 'user', 'artifactgate'],
-      ['claude', 'mcp', 'add-json', '--scope', 'user', 'artifactgate', JSON.stringify({ type: 'http', url: 'http://localhost:3000/mcp', headers: { Authorization: `Bearer ${token}` } })],
+      ['claude', 'mcp', 'add-json', '--scope', 'user', 'artifactgate', '-'],
     ]);
+    expect(JSON.parse(piped)).toEqual({ type: 'http', url: 'http://localhost:3000/mcp', headers: { Authorization: `Bearer ${token}` } }); // on stdin, not argv
     expect((await ag(['doctor', 'claude'], { env: env(token), exec } as never)).code).toBe(0);
     const bad = await ag(['doctor'], { env: env('ag_bogus') });
     expect(bad.code).toBe(1);

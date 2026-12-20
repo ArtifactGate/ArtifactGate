@@ -3,7 +3,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import type { Ctx, Actor } from '@/domain/ctx';
 import { buildMcpServer } from '@/mcp/server';
-import { handleMcp } from '@/mcp/http';
+import { handleMcp, MAX_BIG_POSTS_PER_USER } from '@/mcp/http';
 import { createApiToken } from '@/auth/tokens';
 import { seed, testCtx } from './helpers/seed';
 
@@ -440,6 +440,24 @@ describe('mcp http', () => {
     const body = new ReadableStream({ pull(c) { if (n++ < 50) c.enqueue(chunk); else c.close(); } });
     const res = await handleMcp(ctx, new Request('http://localhost:3000/mcp', { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body, duplex: 'half' } as RequestInit));
     expect(res.status).toBe(413);
+  });
+
+  it('a read token gets a 1 MiB body cap; one user has at most MAX_BIG_POSTS_PER_USER big bodies in flight', async () => {
+    const { token: read } = await createApiToken(ctx, { userId: 'm' }, { name: 'r', scope: 'read' });
+    const post = (token: string, body: BodyInit, extra: RequestInit = {}) =>
+      handleMcp(ctx, new Request('http://localhost:3000/mcp', { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body, ...extra } as RequestInit));
+    const MiB = 1_048_576;
+    expect((await post(read, 'x'.repeat(2 * MiB))).status).toBe(413);
+    // Big bodies that never finish keep their slots: the next big POST of that user is refused, small calls are not.
+    const { token } = await createApiToken(ctx, { userId: 'm' }, { name: 'w', scope: 'write' });
+    const stalls: ReadableStreamDefaultController[] = [];
+    const pending = Array.from({ length: MAX_BIG_POSTS_PER_USER }, () => post(token, new ReadableStream({ start(c) { c.enqueue(new Uint8Array(MiB + 1)); stalls.push(c); } }), { duplex: 'half' } as RequestInit));
+    // Polls until every stalled request got past auth and holds its slot (a probe that gets through frees its own at once).
+    await expect.poll(async () => (await post(token, 'x'.repeat(MiB + 1))).status).toBe(429);
+    expect((await post(token, '{}')).status).not.toBe(429);
+    for (const c of stalls) c.close();
+    await Promise.all(pending);
+    expect((await post(token, 'x'.repeat(MiB + 1))).status).not.toBe(429); // slots released
   });
 
   it('no bearer → 401 with WWW-Authenticate', async () => {

@@ -2,30 +2,43 @@ import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/
 import { clientIp } from '@/auth/client-ip';
 import { authenticateBearer } from '@/auth/tokens';
 import { LIMITS, limitsFor, tooMany } from '@/ops/rate-limit';
-import type { Ctx } from '@/domain/ctx';
+import type { Actor, Ctx } from '@/domain/ctx';
 import { buildMcpServer } from './server';
+import { readCapped } from '@/lib/read-capped';
 
 const json = (status: number, body: object, headers: Record<string, string> = {}) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', ...headers } });
 
-/** Reads the body but stops at `limit` bytes. Returns null when it's over. */
-export async function readCapped(req: Request, limit: number): Promise<Buffer | null> {
-  if (Number(req.headers.get('content-length') ?? 0) > limit) return null;
-  if (!req.body) return Buffer.alloc(0);
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  const reader = req.body.getReader();
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    size += value.byteLength;
-    if (size > limit) {
-      await reader.cancel();
-      return null;
-    }
-    chunks.push(value);
-  }
-  return Buffer.concat(chunks);
+const ENVELOPE = 1_048_576;
+/** Per process on purpose: it bounds this process's memory, not a quota (MCP calls are rate-limited per token too). */
+export const MAX_BIG_POSTS_PER_USER = 4;
+const usersRunning = new WeakMap<Ctx, Map<string, number>>();
+
+/**
+ * One user's slot for a body past 1 MiB (`/mcp` and upload PUTs share them): `enter` takes it if one is free,
+ * `release` gives it back only if it was taken. Small bodies never call `enter`.
+ */
+export function bigBodySlot(ctx: Ctx, userId: string) {
+  let m = usersRunning.get(ctx);
+  if (!m) usersRunning.set(ctx, (m = new Map()));
+  const users = m;
+  let held = false;
+  return {
+    bytes: ENVELOPE,
+    enter: () => {
+      const n = users.get(userId) ?? 0;
+      if (n >= MAX_BIG_POSTS_PER_USER) return false;
+      users.set(userId, n + 1);
+      return (held = true);
+    },
+    release: () => {
+      if (!held) return;
+      held = false;
+      const n = users.get(userId)! - 1;
+      if (n) users.set(userId, n);
+      else users.delete(userId);
+    },
+  };
 }
 
 const running = new WeakMap<Ctx, Map<string, number>>();
@@ -87,15 +100,25 @@ export async function handleMcp(ctx: Ctx, req: Request): Promise<Response> {
   const perToken = await limits.mcpPerToken.hit(actor.tokenId ?? actor.userId);
   if (!perToken.ok) return tooMany(perToken.retryAfterSec);
 
-  // Uploads arrive base64 inside JSON: allow 4/3 of the file cap plus 1 MiB of envelope, never more.
-  const limit = Math.ceil((ctx.config.maxUploadBytes * 4) / 3) + 1_048_576;
-  let forward = req;
-  if (req.method === 'POST') {
-    const body = await readCapped(req, limit);
+  // Uploads arrive base64 inside JSON: allow 4/3 of the file cap plus 1 MiB of envelope, never more. A read token
+  // can't publish, so it never needs more than the envelope.
+  const limit = actor.tokenScope === 'read' ? ENVELOPE : Math.ceil((ctx.config.maxUploadBytes * 4) / 3) + ENVELOPE;
+  if (req.method !== 'POST') return answer(ctx, actor, req);
+  // A big body is held in memory (several copies while parsed): one user gets MAX_BIG_POSTS_PER_USER of those in flight
+  // here. Small calls never take a slot, so parallel agents aren't throttled by their own concurrency.
+  const slot = bigBodySlot(ctx, actor.userId);
+  try {
+    const body = await readCapped(req, limit, slot);
+    if (body === 'busy') return tooMany(1);
     if (!body) return json(413, { error: 'request body too large' });
-    forward = new Request(req.url, { method: req.method, headers: req.headers, body: new Uint8Array(body) });
+    return await answer(ctx, actor, new Request(req.url, { method: req.method, headers: req.headers, body: new Uint8Array(body) }));
+  } finally {
+    slot.release();
   }
+}
+
+async function answer(ctx: Ctx, actor: Actor, req: Request): Promise<Response> {
   const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
   await buildMcpServer(ctx, actor).connect(transport);
-  return transport.handleRequest(forward);
+  return transport.handleRequest(req);
 }

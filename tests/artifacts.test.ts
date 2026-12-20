@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Ctx } from '@/domain/ctx';
-import { downloadVersion, getArtifact, listArtifacts, listVersions, publishArtifact, readArtifactFile, restoreVersion, updateArtifact, type FileInput } from '@/domain/artifacts';
+import { MAX_FILES, downloadVersion, getArtifact, listArtifacts, listVersions, publishArtifact, readArtifactFile, restoreVersion, updateArtifact, type FileInput } from '@/domain/artifacts';
 import { createProject } from '@/domain/projects';
 import { Conflict, Forbidden, InvalidInput, NotFound } from '@/domain/errors';
 import { seed, testCtx } from './helpers/seed';
@@ -41,6 +41,11 @@ describe('publish', () => {
     const got = await getArtifact(ctx, { userId: 'v' }, { artifactId: artifact.id });
     expect(got.files.map((f) => f.path).sort()).toEqual(['index.html', 'style.css']);
     expect(await text(artifact.id, 'index.html')).toBe('<h1>v1</h1>');
+  });
+
+  it('refuses more than MAX_FILES files, however small', async () => {
+    const many = Array.from({ length: MAX_FILES }, (_, i): FileInput => ({ path: `f${i}.css`, content: '', encoding: 'utf8' }));
+    await expect(publishArtifact(ctx, { userId: 'm' }, { entityId: 'e1', projectId: 'p1', title: 'Many', kind: 'html', files: html('x', many) })).rejects.toThrow(/at most 10000 files/);
   });
 
   it('publish loose artifact makes creator owner', async () => {

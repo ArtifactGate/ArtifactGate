@@ -9,6 +9,7 @@ import type { Ctx, Actor } from '@/domain/ctx';
 import { buildMcpServer } from '@/mcp/server';
 import { handleMcp } from '@/mcp/http';
 import { handleUploadPut } from '@/mcp/upload-http';
+import { bigBodySlot, MAX_BIG_POSTS_PER_USER } from '@/mcp/http';
 import { createApiToken } from '@/auth/tokens';
 import { publishArtifact, readArtifactFile, updateArtifact } from '@/domain/artifacts';
 import { beginUpload, claimUpload, commitHook, isCommitted, putUploadFile } from '@/domain/uploads';
@@ -83,6 +84,17 @@ describe('staged uploads', () => {
     expect(again).toMatchObject({ upload_id: a.upload_id, reused: true });
     expect(err(await call(c, 'begin_upload', { ...args, title: 'Other' }))).toMatch(/already used for a different upload/);
     expect(err(await call(c, 'begin_upload', { ...args, idempotency_key: 'short' }))).toMatch(/8-128/);
+  });
+
+  it('a big PUT needs one of the big-body slots it shares with /mcp', async () => {
+    const c = await connect({ userId: 'm' });
+    const big = crypto.randomBytes(1_048_577);
+    const b = json(await call(c, 'begin_upload', { entity: 'acme', title: 'Big', kind: 'file', files: [{ path: 'b.bin', sha256: sha(big), size: big.length }] }));
+    const slots = Array.from({ length: MAX_BIG_POSTS_PER_USER }, () => bigBodySlot(ctx, 'm'));
+    for (const s of slots) expect(s.enter()).toBe(true);
+    expect((await put(b.upload_id, sha(big), big)).status).toBe(429);
+    for (const s of slots) s.release();
+    expect((await put(b.upload_id, sha(big), big)).status).toBe(200);
   });
 
   it('PUT checks: token, owner, declared sha, size and content; read tokens and strangers get nothing', async () => {
@@ -169,6 +181,13 @@ describe('staged uploads', () => {
     json(await call(c, 'upload_file', { upload_id: u4.upload_id, sha256: sha('# e'), content: Buffer.from('# e').toString('base64') }));
     await ctx.db.updateTable('uploads').set({ status: 'committing', claimed_at: new Date(Date.now() - 11 * 60_000).toISOString() }).where('id', '=', u4.upload_id).execute();
     expect(json(await call(c, 'commit_upload', { upload_id: u4.upload_id }))).toMatchObject({ version: 4 });
+  });
+
+  it('a concurrent burst of begins never ends with more than 20 open uploads', async () => {
+    const m = { userId: 'm' };
+    const r = await Promise.allSettled(Array.from({ length: 30 }, (_, i) => beginUpload(ctx, m, { target: { mode: 'publish', entityId: 'acme', kind: 'markdown' }, request: { i }, files: declare({ 'index.md': `# ${i}` }) })));
+    expect(r.filter((x) => x.status === 'fulfilled').length).toBeLessThanOrEqual(20);
+    expect(Number((await ctx.db.selectFrom('uploads').select((eb) => eb.fn.countAll<number>().as('n')).where('user_id', '=', 'm').executeTakeFirstOrThrow()).n)).toBeLessThanOrEqual(20);
   });
 
   it('caps open uploads per user and honours token narrowing', async () => {

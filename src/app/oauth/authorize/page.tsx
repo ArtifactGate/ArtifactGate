@@ -44,7 +44,7 @@ export default async function OAuthAuthorizePage({ searchParams }: PageProps<'/o
       <form action={oauthDecision} className="grid gap-3">
         {Object.entries(query).map(([k, v]) => <input key={k} type="hidden" name={`q_${k}`} value={v} />)}
         <Field label="Access" htmlFor="oauth-scope">
-          <FormSelect id="oauth-scope" name="scope" defaultValue={r.scope} options={[{ value: 'write', label: 'Read and write (publish, comment)' }, { value: 'read', label: 'Read only' }]} />
+          <FormSelect id="oauth-scope" name="scope" defaultValue={r.scope} options={[{ value: 'write', label: 'Read and write (publish, comment)' }, { value: 'read', label: 'Read only' }].filter((o) => r.scope === 'write' || o.value === 'read')} />
         </Field>
         <p className="text-xs text-muted-foreground">Access renews itself while the app is used (up to 30 days idle). Disconnect any time under Account settings › API tokens.</p>
         <div className="flex gap-2">

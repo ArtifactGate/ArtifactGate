@@ -30,12 +30,12 @@ const pkce = () => {
   return { verifier, challenge: crypto.createHash('sha256').update(verifier).digest('base64url') };
 };
 
-async function signIn(scope = 'write') {
+async function signIn(scope = 'write', picked?: 'read' | 'write') {
   const client = await (await register()).json();
   const { verifier, challenge } = pkce();
   const parsed = await parseAuthorizeRequest(ctx, { client_id: client.client_id, redirect_uri: 'http://127.0.0.1:61234/callback', response_type: 'code', code_challenge: challenge, code_challenge_method: 'S256', state: 'st-1', scope, resource: `${APP}/mcp` });
   if (!('ok' in parsed)) throw new Error(JSON.stringify(parsed));
-  const back = new URL(await approveAuthorization(ctx, { userId: 'm' }, parsed.ok, parsed.ok.scope));
+  const back = new URL(await approveAuthorization(ctx, { userId: 'm' }, parsed.ok, picked ?? parsed.ok.scope));
   expect(back.origin + back.pathname).toBe('http://127.0.0.1:61234/callback'); // loopback: any port
   expect(back.searchParams.get('state')).toBe('st-1');
   expect(back.searchParams.get('iss')).toBe(APP);
@@ -66,6 +66,14 @@ describe('registration', () => {
     expect(ipBucket('203.0.113.7')).toBe('203.0.113.7');
   });
 
+  it('a chunked body (no content-length) is cut off at 16 KB, not buffered whole', async () => {
+    let pulled = 0;
+    const body = new ReadableStream<Uint8Array>({ pull(c) { pulled++; c.enqueue(new Uint8Array(8 * 1024).fill(32)); } }); // endless
+    const r = await handleRegister(ctx, new Request(`${APP}/x`, { method: 'POST', headers: { 'content-type': 'application/json' }, body, duplex: 'half' } as RequestInit));
+    expect(r.status).toBe(400);
+    expect(pulled).toBeLessThan(10);
+  });
+
   it('accepts https, loopback http and private schemes; refuses the rest', async () => {
     const ok = await register({ redirect_uris: ['https://app.example.com/cb', 'http://localhost/cb', 'cursor://anysphere.cursor-retrieval/oauth'] });
     expect(ok.status).toBe(201);
@@ -84,7 +92,7 @@ describe('registration', () => {
 
 describe('authorize + token', () => {
   it('code + PKCE → a 1-hour API token of the user plus a refresh token; the token works on /mcp and is listed', async () => {
-    const { body } = await signIn('read');
+    const { body } = await signIn('read', 'write'); // the consent form can narrow, never widen what the client asked for
     expect(body).toMatchObject({ token_type: 'Bearer', expires_in: 3600, scope: 'read' });
     expect(body.access_token).toMatch(/^ag_/);
     expect(body.refresh_token).toMatch(/^agrt_/);

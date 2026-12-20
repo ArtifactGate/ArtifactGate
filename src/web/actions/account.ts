@@ -103,13 +103,13 @@ export async function cliLoginDecision(fd: FormData) {
   'use server';
   const p = parseCliLoginParams(Object.fromEntries(fd));
   if (!p) redirect('/cli/login');
-  const back = new URLSearchParams({ port: String(p.port), state: p.state, challenge: p.challenge, name: p.name });
+  const back = new URLSearchParams({ port: String(p.port), state: p.state, challenge: p.challenge, name: p.name, scope: p.scope });
   const ctx = await getCtx();
   const user = await requireUser(`/cli/login?${back}`); // an expired session comes back to the same request
   if (fd.get('decision') !== 'approve') redirect(cliCallbackUrl(p, { error: 'access_denied' }));
   let code: string;
   try {
-    code = await approveCliLogin(ctx, currentActor(user), { challenge: p.challenge, name: p.name, scope: str(fd, 'scope') || 'write' });
+    code = await approveCliLogin(ctx, currentActor(user), { challenge: p.challenge, name: p.name, scope: str(fd, 'scope') || 'write', requested: p.scope });
   } catch (e) {
     if (!(e instanceof DomainError)) throw e;
     back.set('error', e instanceof Forbidden ? 'tokens_off' : 'invalid'); // a code: the page shows fixed text only

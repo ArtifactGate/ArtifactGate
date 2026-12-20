@@ -169,7 +169,8 @@ export async function approveAuthorization(ctx: Ctx, actor: Actor, req: Authoriz
   const code = random();
   await ctx.db.insertInto('oauth_codes').values({
     code_hash: hash(code), client_id: req.clientId, user_id: actor.userId, redirect_uri: req.redirectUri, challenge: req.challenge,
-    scope, expires_at: new Date(Date.now() + CODE_TTL_MS).toISOString(), used_at: null,
+    scope: req.scope === 'read' ? 'read' : scope, // never more than the client asked for
+    expires_at: new Date(Date.now() + CODE_TTL_MS).toISOString(), used_at: null,
   }).execute();
   return callbackUrl(ctx, req.redirectUri, { code, state: req.state });
 }

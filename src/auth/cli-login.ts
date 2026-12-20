@@ -23,7 +23,8 @@ export function cliLoginName(name: string | null | undefined): string {
   return `ag CLI${n ? ` (${n})` : ''}`;
 }
 
-export type CliLoginParams = { port: number; state: string; challenge: string; name: string };
+/** `scope` = what `ag login --scope` asked for: the approval can narrow it, never widen it. */
+export type CliLoginParams = { port: number; state: string; challenge: string; name: string; scope: 'read' | 'write' };
 
 /** The query of /cli/login (untrusted). null = not a well-formed login request. */
 export function parseCliLoginParams(q: Record<string, unknown>): CliLoginParams | null {
@@ -32,7 +33,7 @@ export function parseCliLoginParams(q: Record<string, unknown>): CliLoginParams 
   const state = one(q.state);
   const challenge = one(q.challenge);
   if (!Number.isInteger(port) || port < 1024 || port > 65535 || !/^[A-Za-z0-9_-]{16,128}$/.test(state) || !CHALLENGE.test(challenge)) return null;
-  return { port, state, challenge, name: one(q.name).slice(0, 200) };
+  return { port, state, challenge, name: one(q.name).slice(0, 200), scope: one(q.scope) === 'read' ? 'read' : 'write' };
 }
 
 /**
@@ -61,7 +62,7 @@ export function cliCallbackUrl(p: CliLoginParams, result: { code: string } | { e
 }
 
 /** The signed-in user (session only) approves; returns the one-time code for the loopback redirect. */
-export async function approveCliLogin(ctx: Ctx, actor: Actor, input: { challenge: string; name: string; scope: string }): Promise<string> {
+export async function approveCliLogin(ctx: Ctx, actor: Actor, input: { challenge: string; name: string; scope: string; requested?: 'read' | 'write' }): Promise<string> {
   if (actor.tokenId) throw new Forbidden('tokens cannot sign in the CLI');
   if (!CHALLENGE.test(input.challenge)) throw new InvalidInput('malformed login request (challenge)', 'challenge');
   if (input.scope !== 'read' && input.scope !== 'write') throw new InvalidInput('scope must be read or write', 'scope');
@@ -69,7 +70,7 @@ export async function approveCliLogin(ctx: Ctx, actor: Actor, input: { challenge
   const code = crypto.randomBytes(32).toString('base64url');
   const now = Date.now();
   await ctx.db.insertInto('cli_logins').values({
-    code_hash: sha256hex(code), user_id: actor.userId, challenge: input.challenge, name: cliLoginName(input.name), scope: input.scope,
+    code_hash: sha256hex(code), user_id: actor.userId, challenge: input.challenge, name: cliLoginName(input.name), scope: input.requested === 'read' ? 'read' : input.scope,
     created_at: new Date(now).toISOString(), expires_at: new Date(now + CODE_TTL_MS).toISOString(), used_at: null,
   }).execute();
   return code;

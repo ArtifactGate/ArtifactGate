@@ -1,6 +1,7 @@
 import { clientIp } from '@/auth/client-ip';
 import { exchangeCliLogin } from '@/auth/cli-login';
 import { DomainError } from '@/domain/errors';
+import { readCapped } from '@/lib/read-capped';
 import { limitsFor, tooMany } from '@/ops/rate-limit';
 import { getCtx } from '@/runtime';
 
@@ -14,9 +15,9 @@ export async function POST(req: Request) {
   const ip = clientIp(req.headers, ctx.config.clientIpHeader);
   const limited = ip ? await limitsFor(ctx).cliTokenPerIp.hit(ip) : { ok: true as const };
   if (!limited.ok) return tooMany(limited.retryAfterSec);
-  if (Number(req.headers.get('content-length') ?? 0) > MAX_BODY) return json({ error: 'body too large' }, 413);
-  const text = await req.text();
-  if (text.length > MAX_BODY) return json({ error: 'body too large' }, 413);
+  const raw = await readCapped(req, MAX_BODY); // streamed: a chunked body is never buffered past the cap
+  if (!raw) return json({ error: 'body too large' }, 413);
+  const text = raw.toString('utf8');
   let body: { code?: unknown; verifier?: unknown };
   try {
     body = JSON.parse(text);

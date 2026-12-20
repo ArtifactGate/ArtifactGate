@@ -63,3 +63,7 @@ next-env.d.ts
 /e2e/.state.json
 /e2e/.write-errors.log
 /.e2e-data/
+
+# Security audit run files stay local; only the final report is tracked
+docs/securityaudit/*
+!docs/securityaudit/FINAL-REPORT.md

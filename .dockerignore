@@ -21,6 +21,7 @@ docs/README.md
 docs/roadmap.md
 docs/backlog.md
 docs/plans
+docs/securityaudit
 tests
 # Playwright smoke test (dev/CI only; imports tests/)
 e2e

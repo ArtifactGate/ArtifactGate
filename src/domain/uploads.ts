@@ -4,7 +4,7 @@ import { isUniqueViolation } from '@/db/errors';
 import { insertIfAbsent } from '@/db/portable';
 import type { DB } from '@/db/types';
 import { requireEntityCreator, requireRole } from './access';
-import type { FileInput, OnCommit } from './artifacts';
+import { MAX_FILES, type FileInput, type OnCommit } from './artifacts';
 import type { Actor, Ctx } from './ctx';
 import { Conflict, Forbidden, InvalidInput, NotFound } from './errors';
 import { entryPath, normalizeFilePath } from './paths';
@@ -31,7 +31,6 @@ const TTL_MS = 24 * 3600_000;
 const STALE_CLAIM_MS = 10 * 60_000; // a commit that took longer than this died (the publish itself takes seconds)
 const MAX_OPEN_PER_USER = 20;
 const SHA = /^[0-9a-f]{64}$/;
-const MAX_FILES = 10_000;
 
 function checkFiles(ctx: Ctx, target: UploadTarget, files: StagedFile[]): StagedFile[] {
   const kind = target.kind;
@@ -124,9 +123,10 @@ export async function beginUpload(
       }
     }
   }
-  const open = await ctx.db.selectFrom('uploads').select((eb) => eb.fn.countAll<number>().as('n'))
-    .where('user_id', '=', actor.userId).where('status', '!=', 'committed').where('expires_at', '>', new Date(now).toISOString()).executeTakeFirstOrThrow();
-  if (Number(open.n) >= MAX_OPEN_PER_USER) throw new Conflict(`you have ${MAX_OPEN_PER_USER} unfinished uploads: commit them or wait for them to expire (24 h)`);
+  const openCount = async () => Number((await ctx.db.selectFrom('uploads').select((eb) => eb.fn.countAll<number>().as('n'))
+    .where('user_id', '=', actor.userId).where('status', '!=', 'committed').where('expires_at', '>', new Date(now).toISOString()).executeTakeFirstOrThrow()).n);
+  const tooMany = new Conflict(`you have ${MAX_OPEN_PER_USER} unfinished uploads: commit them or wait for them to expire (24 h)`);
+  if ((await openCount()) >= MAX_OPEN_PER_USER) throw tooMany;
   const missing = await missingOf(ctx, input.target, files);
   const id = `up_${crypto.randomBytes(16).toString('base64url')}`;
   const expiresAt = new Date(now + TTL_MS).toISOString();
@@ -138,6 +138,11 @@ export async function beginUpload(
   } catch (e) {
     if (key && isUniqueViolation(e)) return beginUpload(ctx, actor, input); // a concurrent begin with the same key won: answer like a retry
     throw e;
+  }
+  // Insert, then count (like dbRateLimiter): concurrent begins all see each other, so a burst is over-refused, never over-allowed.
+  if ((await openCount()) > MAX_OPEN_PER_USER) {
+    await ctx.db.deleteFrom('uploads').where('id', '=', id).execute();
+    throw tooMany;
   }
   return { uploadId: id, missing, expiresAt, reused: false };
 }

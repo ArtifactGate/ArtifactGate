@@ -4,7 +4,8 @@ import type { Ctx } from '@/domain/ctx';
 import { DomainError } from '@/domain/errors';
 import { putUploadFile, uploadFileLimit } from '@/domain/uploads';
 import { limitsFor, tooMany } from '@/ops/rate-limit';
-import { readCapped } from './http';
+import { readCapped } from '@/lib/read-capped';
+import { bigBodySlot } from './http';
 
 const STATUS: Record<string, number> = { not_found: 404, forbidden: 403, invalid_input: 400, conflict: 409, rate_limited: 429 };
 const json = (status: number, body: unknown, headers: Record<string, string> = {}) =>
@@ -26,13 +27,17 @@ export async function handleUploadPut(ctx: Ctx, req: Request, uploadId: string, 
   }
   const perToken = await limits.mcpPerToken.hit(actor.tokenId ?? actor.userId);
   if (!perToken.ok) return tooMany(perToken.retryAfterSec);
+  const slot = bigBodySlot(ctx, actor.userId); // shared with /mcp: bounds the memory one user's bodies hold here
   try {
     const limit = await uploadFileLimit(ctx, actor, uploadId, sha256);
-    const body = await readCapped(req, limit);
+    const body = await readCapped(req, limit, slot);
+    if (body === 'busy') return tooMany(1);
     if (!body) return json(413, { error: `body is larger than the declared ${limit} bytes` });
     return json(200, await putUploadFile(ctx, actor, { uploadId, sha256, bytes: new Uint8Array(body) }));
   } catch (e) {
     if (e instanceof DomainError) return json(STATUS[e.code] ?? 400, { error: e.message });
     throw e;
+  } finally {
+    slot.release();
   }
 }

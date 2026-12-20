@@ -15,7 +15,7 @@ import { parseArgs } from 'node:util';
 
 // Bump whenever this file changes (date; a second change that day: 2026-11-24.2). The server reports the version it
 // ships (capabilities → clients.ag), so older copies know to update; tests/client-versions.test.ts enforces the bump.
-export const VERSION = '2026-12-18';
+export const VERSION = '2026-12-20';
 
 /** a newer than b, for versions like 2026-11-24 or 2026-11-24.2 (missing → never newer). */
 export function isNewer(a, b) {
@@ -189,10 +189,16 @@ function keychain(io) {
   // Never e.message: Node puts the whole argv in it, and macOS `security -w` has the token there.
   const fail = (what) => (e) => { throw new Failure(`keychain ${what} failed: ${e.code === 'ENOENT' ? `${platform === 'darwin' ? 'security' : 'secret-tool'} not found` : redact(String(e.stderr ?? '').trim().split('\n')[0]) || `exit ${e.code ?? '?'}`}`); };
   if (platform === 'darwin') {
+    const get = async (p) => (await run('security', ['find-generic-password', '-s', SERVER, '-a', p, '-w']).catch(fail('read'))).trim();
     return {
-      // ponytail: `security -w <token>` puts the token on argv while it runs (ps shows argv to other local users).
-      set: (p, token) => run('security', ['add-generic-password', '-U', '-s', SERVER, '-a', p, '-w', token]).catch(fail('write')),
-      get: async (p) => (await run('security', ['find-generic-password', '-s', SERVER, '-a', p, '-w']).catch(fail('read'))).trim(),
+      // `security -i` reads the command from stdin: `-w <token>` as an argument would show in ps to other local users.
+      // Its exit code isn't reliable for a failed command in that mode, so the write is read back.
+      set: async (p, token) => {
+        if (!/^[A-Za-z0-9_-]+$/.test(token)) throw new Failure('keychain write failed: unexpected token format'); // one line, nothing to quote
+        await run('security', ['-i'], `add-generic-password -U -s ${SERVER} -a ${p} -w ${token}\n`).catch(fail('write'));
+        if ((await get(p).catch(() => '')) !== token) throw new Failure('keychain write failed: the token did not read back');
+      },
+      get,
       del: (p) => run('security', ['delete-generic-password', '-s', SERVER, '-a', p]).catch(() => {}),
     };
   }
@@ -578,7 +584,7 @@ export async function main(argv, io = {}) {
       const wait = await listenOnce(state, io.loginTimeoutMs ?? 5 * 60_000);
       let got;
       try {
-        const link = `${url}/cli/login?${new URLSearchParams({ port: String(wait.port), state, challenge, name: io.hostname ?? os.hostname() })}`;
+        const link = `${url}/cli/login?${new URLSearchParams({ port: String(wait.port), state, challenge, name: io.hostname ?? os.hostname(), scope })}`;
         stderr(`Sign in and approve in the browser${o['no-browser'] ? '' : ' (opening it now)'}:\n  ${link}\nThe page must show the code ${confirmCode(state)}.\n`);
         if (!o['no-browser']) (io.openBrowser ?? openBrowser)(link);
         got = await wait.result;
@@ -658,16 +664,15 @@ export async function main(argv, io = {}) {
         return 0;
       }
       const json = JSON.stringify({ type: 'http', url: mcpUrl, headers: { Authorization: auth } });
-      // ponytail: the token is on `claude`'s argv while it runs (ps shows argv to other local users): on a shared
-      // machine use --print and add the entry yourself.
-      const args = ['mcp', 'add-json', '--scope', 'user', SERVER, json];
-      if (o.print) { print({ agent, command: ['claude', ...args] }); return 0; }
+      const args = ['mcp', 'add-json', '--scope', 'user', SERVER];
+      if (o.print) { print({ agent, command: ['claude', ...args, json] }); return 0; }
       if ((io.platform ?? process.platform) === 'win32') throw new Usage('on Windows, run "ag connect claude --print" and paste the command (claude is a .cmd shim ag can\'t start without a shell)');
       const run = runner(io);
       const removed = await run('claude', ['mcp', 'remove', '--scope', 'user', SERVER]).then(() => true, () => false); // replace an older entry
-      await run('claude', args).catch((e) => {
+      // JSON on stdin (`-`), not argv: ps shows argv to other local users.
+      await run('claude', [...args, '-'], json).catch((e) => {
         if (e.code === 'ENOENT') throw new Failure('claude not found on PATH: install Claude Code, or use --print');
-        throw new Failure(`claude mcp add-json failed (${redact(String(e.stderr ?? '').trim().split('\n')[0]) || `exit ${e.code ?? '?'}`})${removed ? '; the previous artifactgate entry was removed: run ag connect claude again' : ''}`);
+        throw new Failure(`claude mcp add-json failed (${redact(String(e.stderr ?? '').trim().split('\n')[0]) || `exit ${e.code ?? '?'}`}; an old Claude Code can't read stdin: update it or use --print)${removed ? '; the previous artifactgate entry was removed: run ag connect claude again' : ''}`);
       });
       print({ connected: agent, server: SERVER, url: mcpUrl, where: 'Claude Code user config (claude mcp list)', next: 'start a new Claude Code session' });
       return 0;

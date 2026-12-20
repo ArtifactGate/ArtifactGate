@@ -1,4 +1,5 @@
 import { clientIp } from './client-ip';
+import { readCapped } from '@/lib/read-capped';
 import type { Ctx } from '@/domain/ctx';
 import { limitsFor } from '@/ops/rate-limit';
 import { authorizationServerMetadata, OAuthError, protectedResourceMetadata, registerClient, tokenRequest } from './oauth';
@@ -14,9 +15,9 @@ export const resourceMetadataResponse = (ctx: Ctx) => json(200, protectedResourc
 export const serverMetadataResponse = (ctx: Ctx) => json(200, authorizationServerMetadata(ctx), { 'cache-control': 'public, max-age=3600' });
 
 async function readBody(req: Request): Promise<Record<string, unknown> | null> {
-  if (Number(req.headers.get('content-length') ?? 0) > MAX_BODY) return null;
-  const text = await req.text();
-  if (text.length > MAX_BODY) return null;
+  const raw = await readCapped(req, MAX_BODY); // streamed: a chunked body is never buffered past the cap
+  if (!raw) return null;
+  const text = raw.toString('utf8');
   if ((req.headers.get('content-type') ?? '').includes('application/json')) {
     try { const v = JSON.parse(text); return v && typeof v === 'object' && !Array.isArray(v) ? v : null; } catch { return null; }
   }

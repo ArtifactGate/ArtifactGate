@@ -29,6 +29,8 @@ export type OnCommit = (trx: Transaction<DB>, published: { artifactId: string; v
 type FileMeta = { path: string; contentType: string; size: number; sha256: string };
 
 const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/;
+/** Files per version, however they arrive (inline, staged, or merged by a partial update): a byte cap alone lets many tiny files through. */
+export const MAX_FILES = 10_000;
 
 /** Validate + decode every file before anything is written. */
 function decodeFiles(ctx: Ctx, kind: Artifact['kind'], files: FileInput[]) {
@@ -40,6 +42,7 @@ function decodeFiles(ctx: Ctx, kind: Artifact['kind'], files: FileInput[]) {
 
 /** The files a request carries (paths, duplicates, size cap); no check on what the whole version looks like. */
 function decodeSent(ctx: Ctx, kind: Artifact['kind'], files: FileInput[]) {
+  if (files.length > MAX_FILES) throw new InvalidInput(`at most ${MAX_FILES} files`, 'files');
   const seen = new Set<string>();
   let total = 0;
   const decoded = files.map((f) => {
@@ -62,6 +65,7 @@ function decodeSent(ctx: Ctx, kind: Artifact['kind'], files: FileInput[]) {
 
 /** What every version must look like: one file for kind `file`, else the entry file. */
 function checkShape(kind: Artifact['kind'], paths: string[]) {
+  if (paths.length > MAX_FILES) throw new InvalidInput(`a version holds at most ${MAX_FILES} files`, 'files');
   if (kind === 'file') {
     if (paths.length !== 1) throw new InvalidInput('a file artifact holds exactly one file', 'files');
   } else if (!paths.includes(entryPath(kind, []))) {

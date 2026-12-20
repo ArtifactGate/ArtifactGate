@@ -40,9 +40,9 @@ export default async function CliLoginPage({ searchParams }: PageProps<'/cli/log
       {error && <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>}
       {!allowed && <Alert variant="destructive"><AlertDescription>API tokens are turned off for your account. Ask an instance admin.</AlertDescription></Alert>}
       <form action={cliLoginDecision} className="grid gap-3">
-        {Object.entries({ port: String(p.port), state: p.state, challenge: p.challenge, name: p.name }).map(([k, v]) => <input key={k} type="hidden" name={k} value={v} />)}
+        {Object.entries({ port: String(p.port), state: p.state, challenge: p.challenge, name: p.name, scope: p.scope }).map(([k, v]) => <input key={k} type="hidden" name={k} value={v} />)}
         <Field label="Access" htmlFor="cli-scope">
-          <FormSelect id="cli-scope" name="scope" defaultValue="write" options={[{ value: 'write', label: 'Read and write (publish, comment)' }, { value: 'read', label: 'Read only' }]} />
+          <FormSelect id="cli-scope" name="scope" defaultValue={p.scope} options={[{ value: 'write', label: 'Read and write (publish, comment)' }, { value: 'read', label: 'Read only' }].filter((o) => p.scope === 'write' || o.value === 'read')} />
         </Field>
         <div className="flex gap-2">
           <Button type="submit" name="decision" value="deny" variant="outline" className="flex-1">Cancel</Button>

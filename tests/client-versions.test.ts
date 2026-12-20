@@ -14,7 +14,7 @@ import { testCtx } from './helpers/seed';
  * change that day) → put the new version and the sha256 this test prints into PINS.
  */
 const PINS = {
-  'cli/ag.mjs': { version: '2026-12-18', sha256: '2272351f1b195ff5dd5aaea39da5c434606f5d7cbfcd101782fafc8355889fe0' },
+  'cli/ag.mjs': { version: '2026-12-20', sha256: '715fbef77515d03e2be1b06a8a5145e78b88f32eaca931f6b433c30d3333a7dc' },
   'skills/artifactgate/SKILL.md': { version: '2026-12-18', sha256: '1b31a413c2aefa29af47289fc759f87f84ed5535e97e0609f55f92f9d3700d99' },
 };
 
