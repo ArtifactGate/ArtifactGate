@@ -113,7 +113,7 @@ export function ViewerBody({ frameSrc, title, openLink, pages, pageTitles, initi
   const { open, auto } = useContext(CommentsCtx);
   const openCount = panel.threads.filter((t) => !t.root.resolvedAt).length;
   const router = useRouter();
-  const { newer, agents } = useLivePulse(panel.artifactId, pulse); // src/web/live-pulse.ts
+  const { newer, agents } = useLivePulse(panel.artifactId, pulse); // src/web/viewer/live-pulse.ts
   useEffect(() => {
     const u = new URL(window.location.href);
     if (!u.searchParams.has('v')) {

@@ -85,7 +85,7 @@ export function injectAnnotator(html: Uint8Array, opts: { appOrigin: string; fil
 }
 
 /**
- * The viewer's watermark inside the page itself (entity setting, signed-in viewers only; see src/web/watermark.ts):
+ * The viewer's watermark inside the page itself (entity setting, signed-in viewers only; see src/web/viewer/watermark.ts):
  * a fixed layer on top of everything, `css` = its whole inline style. It puts itself back when removed, hidden or
  * restyled (MutationObserver + a 1 s check, which also covers a replaced document element), and prints with the page.
  */
