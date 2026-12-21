@@ -37,9 +37,9 @@ steps:
     environment:
       npm_config_store_dir: /pnpm-store/store
       TEST_DB_DIALECT: mysql
-      # TLS: mysql2 3.27+ won't fetch MySQL's caching_sha2_password key in the clear. The server's auto-generated
-      # self-signed cert can't be verified here; unverified TLS on the pipeline's private network is enough for CI.
-      TEST_DATABASE_URL: 'mysql://artifactgate:artifactgate@db:3306/artifactgate_test?ssl={"rejectUnauthorized":false}'
+      # Same as deploy/compose/docker-compose.mysql.yml: no TLS on a private network (mysql2 3.27+ needs this flag to
+      # fetch MySQL's caching_sha2_password key in the clear).
+      TEST_DATABASE_URL: mysql://artifactgate:artifactgate@db:3306/artifactgate_test?allowPublicKeyRetrieval=true
     volumes:
       - woodpecker-pnpm-store:/pnpm-store   # pnpm package store, shared by every repo (Trusted → Volumes)
     commands:

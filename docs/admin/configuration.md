@@ -28,7 +28,7 @@ Holds everything except file contents: users, sign-in, entities, projects, artif
 | Variable | Default | Meaning |
 |---|---|---|
 | `DB_DIALECT` | required | `sqlite`, `postgres` or `mysql` (MySQL 8.0+ and MariaDB 10.11+). |
-| `DATABASE_URL` | required, **secret** | `file:./data/artifactgate.db` (SQLite), `postgres://user:pass@host:5432/db` or `mysql://user:pass@host:3306/db` (MySQL needs TLS: add `?ssl={"rejectUnauthorized":true}`, see [Deployment](deployment.md)). |
+| `DATABASE_URL` | required, **secret** | `file:./data/artifactgate.db` (SQLite), `postgres://user:pass@host:5432/db` or `mysql://user:pass@host:3306/db` (MySQL 8.4+: add `?allowPublicKeyRetrieval=true` on a private network or `?ssl={"rejectUnauthorized":true}`, see [Deployment](deployment.md)). |
 
 ## Storage
 
