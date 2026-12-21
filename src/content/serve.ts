@@ -9,7 +9,7 @@ import { mermaidAsset } from './vendor';
 import { verifyContentToken } from './token';
 import { publicContentAllowed, PUBLIC_PRINCIPAL } from '@/domain/public-links';
 import { recordView } from '@/domain/views';
-import { watermarkCss, watermarkLine, watermarkText, watermarkTile } from '@/web/watermark';
+import { watermarkCss, watermarkLine, watermarkText, watermarkTile } from '@/web/viewer/watermark';
 
 const NOT_FOUND = () => new Response('Not found', { status: 404, headers: { 'content-type': 'text/plain; charset=utf-8', 'x-content-type-options': 'nosniff' } });
 

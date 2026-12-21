@@ -7,14 +7,14 @@ import { groupGrantRoles } from '@/domain/group-grants';
 import { getCtx } from '@/runtime';
 import {
   createGroupGrantForm, deleteGroupGrantForm, removeShareForm, revokeInviteForm, setGroupGrantRoleForm, setShareRoleForm, shareForm,
-} from './actions';
+} from '../actions';
 import { SourceBadge } from './group-grants';
-import { fmtDate, isPast, currentActor, orNotFound } from './session';
+import { fmtDate, isPast, currentActor, orNotFound } from '../session';
 import { AutoRoleSelect, CopyLinkButton, Reveal, ShareDialogFrame } from './share-dialog-client';
 import { initials, loadShare, memberEditable, type ShareTarget } from './share-data';
 import { ShareScopeNote } from './share-scope';
 import { PublicLinkControls, showPublicLink } from './public-link';
-import { ActionForm, FormSelect } from './ui';
+import { ActionForm, FormSelect } from '../ui';
 
 const ROLES = ['viewer', 'commenter', 'editor', 'owner'];
 const cap = (r: string) => r[0].toUpperCase() + r.slice(1);

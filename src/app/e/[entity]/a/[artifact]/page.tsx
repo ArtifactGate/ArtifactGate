@@ -17,8 +17,8 @@ import { TagEditor, TagList } from '@/web/tags';
 import {
   addCommentForm, cancelDispatchForm, deleteArtifactForm, deleteCommentForm, editCommentForm, enqueueDispatchForm, moveArtifactForm, openArtifactLink, replyCommentForm, resolveAllForm, resolveCommentForm, restoreVersionForm, setTagsForm,
 } from '@/web/actions';
-import { CommentsProvider, ViewerBody } from '@/web/comments';
-import { ChromeProvider, CollapseToolbarButton, PrintButton, ToolbarLabel as Label, ViewerToolbar } from '@/web/viewer-chrome';
+import { CommentsProvider, ViewerBody } from '@/web/viewer/comments';
+import { ChromeProvider, CollapseToolbarButton, PrintButton, ToolbarLabel as Label, ViewerToolbar } from '@/web/viewer/viewer-chrome';
 import { Field } from '@/web/page';
 import { currentActor, fmtDate, orNotFound, requireUser } from '@/web/session';
 import { ActionForm, FormSelect, VersionSelect } from '@/web/ui';

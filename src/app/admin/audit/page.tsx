@@ -3,7 +3,7 @@ import { notFound } from 'next/navigation';
 import { listAudit } from '@/domain/audit-log';
 import { listEntities } from '@/domain/entities';
 import { getCtx } from '@/runtime';
-import { AuditView, auditFilterFrom, auditQuery } from '@/web/audit-view';
+import { AuditView, auditFilterFrom, auditQuery } from '@/web/audit/audit-view';
 import { Page, PageHeader } from '@/web/page';
 import { currentActor, requireUser } from '@/web/session';
 

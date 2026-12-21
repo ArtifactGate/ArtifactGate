@@ -1,5 +1,5 @@
 import { resolveEntity } from '@/domain/entities';
-import { auditCsvResponse } from '@/web/audit-export';
+import { auditCsvResponse } from '@/web/audit/audit-export';
 
 export async function GET(req: Request, { params }: RouteContext<'/e/[entity]/settings/activity/export'>) {
   const { entity } = await params;

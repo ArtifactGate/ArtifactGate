@@ -9,7 +9,7 @@ import { getCtx } from '@/runtime';
 import { createTokenForm, NONE } from '@/web/actions';
 import { AccountSettingsHeader, Field, Page, Section } from '@/web/page';
 import { currentActor, requireUser } from '@/web/session';
-import { TokenTable } from '@/web/token-table';
+import { TokenTable } from '@/web/tokens/token-table';
 import { ActionForm, FormSelect } from '@/web/ui';
 
 export const metadata: Metadata = { title: 'Account settings · API tokens' };

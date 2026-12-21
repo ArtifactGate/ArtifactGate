@@ -3,7 +3,7 @@ import { connection } from 'next/server';
 import Link from 'next/link';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { verifyEmailForm } from '@/web/auth-actions';
+import { verifyEmailForm } from '@/web/auth/auth-actions';
 import { AuthCard, Field } from '@/web/page';
 import { AuthForm } from '@/web/ui';
 

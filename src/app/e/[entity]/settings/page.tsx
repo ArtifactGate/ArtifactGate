@@ -17,8 +17,8 @@ import { ActionForm, CopyButton, FormSelect } from '@/web/ui';
 import { Badge } from '@/components/ui/badge';
 import { listServiceAccounts } from '@/domain/service-accounts';
 import { listProjects } from '@/domain/projects';
-import { TokenTable } from '@/web/token-table';
-import { GroupGrantsSection, SourceBadge } from '@/web/group-grants';
+import { TokenTable } from '@/web/tokens/token-table';
+import { GroupGrantsSection, SourceBadge } from '@/web/share/group-grants';
 
 export const metadata: Metadata = { title: 'Entity settings' };
 

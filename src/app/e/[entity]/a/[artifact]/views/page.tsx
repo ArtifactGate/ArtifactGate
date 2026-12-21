@@ -6,7 +6,7 @@ import { getCtx } from '@/runtime';
 import { Empty, Page, PageHeader, Section } from '@/web/page';
 import { currentActor, orNotFound, requireUser } from '@/web/session';
 import { artifactTitle } from '@/web/titles';
-import { ViewsChart } from '@/web/views-chart';
+import { ViewsChart } from '@/web/viewer/views-chart';
 
 export async function generateMetadata({ params }: PageProps<'/e/[entity]/a/[artifact]/views'>) {
   const { entity, artifact } = await params;

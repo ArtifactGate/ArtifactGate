@@ -3,9 +3,9 @@ import { notFound } from 'next/navigation';
 import { connection } from 'next/server';
 import { getCtx } from '@/runtime';
 import { Button } from '@/components/ui/button';
-import { resetPasswordForm } from '@/web/auth-actions';
+import { resetPasswordForm } from '@/web/auth/auth-actions';
 import { AuthCard } from '@/web/page';
-import { NewPasswordFields } from '@/web/password-fields';
+import { NewPasswordFields } from '@/web/auth/password-fields';
 import { AuthForm } from '@/web/ui';
 
 export const metadata: Metadata = { title: 'Set a new password', referrer: 'no-referrer' };

@@ -11,7 +11,7 @@ import { getCtx } from '@/runtime';
 import { Empty, Page, PageHeader, Section } from '@/web/page';
 import { currentActor, orNotFound, requireUser } from '@/web/session';
 import { FormSelect } from '@/web/ui';
-import { WatermarkLayer } from '@/web/watermark-layer';
+import { WatermarkLayer } from '@/web/viewer/watermark-layer';
 import { cn } from '@/lib/utils';
 
 const num = (v: unknown) => (typeof v === 'string' && /^\d+$/.test(v) ? Number(v) : undefined);

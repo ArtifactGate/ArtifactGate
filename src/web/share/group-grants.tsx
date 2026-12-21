@@ -4,10 +4,10 @@ import { Input } from '@/components/ui/input';
 import type { GrantScope } from '@/db/types';
 import type { Actor, Ctx } from '@/domain/ctx';
 import { groupGrantRoles, listGroupGrants } from '@/domain/group-grants';
-import { createGroupGrantForm, deleteGroupGrantForm, setGroupGrantRoleForm } from './actions';
-import { Empty, Field, Row, RowList, Section } from './page';
-import { fmtDate } from './session';
-import { ActionForm, FormSelect } from './ui';
+import { createGroupGrantForm, deleteGroupGrantForm, setGroupGrantRoleForm } from '../actions';
+import { Empty, Field, Row, RowList, Section } from '../page';
+import { fmtDate } from '../session';
+import { ActionForm, FormSelect } from '../ui';
 
 const label = (r: string) => r[0].toUpperCase() + r.slice(1);
 

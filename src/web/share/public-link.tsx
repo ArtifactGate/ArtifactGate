@@ -1,9 +1,9 @@
 import { GlobeIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import type { PublicLinkState } from '@/domain/public-links';
-import { createPublicLinkForm, removePublicLinkForm } from './actions';
-import { fmtDate } from './session';
-import { ActionForm, CopyButton } from './ui';
+import { createPublicLinkForm, removePublicLinkForm } from '../actions';
+import { fmtDate } from '../session';
+import { ActionForm, CopyButton } from '../ui';
 
 /** Owners see the section whenever the entity allows links (or one is still live); editors only when a link exists. */
 export const showPublicLink = (s: PublicLinkState) => (s.canManage ? s.allowed || !!s.link : !!s.link);

@@ -9,7 +9,7 @@ import { twoFactorStatus } from '@/auth/two-factor';
 import { getCtx } from '@/runtime';
 import { beginTwoFactorForm, changePasswordForm, confirmTwoFactorForm, disableTwoFactorForm, regenerateRecoveryForm, sendVerificationForm, setPasswordForm } from '@/web/actions';
 import { AccountSettingsHeader, Field, Page, Section } from '@/web/page';
-import { NewPasswordFields } from '@/web/password-fields';
+import { NewPasswordFields } from '@/web/auth/password-fields';
 import { currentActor, fmtDate, requireUser } from '@/web/session';
 import { ActionForm } from '@/web/ui';
 

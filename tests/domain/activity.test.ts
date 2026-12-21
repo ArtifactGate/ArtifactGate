@@ -4,7 +4,7 @@ import { artifactPulse, listActivity } from '@/domain/activity';
 import { publishArtifact, restoreVersion, updateArtifact } from '@/domain/artifacts';
 import { addComment, deleteComment, editComment, replyComment, setResolved } from '@/domain/comments';
 import { createSession, getSessionUser } from '@/auth/sessions';
-import { clearAllDrafts, draftKey, readDraft, writeDraft } from '@/web/drafts';
+import { clearAllDrafts, draftKey, readDraft, writeDraft } from '@/web/viewer/drafts';
 import { NotFound } from '@/domain/errors';
 import { seed, testCtx } from '../helpers/seed';
 

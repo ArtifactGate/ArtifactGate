@@ -3,15 +3,15 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { getCtx } from '@/runtime';
-import { loadShare, type ShareTarget } from '@/web/share-data';
-import { ShareScopeNote } from '@/web/share-scope';
+import { loadShare, type ShareTarget } from '@/web/share/share-data';
+import { ShareScopeNote } from '@/web/share/share-scope';
 import { removeShareForm, revokeInviteForm, setShareRoleForm, shareForm } from '@/web/actions';
 import { Empty, Field, Page, PageHeader, Row, RowList, Section, SectionGrid, roleBadge } from '@/web/page';
 import type { SessionUser } from '@/auth/sessions';
 import { currentActor, fmtDate, isPast, orNotFound } from '@/web/session';
 import { ActionForm, FormSelect } from '@/web/ui';
-import { GroupGrantsSection, SourceBadge } from '@/web/group-grants';
-import { PublicLinkControls, showPublicLink } from '@/web/public-link';
+import { GroupGrantsSection, SourceBadge } from '@/web/share/group-grants';
+import { PublicLinkControls, showPublicLink } from '@/web/share/public-link';
 
 const ROLES = ['viewer', 'commenter', 'editor', 'owner'].map((r) => ({ value: r, label: r[0].toUpperCase() + r.slice(1) }));
 

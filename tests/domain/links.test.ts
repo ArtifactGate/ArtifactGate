@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Ctx } from '@/domain/ctx';
 import { deleteArtifact, publishArtifact } from '@/domain/artifacts';
 import { resolveArtifactLink } from '@/domain/links';
-import { parseOpenMessage } from '@/web/selection';
+import { parseOpenMessage } from '@/web/viewer/selection';
 import { seed, testCtx } from '../helpers/seed';
 import { NotFound } from '@/domain/errors';
 

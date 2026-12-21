@@ -3,7 +3,7 @@ import { folderIdBySlug } from '@/domain/folders';
 import { folderPath } from '@/domain/locate';
 import { getCtx } from '@/runtime';
 import { orNotFound, requireUser } from '@/web/session';
-import { SharePage } from '@/web/share-page';
+import { SharePage } from '@/web/share/share-page';
 
 export async function generateMetadata({ params }: PageProps<'/e/[entity]/f/[folder]/share'>) {
   const { entity, folder } = await params;

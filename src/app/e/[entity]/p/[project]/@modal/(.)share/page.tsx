@@ -1,7 +1,7 @@
 import { projectIdBySlug, projectPath } from '@/domain/locate';
 import { getCtx } from '@/runtime';
 import { orNotFound, requireUser } from '@/web/session';
-import { ShareDialog } from '@/web/share-dialog';
+import { ShareDialog } from '@/web/share/share-dialog';
 
 /** Share opened from the project page: a dialog over it. A direct load of /share renders the full page instead. */
 export default async function ProjectShareDialog({ params }: PageProps<'/e/[entity]/p/[project]/share'>) {

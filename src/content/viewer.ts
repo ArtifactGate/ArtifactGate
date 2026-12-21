@@ -3,9 +3,9 @@ import { visibleFolderPath, type FolderCrumb } from '@/domain/folders';
 import { moveDestinations, type MoveDestination } from '@/domain/move-targets';
 import { getArtifact, listVersions, type Artifact, type Version } from '@/domain/artifacts';
 import type { Actor, Ctx } from '@/domain/ctx';
-import { listPages, pageTitle, type PageTitles } from '@/web/pages';
+import { listPages, pageTitle, type PageTitles } from '@/web/viewer/pages';
 import { entryPath } from '@/domain/paths';
-import { watermarkText } from '@/web/watermark';
+import { watermarkText } from '@/web/viewer/watermark';
 import { fileView, type FileView } from './file-view';
 import { contentUrl, mintContentToken } from './token';
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { annotatorScript, injectAnnotator } from '@/content/annotate';
-import { parseRegionMessage, parseSelectionMessage } from '@/web/selection';
+import { parseRegionMessage, parseSelectionMessage } from '@/web/viewer/selection';
 
 const opts = { appOrigin: 'http://localhost:3000', file: 'docs/index.html', files: ['docs/index.html'] };
 
@@ -60,7 +60,7 @@ describe('parseSelectionMessage', () => {
 
 describe('parseScrollMessage', () => {
   it('accepts a finite, non-negative y only', async () => {
-    const { parseScrollMessage } = await import('@/web/selection');
+    const { parseScrollMessage } = await import('@/web/viewer/selection');
     expect(parseScrollMessage({ type: 'ag:scroll', y: 120 })).toBe(120);
     expect(parseScrollMessage({ type: 'ag:scroll', y: 0 })).toBe(0);
     for (const bad of [null, 'x', { type: 'ag:scroll' }, { type: 'ag:scroll', y: '5' }, { type: 'ag:scroll', y: -1 }, { type: 'ag:scroll', y: Infinity }, { type: 'ag:selection', y: 5 }]) {

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Ctx } from '@/domain/ctx';
 import { NotFound } from '@/domain/errors';
 import { createInvite } from '@/domain/invites';
-import { initials, loadShare, memberEditable } from '@/web/share-data';
+import { initials, loadShare, memberEditable } from '@/web/share/share-data';
 import { seed, testCtx } from '../helpers/seed';
 
 let ctx: Ctx;

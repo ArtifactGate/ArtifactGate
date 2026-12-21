@@ -1,5 +1,5 @@
 import { Input } from '@/components/ui/input';
-import { Field } from './page';
+import { Field } from '../page';
 
 export const PASSWORD_HINT = 'At least 12 characters. A few unrelated words work well.';
 

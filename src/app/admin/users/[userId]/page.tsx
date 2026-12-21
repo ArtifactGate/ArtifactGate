@@ -9,7 +9,7 @@ import { adminResetLinkForm, adminResetTwoFactorForm, setTokenPermissionForm } f
 import { hasTwoFactor } from '@/auth/two-factor';
 import { Page, PageHeader, Section } from '@/web/page';
 import { currentActor, orNotFound, requireUser } from '@/web/session';
-import { TokenTable } from '@/web/token-table';
+import { TokenTable } from '@/web/tokens/token-table';
 import { ActionForm } from '@/web/ui';
 
 export const metadata: Metadata = { title: 'Admin · User' };

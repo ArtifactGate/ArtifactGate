@@ -11,10 +11,10 @@ import type { Anchor, CommentView, Region, RegionAnchor, Thread } from '@/domain
 import type { ArtifactPendingDispatch } from '@/domain/dispatch';
 import { cn } from '@/lib/utils';
 import { clearDraft, draftKey, readDraft, writeDraft } from './drafts';
-import type { ActionState } from './actions';
+import type { ActionState } from '../actions';
 import { pageUrl, tokenExpiry, type PageTitles } from './pages';
 import { parseOpenMessage, parseRegionMessage, parseSelectionMessage } from './selection';
-import { ActionForm } from './ui';
+import { ActionForm } from '../ui';
 import { FRAME_ID, frameWindow, PagesSidebar, PresentButton } from './viewer-chrome';
 import { WatermarkLayer } from './watermark-layer';
 import type { AgentPresence } from '@/domain/presence';

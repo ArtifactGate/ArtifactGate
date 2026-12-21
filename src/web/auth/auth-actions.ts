@@ -10,7 +10,7 @@ import { completeChallenge, hasTwoFactor, startChallenge } from '@/auth/two-fact
 import type { Ctx } from '@/domain/ctx';
 import { DomainError } from '@/domain/errors';
 import { getCtx } from '@/runtime';
-import { confirmedPassword, type ActionState } from './actions';
+import { confirmedPassword, type ActionState } from '../actions';
 
 /*
  * Signed-out forms (sign in, forgot, reset, verify, create account from an invite). Same shape as actions.ts:

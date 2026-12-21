@@ -3,8 +3,8 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
-import type { ActionState } from './actions';
-import { ActionForm, CopyButton } from './ui';
+import type { ActionState } from '../actions';
+import { ActionForm, CopyButton } from '../ui';
 
 type ServerAction = (prev: ActionState, fd: FormData) => Promise<ActionState>;
 type Rotated = { name: string; token: string };

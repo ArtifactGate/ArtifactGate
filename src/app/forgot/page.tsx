@@ -6,7 +6,7 @@ import { getCtx } from '@/runtime';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { forgotPasswordForm } from '@/web/auth-actions';
+import { forgotPasswordForm } from '@/web/auth/auth-actions';
 import { AuthCard, Field } from '@/web/page';
 import { AuthForm } from '@/web/ui';
 

@@ -5,7 +5,7 @@ import { clientIp } from '@/auth/client-ip';
 import { hashPassword } from '@/auth/passwords';
 import { createInvite } from '@/domain/invites';
 import { adminResetLinkAction, changePasswordAction, setPasswordAction } from '@/web/actions';
-import { forgotPasswordAction, inviteAccountAction, passwordLoginAction, resetPasswordAction } from '@/web/auth-actions';
+import { forgotPasswordAction, inviteAccountAction, passwordLoginAction, resetPasswordAction } from '@/web/auth/auth-actions';
 import { loadConfig } from '@/config';
 import { seed, testCtx } from '../helpers/seed';
 

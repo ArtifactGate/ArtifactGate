@@ -5,7 +5,7 @@ import { NotFound } from '@/domain/errors';
 import { verifyContentToken } from '@/content/token';
 import { loadViewer } from '@/content/viewer';
 import { updateEntitySettings } from '@/domain/entities';
-import { watermarkCss, watermarkLine, watermarkText, watermarkTile } from '@/web/watermark';
+import { watermarkCss, watermarkLine, watermarkText, watermarkTile } from '@/web/viewer/watermark';
 import { seed, testCtx } from '../helpers/seed';
 
 let ctx: Ctx;

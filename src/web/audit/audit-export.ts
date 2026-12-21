@@ -1,7 +1,7 @@
 import { exportAuditCsv, type AuditScope } from '@/domain/audit-log';
 import { DomainError } from '@/domain/errors';
 import { getCtx } from '@/runtime';
-import { auditFilterFrom } from '@/web/audit-view';
+import { auditFilterFrom } from '@/web/audit/audit-view';
 import { currentActor, requireUser } from '@/web/session';
 
 /** GET handler body for a CSV export; `scope` resolves after sign-in so signed-out callers learn nothing. */

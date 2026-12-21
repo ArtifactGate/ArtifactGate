@@ -10,9 +10,9 @@ import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Separator } from '@/components/ui/separator';
-import { inviteAccountForm } from '@/web/auth-actions';
+import { inviteAccountForm } from '@/web/auth/auth-actions';
 import { AuthCard, Field } from '@/web/page';
-import { NewPasswordFields } from '@/web/password-fields';
+import { NewPasswordFields } from '@/web/auth/password-fields';
 import { AuthForm, SsoLinks } from '@/web/ui';
 import { optionalUser } from '@/web/session';
 

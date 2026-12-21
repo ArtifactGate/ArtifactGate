@@ -8,8 +8,8 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { cn } from '@/lib/utils';
-import type { ActionState } from './actions';
-import { ActionForm } from './ui';
+import type { ActionState } from '../actions';
+import { ActionForm } from '../ui';
 
 type ServerAction = (prev: ActionState, fd: FormData) => Promise<ActionState>;
 const REMOVE = '__remove__';

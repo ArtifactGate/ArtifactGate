@@ -4,7 +4,7 @@ import { redirect } from 'next/navigation';
 import { safeReturnTo } from '@/auth/oidc';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { twoFactorLoginForm } from '@/web/auth-actions';
+import { twoFactorLoginForm } from '@/web/auth/auth-actions';
 import { AuthCard, Field } from '@/web/page';
 import { optionalUser } from '@/web/session';
 import { AuthForm } from '@/web/ui';

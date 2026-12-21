@@ -5,7 +5,7 @@ import type { listApiTokens } from '@/auth/tokens';
 import { revokeTokenForm, rotateTokenForm } from '@/web/actions';
 import { Empty } from '@/web/page';
 import { fmtDate, isPast } from '@/web/session';
-import { RotatedTokenProvider, RotateTokenButton } from '@/web/rotate-token';
+import { RotatedTokenProvider, RotateTokenButton } from '@/web/tokens/rotate-token';
 import { ActionForm } from '@/web/ui';
 
 type Row = Pick<Awaited<ReturnType<typeof listApiTokens>>[number], 'id' | 'name' | 'scope' | 'projectName' | 'lastUsedAt' | 'expiresAt' | 'revokedAt' | 'createdAt'> & { entitySlug?: string | null };

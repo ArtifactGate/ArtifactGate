@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { groupPages, listPages, pageLabel, pageTitle, pageUrl, parsePageMessage, tokenExpiry } from '@/web/pages';
+import { groupPages, listPages, pageLabel, pageTitle, pageUrl, parsePageMessage, tokenExpiry } from '@/web/viewer/pages';
 import { contentUrl, mintContentToken } from '@/content/token';
 
 describe('pages', () => {

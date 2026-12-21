@@ -8,7 +8,7 @@ import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Separator } from '@/components/ui/separator';
-import { passwordLoginForm } from '@/web/auth-actions';
+import { passwordLoginForm } from '@/web/auth/auth-actions';
 import { AuthCard, Field } from '@/web/page';
 import { loginErrorMessage, optionalUser } from '@/web/session';
 import { AuthForm, KeepInput, SsoLinks } from '@/web/ui';

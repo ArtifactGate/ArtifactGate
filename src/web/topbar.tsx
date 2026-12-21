@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { clearAllDrafts } from './drafts';
+import { clearAllDrafts } from './viewer/drafts';
 import { ChevronDownIcon, CircleUserIcon, LogOutIcon, SettingsIcon, ShieldIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
