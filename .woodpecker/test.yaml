@@ -14,7 +14,7 @@ services:
       POSTGRES_PASSWORD: artifactgate
       POSTGRES_DB: artifactgate_test
   azurite:
-    # Open-source Azure Storage emulator: tests/azure-storage.test.ts checks the Azure driver against it.
+    # Open-source Azure Storage emulator: tests/storage/azure-storage.test.ts checks the Azure driver against it.
     image: mcr.microsoft.com/azure-storage/azurite:3.38.0@sha256:c26024d62bf4a5b88a40968afd217234c00e1fc9a4790dc6105d1ca7979f6eec
 
 steps:

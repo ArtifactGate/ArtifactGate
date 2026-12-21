@@ -47,5 +47,5 @@ In `pnpm dev`, CSS file names aren't content-hashed and Chrome can keep serving 
 | `scripts/admin.mts` | `pnpm admin` |
 | `cli/ag.mjs` | `ag` CLI for agents without MCP |
 | `skills/artifactgate/` | Agent skill |
-| `tests/` | Vitest suites |
+| `tests/` | Vitest suites: `tests/<layer>/` mirrors `src/<layer>/`, repo-wide checks at the top, fakes in `helpers/` |
 | `docs/` | These guides; `docs/specs/` holds design specs and phase plans |

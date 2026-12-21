@@ -4,7 +4,7 @@ import { sharedKey } from '@/storage/azure-blob-store';
 /**
  * Minimal Azure Blob service for tests (path-style like Azurite: /<account>/<container>/<blob>): put/get/head/delete
  * blobs, list with paging (`pageSize`), conditional delete (If-Unmodified-Since → 412), Shared Key checked by
- * re-signing (wrong key → 403). The real-service check is the Azurite test in tests/azure-storage.test.ts.
+ * re-signing (wrong key → 403). The real-service check is the Azurite test in tests/storage/azure-storage.test.ts.
  */
 export async function fakeAzure(opts: { account: string; key: string; container: string; pageSize?: number }) {
   const blobs = new Map<string, { body: Buffer; modified: Date }>();
