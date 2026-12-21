@@ -126,6 +126,7 @@ Artifacts are untrusted HTML written by agents, so they never run on the app's o
 - **SQLite** (`DB_DIALECT=sqlite`, `DATABASE_URL=file:./data/artifactgate.db`): fine for a team on one host.
 - **Postgres** (`DB_DIALECT=postgres`, `DATABASE_URL=postgres://user:pass@host:5432/db`).
 - **MySQL 8.0+ or MariaDB 10.11+** (`DB_DIALECT=mysql`, `DATABASE_URL=mysql://user:pass@host:3306/db`). Create the database as `utf8mb4` with the `utf8mb4_bin` collation (`create database artifactgate character set utf8mb4 collate utf8mb4_bin`) so names compare exactly, as on the other databases. Compose: `docker compose -f docker-compose.yml -f deploy/compose/docker-compose.mysql.yml up -d` (or `docker-compose.mariadb.yml`). Backups use `mysqldump` (and restore `mysql`): install the MySQL/MariaDB client tools where `admin backup` runs.
+  - **TLS is required for MySQL** (8.4+, whose default `caching_sha2_password` login needs it; the driver won't fetch the server's key in the clear). Add `ssl` to the URL as JSON: `?ssl={"rejectUnauthorized":true}` verifies the server certificate against the system CAs; for a private CA also set `NODE_EXTRA_CA_CERTS=/path/to/ca.pem`. `?ssl={"rejectUnauthorized":false}` encrypts without verifying (what the MySQL compose file uses, on its private network): don't use it across networks you don't control. MariaDB works with or without `ssl`.
 
 ## File storage
 

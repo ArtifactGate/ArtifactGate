@@ -4,7 +4,9 @@ services:
   app:
     environment:
       DB_DIALECT: mysql
-      DATABASE_URL: mysql://artifactgate:${MYSQL_PASSWORD:?set MYSQL_PASSWORD}@db:3306/artifactgate
+      # TLS (MySQL 8.4+ caching_sha2_password needs it). The server's auto-generated cert is self-signed, so this
+      # encrypts without verifying: fine on the compose network; see docs/admin/deployment.md for a verified setup.
+      DATABASE_URL: 'mysql://artifactgate:${MYSQL_PASSWORD:?set MYSQL_PASSWORD}@db:3306/artifactgate?ssl={"rejectUnauthorized":false}'
     depends_on:
       db:
         condition: service_healthy
