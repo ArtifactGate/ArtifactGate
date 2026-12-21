@@ -1,4 +1,4 @@
-# Override for Postgres: docker compose -f docker-compose.yml -f docker-compose.postgres.yml up -d
+# Override for Postgres: docker compose -f docker-compose.yml -f deploy/compose/docker-compose.postgres.yml up -d
 # Needs POSTGRES_PASSWORD in .env (or the environment).
 services:
   app:

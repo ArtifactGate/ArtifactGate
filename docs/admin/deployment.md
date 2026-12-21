@@ -11,7 +11,7 @@ cp .env.example .env      # set APP_URL, CONTENT_DOMAIN, sign-in settings, and A
 docker compose up -d      # SQLite, data in the "data" volume, app on 127.0.0.1:3000
 ```
 
-Postgres instead: set `POSTGRES_PASSWORD` in `.env`, then `docker compose -f docker-compose.yml -f docker-compose.postgres.yml up -d`.
+Postgres instead: set `POSTGRES_PASSWORD` in `.env`, then `docker compose -f docker-compose.yml -f deploy/compose/docker-compose.postgres.yml up -d`.
 
 The admin CLI is inside the image: `docker compose exec app node admin.mjs create-admin --email you@example.com` (same commands as [`pnpm admin`](admin-cli.md)).
 
@@ -125,14 +125,14 @@ Artifacts are untrusted HTML written by agents, so they never run on the app's o
 
 - **SQLite** (`DB_DIALECT=sqlite`, `DATABASE_URL=file:./data/artifactgate.db`): fine for a team on one host.
 - **Postgres** (`DB_DIALECT=postgres`, `DATABASE_URL=postgres://user:pass@host:5432/db`).
-- **MySQL 8.0+ or MariaDB 10.11+** (`DB_DIALECT=mysql`, `DATABASE_URL=mysql://user:pass@host:3306/db`). Create the database as `utf8mb4` with the `utf8mb4_bin` collation (`create database artifactgate character set utf8mb4 collate utf8mb4_bin`) so names compare exactly, as on the other databases. Compose: `docker-compose.mysql.yml` or `docker-compose.mariadb.yml` next to `docker-compose.yml`. Backups use `mysqldump` (and restore `mysql`): install the MySQL/MariaDB client tools where `admin backup` runs.
+- **MySQL 8.0+ or MariaDB 10.11+** (`DB_DIALECT=mysql`, `DATABASE_URL=mysql://user:pass@host:3306/db`). Create the database as `utf8mb4` with the `utf8mb4_bin` collation (`create database artifactgate character set utf8mb4 collate utf8mb4_bin`) so names compare exactly, as on the other databases. Compose: `docker compose -f docker-compose.yml -f deploy/compose/docker-compose.mysql.yml up -d` (or `docker-compose.mariadb.yml`). Backups use `mysqldump` (and restore `mysql`): install the MySQL/MariaDB client tools where `admin backup` runs.
 
 ## File storage
 
 - **Local folder** (`STORAGE_DRIVER=local`, the default, `STORAGE_PATH=./data/blobs`): artifact files on the app's disk.
 - **S3-compatible object storage** (`STORAGE_DRIVER=s3`): AWS S3, MinIO, Garage, Ceph RGW, Cloudflare R2, … Create the bucket first and give the key GetObject, PutObject, DeleteObject **and ListBucket** on it; set `S3_ENDPOINT`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` (and `S3_REGION`, `S3_PREFIX`, `S3_PATH_STYLE` as needed, see [Configuration](configuration.md)). `/readyz` fails when the bucket is missing or the key can't list it. No SDK is involved: plain HTTPS with AWS Signature v4.
 - **Google Cloud Storage**: through its S3-compatible XML API with the S3 driver. Create an HMAC key for a service account (Cloud Storage › Settings › Interoperability) with Storage Object Admin on the bucket, then `STORAGE_DRIVER=s3`, `S3_ENDPOINT=https://storage.googleapis.com`, `S3_REGION=auto`, `S3_PATH_STYLE=true`, `S3_BUCKET`, and the HMAC access ID and secret as `S3_ACCESS_KEY_ID` / `S3_SECRET_ACCESS_KEY`.
-- **Azure Blob Storage** (`STORAGE_DRIVER=azure`): create a container, then set `AZURE_STORAGE_ACCOUNT`, `AZURE_STORAGE_KEY` (an account access key) and `AZURE_STORAGE_CONTAINER` (see [Configuration](configuration.md)). Signed with Shared Key over plain HTTPS, no Azure SDK. Garbage collection deletes with `If-Unmodified-Since`, so a file re-uploaded at the moment GC removes it is always kept. To try it locally, [Azurite](https://github.com/Azure/Azurite) (the open-source emulator): `docker-compose.azurite.yml`.
+- **Azure Blob Storage** (`STORAGE_DRIVER=azure`): create a container, then set `AZURE_STORAGE_ACCOUNT`, `AZURE_STORAGE_KEY` (an account access key) and `AZURE_STORAGE_CONTAINER` (see [Configuration](configuration.md)). Signed with Shared Key over plain HTTPS, no Azure SDK. Garbage collection deletes with `If-Unmodified-Since`, so a file re-uploaded at the moment GC removes it is always kept. To try it locally, [Azurite](https://github.com/Azure/Azurite) (the open-source emulator): `deploy/compose/docker-compose.azurite.yml`.
 
 ## Observability
 

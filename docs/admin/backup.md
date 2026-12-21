@@ -6,7 +6,7 @@ A backup is a folder with the database, every stored file, and a `manifest.json`
 
 ```sh
 scripts/backup.sh                       # SQLite: backups/<UTC time>/
-scripts/backup.sh --postgres            # Postgres (with docker-compose.postgres.yml)
+scripts/backup.sh --postgres            # Postgres (with deploy/compose/docker-compose.postgres.yml)
 scripts/restore.sh backups/<time>                # stops the app, restores, checks, starts it
 scripts/restore.sh backups/<time> --postgres
 ```

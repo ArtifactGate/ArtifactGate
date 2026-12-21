@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Backup of a docker compose install into ./backups/<UTC timestamp>/ (same layout as `admin.mjs backup`).
 #   scripts/backup.sh              # SQLite (docker-compose.yml)
-#   scripts/backup.sh --postgres   # Postgres (docker-compose.yml + docker-compose.postgres.yml)
+#   scripts/backup.sh --postgres   # Postgres (docker-compose.yml + deploy/compose/docker-compose.postgres.yml)
 # Safe while the app runs. Restore with scripts/restore.sh.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -10,7 +10,7 @@ out="backups/$stamp"
 mkdir -p backups
 
 if [[ "${1:-}" == "--postgres" ]]; then
-  compose=(docker compose -f docker-compose.yml -f docker-compose.postgres.yml)
+  compose=(docker compose -f docker-compose.yml -f deploy/compose/docker-compose.postgres.yml)
   if "${compose[@]}" config 2>/dev/null | grep -Eq "STORAGE_DRIVER: \"?s3"; then
     echo "STORAGE_DRIVER=s3: files live in the bucket, not /data/blobs. Use: docker compose exec app node admin.mjs backup --out /data/backups/<name> (with pg_dump available), or back up the bucket and pg_dump separately." >&2
     exit 1

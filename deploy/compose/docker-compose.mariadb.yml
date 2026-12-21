@@ -1,4 +1,4 @@
-# Override MariaDB 11.8: docker compose -f docker-compose.yml -f docker-compose.mariadb.yml up -d
+# Override MariaDB 11.8: docker compose -f docker-compose.yml -f deploy/compose/docker-compose.mariadb.yml up -d
 # Needs MARIADB_PASSWORD and MARIADB_ROOT_PASSWORD in .env (or environment). Same DB_DIALECT as MySQL.
 services:
   app:

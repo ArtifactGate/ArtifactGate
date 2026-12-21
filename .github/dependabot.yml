@@ -6,7 +6,7 @@ updates:
     ignore: [{ dependency-name: node, update-types: ["version-update:semver-major"] }]
     groups: { base-images: { patterns: ["*"] } }
   - package-ecosystem: docker-compose
-    directory: /
+    directories: [/, /deploy/compose]
     schedule: { interval: weekly, time: "09:00", timezone: Asia/Jakarta }  # tower CI is off 20:00–07:00
     # MySQL/MariaDB stay on their LTS line (MySQL 9.7, MariaDB 12.3): patches and
     # digests only. Moving to the next LTS is a manual edit here, in the compose

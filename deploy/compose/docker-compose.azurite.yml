@@ -1,5 +1,5 @@
 # Azurite, the open-source Azure Storage emulator, for trying STORAGE_DRIVER=azure locally:
-#   docker compose -f docker-compose.yml -f docker-compose.azurite.yml up -d
+#   docker compose -f docker-compose.yml -f deploy/compose/docker-compose.azurite.yml up -d
 # then create the container once (az storage container create, Azure Storage Explorer, or any Shared Key client).
 # The account and key are Azurite's public development ones: never use them for real data.
 services:

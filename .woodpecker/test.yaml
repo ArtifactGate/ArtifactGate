@@ -1,6 +1,6 @@
 # Woodpecker CI (tower, http://ci.turing.lan) — replaced .github/workflows/ci.yml job `test` (2026-12-16).
 # lint, typecheck, the suite on SQLite and on Postgres, next build, Playwright smoke, helm chart tests.
-# Service images must equal the docker-compose.*.yml pins Dependabot bumps (tests/ci.test.ts).
+# Service images must equal the deploy/compose/docker-compose.*.yml pins Dependabot bumps (tests/ci.test.ts).
 when:
   - event: [push, manual]
     branch: main

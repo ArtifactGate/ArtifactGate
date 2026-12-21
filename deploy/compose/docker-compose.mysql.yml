@@ -1,4 +1,4 @@
-# Override MySQL 8.4: docker compose -f docker-compose.yml -f docker-compose.mysql.yml up -d
+# Override MySQL 8.4: docker compose -f docker-compose.yml -f deploy/compose/docker-compose.mysql.yml up -d
 # Needs MYSQL_PASSWORD and MYSQL_ROOT_PASSWORD in .env (or environment).
 services:
   app:

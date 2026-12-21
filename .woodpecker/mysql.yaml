@@ -1,6 +1,6 @@
 # Woodpecker CI — replaced .github/workflows/ci.yml job `test-mysql` (2026-12-16).
-# The suite on MySQL and MariaDB (DB_DIALECT=mysql). Images must equal docker-compose.mysql.yml /
-# docker-compose.mariadb.yml (Dependabot bumps those; tests/ci.test.ts fails until these match).
+# The suite on MySQL and MariaDB (DB_DIALECT=mysql). Images must equal deploy/compose/docker-compose.mysql.yml /
+# deploy/compose/docker-compose.mariadb.yml (Dependabot bumps those; tests/ci.test.ts fails until these match).
 when:
   - event: [push, manual]
     branch: main

@@ -1,0 +1,10 @@
+# Dev/test Postgres only. `pnpm test:pg` expects it on localhost:55432.
+name: artifactgate  # same project (and volume) name as when this file sat at the repo root
+services:
+  postgres:
+    image: postgres:17-alpine@sha256:526f86d93c6ea08fd3f1fe5605650cacc781b2c6013169a0ad8f42c7d3d84f32   # same pin as deploy/compose/docker-compose.postgres.yml and CI (tests/ci.test.ts)
+    environment:
+      POSTGRES_USER: artifactgate
+      POSTGRES_PASSWORD: artifactgate
+      POSTGRES_DB: artifactgate_test
+    ports: ["55432:5432"]

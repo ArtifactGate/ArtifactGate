@@ -28,6 +28,7 @@ What's done and what's next. Open items: [backlog.md](backlog.md). Plans: [plans
 - Daily reports: `fetch()` of data files, partial update; viewer toolbar collapsed by default
 - Versioned `ag` CLI and skill (`ag version`, `capabilities.clients`)
 - Lower-case file paths (NFC; old versions still matched by any spelling)
+- Repo layout cleanup: compose overrides in `deploy/compose/`, tests by layer, `src/web/` by feature ([plan](plans/2026-12-21-repo-layout-plan.md))
 - SSO links show a spinner + "Redirecting to <IdP>…" until the browser leaves (`SsoLinks`); provider metadata fetched at startup in the background (`warmDiscovery`) — common-tech `sso-loading-state.md`, `startup-warmup.md`
 - Viewer watermark per entity (name, email, UTC time; Present and print too) and public links copyable again by editors + owners ([plan](plans/2026-12-17-watermark-and-public-link-plan.md))
 - MySQL 8.0+ / MariaDB 10.11+ (`DB_DIALECT=mysql`)

@@ -9,14 +9,14 @@ const mysqlCi = () => read('.woodpecker/mysql.yaml');
 const imageCi = () => read('.woodpecker/image.yaml');
 
 describe('CI and image pins', () => {
-  it("CI's Postgres service uses the same pinned image as docker-compose.postgres.yml (the one Dependabot bumps)", () => {
+  it("CI's Postgres service uses the same pinned image as deploy/compose/docker-compose.postgres.yml (the one Dependabot bumps)", () => {
     const ci = testCi().match(/image:\s*(postgres:\S+)/)?.[1];
-    const compose = read('docker-compose.postgres.yml').match(/image:\s*(postgres:\S+)/)?.[1];
+    const compose = read('deploy/compose/docker-compose.postgres.yml').match(/image:\s*(postgres:\S+)/)?.[1];
     expect(ci).toMatch(/@sha256:[0-9a-f]{64}$/);
     expect(ci).toBe(compose);
   });
 
-  it.each([['mysql', 'docker-compose.mysql.yml', mysqlCi], ['mariadb', 'docker-compose.mariadb.yml', mysqlCi], ['mcr.microsoft.com/azure-storage/azurite', 'docker-compose.azurite.yml', testCi]])("CI's %s service uses the same pinned image as %s", (name, file, ci) => {
+  it.each([['mysql', 'deploy/compose/docker-compose.mysql.yml', mysqlCi], ['mariadb', 'deploy/compose/docker-compose.mariadb.yml', mysqlCi], ['mcr.microsoft.com/azure-storage/azurite', 'deploy/compose/docker-compose.azurite.yml', testCi]])("CI's %s service uses the same pinned image as %s", (name, file, ci) => {
     const pin = new RegExp(`(?:image:|-)\\s*(${name.replaceAll('.', '\\.')}:\\S+)`);
     const got = ci().match(pin)?.[1];
     expect(got).toMatch(/@sha256:[0-9a-f]{64}$/);
@@ -36,8 +36,8 @@ describe('CI and image pins', () => {
   });
 
   it('the dev compose Postgres is the same pinned image', () => {
-    const pin = read('docker-compose.postgres.yml').match(/image:\s*(postgres:\S+)/)?.[1];
-    expect(read('docker-compose.dev.yml').match(/image:\s*(postgres:\S+)/)?.[1]).toBe(pin);
+    const pin = read('deploy/compose/docker-compose.postgres.yml').match(/image:\s*(postgres:\S+)/)?.[1];
+    expect(read('deploy/compose/docker-compose.dev.yml').match(/image:\s*(postgres:\S+)/)?.[1]).toBe(pin);
   });
 
   it('the image is published only from main, after every database job', () => {

@@ -7,7 +7,7 @@ Node 26 LTS (`.nvmrc`), pnpm 12 (pinned by `packageManager`; settings live in `p
 ```sh
 pnpm dev                                          # http://localhost:3000
 pnpm test                                         # full suite on SQLite
-docker compose -f docker-compose.dev.yml up -d
+docker compose -f deploy/compose/docker-compose.dev.yml up -d
 pnpm test:pg                                      # same suite on Postgres (port 55432)
 pnpm test:mysql                                   # same suite on MySQL/MariaDB (127.0.0.1:3306; user artifactgate may create t_… databases)
 pnpm typecheck && pnpm lint
