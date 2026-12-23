@@ -16,6 +16,10 @@ updates:
         update-types: ["version-update:semver-major", "version-update:semver-minor"]
       - dependency-name: mariadb
         update-types: ["version-update:semver-major", "version-update:semver-minor"]
+      # A Postgres major can't open the previous major's data folder (pg_upgrade or
+      # dump/restore first): a manual upgrade, see docs/backlog.md.
+      - dependency-name: postgres
+        update-types: ["version-update:semver-major"]
     groups: { compose-images: { patterns: ["*"] } }
   # npm deps and the "packageManager" pnpm pin (the Dockerfile installs that version).
   - package-ecosystem: npm
