@@ -12,7 +12,7 @@ describe('/vendor/mermaid.js', () => {
     expect(res.headers.get('x-content-type-options')).toBe('nosniff');
     expect(res.headers.get('cache-control')).toBe('public, max-age=31536000, immutable');
     expect(res.headers.get('set-cookie')).toBeNull();
-    expect(await res.text()).toContain('globalThis["mermaid"]');
+    expect(await res.text()).toContain('globalThis.mermaid');
   });
 
   it('caches briefly for a stale or missing version', async () => {
