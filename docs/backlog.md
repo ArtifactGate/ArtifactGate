@@ -18,7 +18,6 @@ Open items, prioritised. Done list: [roadmap.md](roadmap.md). Tick items in the 
 
 ### Ops
 - [ ] P3 Signed image (cosign) — skipped for now: keyless leaks the private repo name to Sigstore
-- [ ] P2 Postgres 17 → 19: compose files + `.woodpecker/test.yaml` together, with an upgrade note in docs/admin (a new major can't open the old data folder: pg_upgrade or `pnpm admin backup`/`restore`). Dependabot ignores Postgres majors.
 - [ ] P3 TypeScript 7: blocked until typescript-eslint supports it ("typescript-eslint does not support TS 7.0", typescript-eslint#10940). Dependabot PR #29 closed with "ignore this major version"; bump by hand then.
 
 ### Bugs / known limits
