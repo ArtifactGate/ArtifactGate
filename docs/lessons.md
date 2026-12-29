@@ -5,3 +5,7 @@
 
 ## 2026-11-23 — Too wordy
 - User: replies/backlog text too long. Keep answers + written items short: one line per point, no restating context, no file-by-file lists unless asked.
+
+## 2026-12-18 — ran one test file, pushed, CI went red
+- Watermark row split broke `tests/content-serve.test.ts`; only `viewer-data.test.ts` was run before commit.
+- Rule: before any commit, run the full `pnpm test` (plus `pnpm test:pg` / `test:mysql` for DB changes), never just the file I edited. Grep tests for the strings/helpers I changed.
