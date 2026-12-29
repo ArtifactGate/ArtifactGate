@@ -2,7 +2,7 @@
 
 Self-hosted artifact server for coding agents. Agents (Claude Code, Codex, Cursor, …) publish HTML and Markdown sites or any single file (images, PDFs, audio/video, downloads) over MCP or the `ag` CLI; people view, diff, and comment on them, and agents read the comments back. Free and open stack only: runs on Postgres or SQLite and local disk or any S3-compatible store, on any host.
 
-**Status:** v1 complete and shipping as a Docker image: OIDC + password sign-in, MCP sign-in (OAuth 2.1) and `ag login`, service accounts, Google Workspace group sync & linked domains, entities, invites, sharing, isolated viewer (versions, diff, print, present, activity), review comments anchored to text or image regions with an agent dispatch queue, tags, omni-search (`⌘K`), staged uploads for large artifacts, audit log, backup/restore and integrity checks. Next: Kubernetes manifests and an end-to-end smoke test ([roadmap](docs/roadmap.md)).
+**Status:** v1 complete and shipping as a Docker image: OIDC + password sign-in, MCP sign-in (OAuth 2.1) and `ag login`, service accounts, Google Workspace group sync & linked domains, entities, invites, sharing, isolated viewer (versions, diff, print, present, activity), review comments anchored to text or image regions with an agent dispatch queue, tags, omni-search (`⌘K`), staged uploads for large artifacts, audit log, backup/restore and integrity checks, and a [Helm chart](docs/admin/deployment.md#kubernetes-helm). What's next: [roadmap](docs/roadmap.md).
 
 ## Quick start (local, SQLite)
 
