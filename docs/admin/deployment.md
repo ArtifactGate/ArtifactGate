@@ -4,7 +4,7 @@ ArtifactGate is one Node process (Next.js) plus a database and a folder of files
 
 ## Docker (recommended)
 
-The image `ghcr.io/marvello/artifactgate` (tags `latest`, `sha-<commit>`; a private package while the repo is private: `docker login ghcr.io` with a token that can read packages, or let compose build it from the repo with `docker compose build`) runs on amd64 and arm64, as a non-root user, with everything it needs inside (built-in guides, CLI and skill downloads, Mermaid). Data lives in `/data` (SQLite database + files) unless you point it elsewhere.
+The image `ghcr.io/artifactgate/artifactgate` (tags `latest`, `sha-<commit>`; a private package while the repo is private: `docker login ghcr.io` with a token that can read packages, or let compose build it from the repo with `docker compose build`) runs on amd64 and arm64, as a non-root user, with everything it needs inside (built-in guides, CLI and skill downloads, Mermaid). Data lives in `/data` (SQLite database + files) unless you point it elsewhere.
 
 ```sh
 cp .env.example .env      # set APP_URL, CONTENT_DOMAIN, sign-in settings, and APP_SECRET=$(openssl rand -base64 48)
@@ -18,8 +18,8 @@ The admin CLI is inside the image: `docker compose exec app node admin.mjs creat
 The repo's CI (Woodpecker, `.woodpecker/`) tests every push and publishes the image from `main`. Each image carries an SPDX **SBOM** (every package inside, per platform) and **SLSA provenance** (which commit and workflow built it), stored with it in the registry:
 
 ```sh
-docker buildx imagetools inspect ghcr.io/marvello/artifactgate:latest --format '{{ json .SBOM }}'        # packages
-docker buildx imagetools inspect ghcr.io/marvello/artifactgate:latest --format '{{ json .Provenance }}'  # source commit, builder
+docker buildx imagetools inspect ghcr.io/artifactgate/artifactgate:latest --format '{{ json .SBOM }}'        # packages
+docker buildx imagetools inspect ghcr.io/artifactgate/artifactgate:latest --format '{{ json .Provenance }}'  # source commit, builder
 ```
 
 ## Kubernetes (Helm)

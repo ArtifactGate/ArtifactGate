@@ -1,5 +1,5 @@
 # Woodpecker CI — replaced .github/workflows/ci.yml job `image` and build.yml (2026-12-16).
-# Publishes ghcr.io/marvello/artifactgate (latest + sha-<7>) from main once test and mysql pass; never from PRs.
+# Publishes ghcr.io/artifactgate/artifactgate (latest + sha-<7>) from main once test and mysql pass; never from PRs.
 # A manual run with variable IMAGE_TAG (e.g. v1.2.3) adds that tag.
 # amd64 + arm64: the Dockerfile builds on the host arch and assembles only the arm64 final stage under QEMU.
 # Each image carries an SPDX SBOM and SLSA provenance, checked after the push (tests/ci.test.ts keeps them).
@@ -23,7 +23,7 @@ steps:
       - docker buildx inspect woodpecker >/dev/null 2>&1 || docker buildx create --name woodpecker --driver docker-container
       - |
         set -eu
-        IMG=ghcr.io/marvello/artifactgate
+        IMG=ghcr.io/artifactgate/artifactgate
         REF="$$IMG:sha-${CI_COMMIT_SHA:0:7}"
         TAGS="-t $$IMG:latest -t $$REF"
         [ -z "$${IMAGE_TAG:-}" ] || TAGS="$$TAGS -t $$IMG:$$IMAGE_TAG"

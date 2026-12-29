@@ -66,7 +66,7 @@ describe('helm chart', () => {
     expect(dep).toMatch(/tolerations:\n\s+- key: dedicated/);
     expect(dep).toMatch(/name: MAX_UPLOAD_BYTES\s+value: "1000"/);
     expect(dep).toMatch(/claimName: my-pvc/);
-    expect(dep).toMatch(/image: "ghcr.io\/marvello\/artifactgate:sha-abc1234"\s+imagePullPolicy: IfNotPresent/);
+    expect(dep).toMatch(/image: "ghcr.io\/artifactgate\/artifactgate:sha-abc1234"\s+imagePullPolicy: IfNotPresent/);
     expect(doc(out, 'PersistentVolumeClaim')).toBe('');
     const ing = doc(out, 'Ingress');
     expect(ing).toMatch(/ingressClassName: traefik/);

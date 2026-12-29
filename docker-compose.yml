@@ -4,7 +4,7 @@
 # Postgres instead: docker compose -f docker-compose.yml -f deploy/compose/docker-compose.postgres.yml up -d
 services:
   app:
-    image: ghcr.io/marvello/artifactgate:latest
+    image: ghcr.io/artifactgate/artifactgate:latest
     build: .
     env_file: .env
     environment:
