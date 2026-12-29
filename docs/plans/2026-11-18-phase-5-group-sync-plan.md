@@ -8,7 +8,7 @@
 
 **Tech Stack:** Next.js 16, Kysely (Postgres + SQLite), `jose` (already installed, moves from devDependencies to dependencies), `fetch`, Vitest.
 
-**Spec:** `~/Project/tasks/ArtifactGate/2026-11-16-artifactgate-design.md` §6 (GroupGrant, Entity.linked_domains, member `source`), §7.1 (Google admission), §7.2 (group sync).
+**Spec:** `docs/specs/2026-11-16-artifactgate-design.md` §6 (GroupGrant, Entity.linked_domains, member `source`), §7.1 (Google admission), §7.2 (group sync).
 
 ## Global Constraints
 

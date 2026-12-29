@@ -8,7 +8,7 @@
 
 **Tech Stack:** Node 24 LTS, pnpm, Next.js (latest stable), TypeScript strict, Kysely + `pg` + `better-sqlite3`, `@modelcontextprotocol/sdk`, `zod`, `pino`, Vitest.
 
-**Spec:** `~/Project/tasks/ArtifactGate/2026-11-16-artifactgate-design.md` (§5, §6, §7.3, §7.7, §7.8, §7.9, §8 apply to this phase).
+**Spec:** `docs/specs/2026-11-16-artifactgate-design.md` (§5, §6, §7.3, §7.7, §7.8, §7.9, §8 apply to this phase).
 
 ## Global Constraints
 
@@ -201,4 +201,4 @@ Needed until Phase 2 adds login; stays as operator recovery tool.
 
 - [ ] **Step 1:** `pnpm lint && pnpm typecheck && pnpm test && pnpm test:pg` → all green.
 - [ ] **Step 2:** Update `~/Project/common-tech/memory/` with an ArtifactGate entry (stack, dual-dialect divergence from postgres-client convention, location) and index line in `MEMORY.md`.
-- [ ] **Step 3:** Fill Phase 1 review in `~/Project/tasks/ArtifactGate/todo.md`; tick Phase 1.
+- [ ] **Step 3:** Fill Phase 1 review in `docs/roadmap.md`; tick Phase 1.
