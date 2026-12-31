@@ -261,8 +261,8 @@ importers:
         specifier: ^0.4.6
         version: 0.4.6(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       nodemailer:
-        specifier: ^10.6.8
-        version: 10.6.8
+        specifier: ^11.4.1
+        version: 11.4.1
       openid-client:
         specifier: 6.9.1
         version: 6.9.1
@@ -4219,8 +4219,8 @@ packages:
     resolution: {integrity: sha512-zAPCKqMcnqs2nGy6nlkm7JduFseiBJy3EXHGLh+8pFR+TxGCBxxiEN21+UROU5CKwX/f4TlUcYjiM+vs/tsyxw==}
     engines: {node: '>=18'}
 
-  nodemailer@10.6.8:
-    resolution: {integrity: sha512-Z4WeCSM29G73P3h4ootS2M78AmFIqj5Th4mPT4oiJCZQr+UARQjS41qrqVGvdnt6roD341TXliqT0tuqD1Gg1A==}
+  nodemailer@11.4.1:
+    resolution: {integrity: sha512-Vfj6SpGMgdMBoWm9YD3Z90aNNc8Aln5fUYFeaBebKzcAsgTJ1oBqqW/QqtQOHVbBlyMkl+6W/1ms2B7tz7K+zg==}
     engines: {node: '>=20.0.0'}
 
   nopt@10.0.1:
@@ -9177,7 +9177,7 @@ snapshots:
 
   node-releases@2.0.64: {}
 
-  nodemailer@10.6.8: {}
+  nodemailer@11.4.1: {}
 
   nopt@10.0.1:
     dependencies:
