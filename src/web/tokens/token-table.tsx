@@ -14,7 +14,7 @@ type Row = Pick<Awaited<ReturnType<typeof listApiTokens>>[number], 'id' | 'name'
 export function TokenTable({ tokens, rotate = false }: { tokens: Row[]; rotate?: boolean }) {
   if (!tokens.length) return <Empty>No tokens yet.</Empty>;
   const table = (
-    <Table className="min-w-[54rem]">
+    <Table className="sm:min-w-[54rem]">
       <TableHeader>
         <TableRow>
           <TableHead>Name</TableHead>
@@ -30,9 +30,9 @@ export function TokenTable({ tokens, rotate = false }: { tokens: Row[]; rotate?:
           <TableRow key={t.id}>
             <TableCell className="truncate font-medium">{t.name}</TableCell>
             <TableCell><Badge variant="outline">{t.scope === 'write' ? 'read + write' : 'read only'}</Badge></TableCell>
-            <TableCell className="truncate text-muted-foreground">{t.projectName ? `Project ${t.projectName}` : t.entitySlug ? `Entity ${t.entitySlug}` : 'Everything'}</TableCell>
-            <TableCell className="whitespace-nowrap tabular-nums text-muted-foreground">{t.lastUsedAt ? fmtDate(t.lastUsedAt) : 'Never'}</TableCell>
-            <TableCell className="whitespace-nowrap tabular-nums text-muted-foreground">{fmtDate(t.createdAt)}</TableCell>
+            <TableCell data-label="Limited to" className="truncate text-muted-foreground">{t.projectName ? `Project ${t.projectName}` : t.entitySlug ? `Entity ${t.entitySlug}` : 'Everything'}</TableCell>
+            <TableCell data-label="Last used" className="whitespace-nowrap tabular-nums text-muted-foreground">{t.lastUsedAt ? fmtDate(t.lastUsedAt) : 'Never'}</TableCell>
+            <TableCell data-label="Created" className="whitespace-nowrap tabular-nums text-muted-foreground">{fmtDate(t.createdAt)}</TableCell>
             <TableCell className="text-right">
               {t.revokedAt ? <Badge variant="destructive">revoked</Badge>
                 : isPast(t.expiresAt) ? <Badge variant="secondary">expired</Badge>

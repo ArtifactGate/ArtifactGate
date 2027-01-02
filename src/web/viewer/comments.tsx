@@ -84,7 +84,7 @@ export function CommentsToggle({ openCount, className }: { openCount: number; cl
   const { open, setOpen } = useContext(CommentsCtx);
   return (
     <Button variant={open ? 'secondary' : 'outline'} size="sm" className={className} onClick={() => setOpen(!open)} aria-pressed={open}>
-      <MessageSquareIcon />Comments
+      <MessageSquareIcon /><span className="sr-only sm:not-sr-only">Comments</span>
       {openCount > 0 && <Badge className="h-5 min-w-5 px-1.5 text-xs tabular-nums">{openCount}</Badge>}
     </Button>
   );
@@ -178,7 +178,7 @@ export function ViewerBody({ frameSrc, title, openLink, pages, pageTitles, initi
         {/* Floating over the artifact's top-right corner, like the Pages button on the left. */}
         <div className="absolute top-3 right-3 z-10 flex items-center gap-2">
           {newer && (
-            <a href={`?v=${newer}`} className="rounded-full border bg-background/95 px-3 py-1.5 text-sm font-medium shadow-md backdrop-blur hover:bg-accent">
+            <a href={`?v=${newer}`} className="rounded-full border bg-background/95 whitespace-nowrap max-sm:absolute max-sm:top-full max-sm:right-0 max-sm:mt-2 px-3 py-1.5 text-sm font-medium shadow-md backdrop-blur hover:bg-accent">
               v{newer} is available · Show
             </a>
           )}

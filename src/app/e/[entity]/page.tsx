@@ -47,7 +47,7 @@ function Chip({ href: to, active, children }: { href: string; active: boolean; c
       href={to}
       aria-pressed={active}
       className={cn(
-        'inline-flex h-7 items-center gap-1 rounded-full border px-2.5 text-xs transition-colors',
+        'inline-flex h-7 pointer-coarse:h-8 items-center gap-1 rounded-full border px-2.5 text-xs transition-colors',
         active ? 'border-foreground bg-foreground text-background' : 'text-muted-foreground hover:bg-muted hover:text-foreground',
       )}
     >
@@ -99,10 +99,11 @@ export default async function EntityPage({ params, searchParams }: PageProps<'/e
         title="Projects and artifacts"
         description="Artifacts inside projects and folders are reached through them; search and tag filters include them."
         flush
+        stackAction
         action={e.role !== 'guest' && (
           <ActionForm action={createProjectForm} className="flex gap-2">
             <input type="hidden" name="entityId" value={e.id} />
-            <Input name="name" required placeholder="New project name" aria-label="New project name" className="h-8 w-44 sm:w-56" />
+            <Input name="name" required placeholder="New project name" aria-label="New project name" className="sm:w-56" />
             <Button type="submit"><PlusIcon />Create</Button>
           </ActionForm>
         )}
@@ -115,7 +116,7 @@ export default async function EntityPage({ params, searchParams }: PageProps<'/e
             {view.sort !== 'updated' && <input type="hidden" name="sort" value={view.sort} />}
             {view.open && <input type="hidden" name="open" value="1" />}
             {view.archived && <input type="hidden" name="archived" value="1" />}
-            <Input key={view.q} type="search" name="q" defaultValue={view.q} placeholder="Search titles and content" aria-label="Search titles and content" className="h-8" />
+            <Input key={view.q} type="search" name="q" defaultValue={view.q} placeholder="Search titles and content" aria-label="Search titles and content" />
             <Button variant="outline" size="icon" type="submit" aria-label="Search"><SearchIcon /></Button>
           </Form>
           {(tags.length > 0 || view.tags.length > 0) && (
@@ -188,7 +189,7 @@ export default async function EntityPage({ params, searchParams }: PageProps<'/e
                       </p>
                     )}
                     <span className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                      {(i.projectName || i.folderNames?.length) && <span>in {[i.projectName, ...(i.folderNames ?? [])].filter(Boolean).join(' / ')}</span>}
+                      {(i.projectName || !!i.folderNames?.length) && <span>in {[i.projectName, ...(i.folderNames ?? [])].filter(Boolean).join(' / ')}</span>}
                       <span>updated {fmtDate(i.updatedAt)}</span>
                       {i.lastCommentAt && <span>commented {fmtDate(i.lastCommentAt)}</span>}
                       <TagList tags={i.tags} />

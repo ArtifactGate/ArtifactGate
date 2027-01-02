@@ -71,9 +71,10 @@ export default async function AdminPage({ searchParams }: PageProps<'/admin'>) {
       <Section
         title="Users"
         flush
+        stackAction
         action={(
           <Form action="/admin" role="search" className="flex gap-2">
-            <Input key={term} type="search" name="q" defaultValue={term} placeholder="Search name or email" aria-label="Search users" className="w-48 sm:w-60" />
+            <Input key={term} type="search" name="q" defaultValue={term} placeholder="Search name or email" aria-label="Search users" className="sm:w-60" />
             <Button variant="outline" size="icon" type="submit" aria-label="Search"><SearchIcon /></Button>
           </Form>
         )}

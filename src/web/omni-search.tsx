@@ -159,11 +159,11 @@ export function OmniSearch({ entities, isAdmin }: { entities: { slug: string; na
           : <KindIcon kind={r.type === 'project' ? 'project' : r.kind ?? 'html'} />}
       </span>
       <span className="grid min-w-0 flex-1 gap-0.5">
-        <span className="flex min-w-0 items-center justify-between gap-2">
+        <span className="flex min-w-0 items-center justify-between gap-x-2 max-sm:flex-wrap">
           <span className="truncate text-sm font-medium">
             <Highlight text={r.title} query={trimmed} />
           </span>
-          <span className="shrink-0 text-xs text-muted-foreground">{locationLabel(r)}</span>
+          <span className="max-w-full shrink-0 truncate text-xs text-muted-foreground">{locationLabel(r)}</span>
         </span>
         {r.snippet && (
           <span className="line-clamp-2 text-xs text-muted-foreground">
@@ -181,7 +181,7 @@ export function OmniSearch({ entities, isAdmin }: { entities: { slug: string; na
           type="button"
           variant="outline"
           aria-label="Search titles and content"
-          className="h-8 w-8 justify-center px-0 font-normal text-muted-foreground sm:w-44 sm:justify-between sm:px-2.5 md:w-60"
+          className="h-8 w-8 pointer-coarse:max-sm:w-9 justify-center px-0 font-normal text-muted-foreground sm:w-44 sm:justify-between sm:px-2.5 md:w-60"
         >
           <span className="flex items-center gap-1.5">
             <SearchIcon />
@@ -214,14 +214,14 @@ export function OmniSearch({ entities, isAdmin }: { entities: { slug: string; na
             onKeyDown={onInputKeyDown}
             placeholder="Search titles and artifact content…"
             aria-label="Search titles and artifact content"
-            className="h-10 min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
+            className="h-10 min-w-0 flex-1 bg-transparent text-sm outline-none pointer-coarse:text-base [&::-webkit-search-cancel-button]:hidden placeholder:text-muted-foreground"
           />
           {query && (
             <Button type="button" variant="ghost" size="icon-xs" aria-label="Clear search" onClick={() => { setQuery(''); setResults([]); setFetchedFor(''); setActiveIndex(0); inputRef.current?.focus(); }}>
               <XIcon />
             </Button>
           )}
-          <kbd className="rounded border bg-muted px-1.5 py-0.5 font-mono text-xs leading-none text-muted-foreground">Esc</kbd>
+          <kbd className="pointer-coarse:hidden rounded border bg-muted px-1.5 py-0.5 font-mono text-xs leading-none text-muted-foreground">Esc</kbd>
         </div>
 
         <div role="listbox" aria-label="Search results" style={{ maxHeight: '22rem' }} className="min-h-0 flex-1 overflow-y-auto p-2">
@@ -276,7 +276,7 @@ export function OmniSearch({ entities, isAdmin }: { entities: { slug: string; na
           )}
         </div>
 
-        <div className="flex shrink-0 items-center justify-between border-t bg-muted/40 px-3.5 py-2 text-xs text-muted-foreground">
+        <div className="flex shrink-0 items-center justify-between border-t bg-muted/40 px-3.5 py-2 text-xs text-muted-foreground pointer-coarse:hidden">
           <span>↑↓ navigate · ↵ open · Esc close</span>
           <span>Title matches first</span>
         </div>

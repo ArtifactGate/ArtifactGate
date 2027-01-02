@@ -41,7 +41,7 @@ export function Breadcrumbs({ items }: { items: Crumb[] }) {
       {items.map((c, i) => (
         <span key={i} className="flex items-center gap-1.5">
           {i > 0 && <span aria-hidden>/</span>}
-          {c.href ? <Link href={c.href} className="hover:text-foreground">{c.label}</Link> : <span className="text-foreground">{c.label}</span>}
+          {c.href ? <Link href={c.href} className="hover:text-foreground max-sm:max-w-48 max-sm:truncate">{c.label}</Link> : <span className="text-foreground max-sm:max-w-48 max-sm:truncate">{c.label}</span>}
         </span>
       ))}
     </nav>
@@ -49,10 +49,12 @@ export function Breadcrumbs({ items }: { items: Crumb[] }) {
 }
 
 /** A titled card. `flush` removes body padding (for tables and lists that run edge to edge). */
-export function Section({ title, description, action, footer, flush, flushFooter, children, className, id }: {
+export function Section({ title, description, action, stackAction, footer, flush, flushFooter, children, className, id }: {
   title: ReactNode;
   description?: ReactNode;
   action?: ReactNode;
+  /** Phones: put a wide action (a form, a long button) under the title instead of beside it. */
+  stackAction?: boolean;
   footer?: ReactNode;
   children: ReactNode;
   flush?: boolean;
@@ -62,10 +64,10 @@ export function Section({ title, description, action, footer, flush, flushFooter
 }) {
   return (
     <Card className={cn('gap-0 py-0', className)} id={id}>
-      <CardHeader className="border-b py-3.5 [.border-b]:pb-3.5">
+      <CardHeader className={cn('border-b py-3.5 [.border-b]:pb-3.5', stackAction && 'max-sm:flex max-sm:flex-col')}>
         <CardTitle className="text-sm font-semibold">{title}</CardTitle>
         {description && <CardDescription>{description}</CardDescription>}
-        {action && <CardAction>{action}</CardAction>}
+        {action && <CardAction className={cn(stackAction && 'max-sm:mt-2 max-sm:w-full')}>{action}</CardAction>}
       </CardHeader>
       <div data-slot="card-body" className="flex min-w-0 flex-1 flex-col">
         <CardContent className={cn('flex-1', flush ? 'px-0' : 'py-4')}>{children}</CardContent>

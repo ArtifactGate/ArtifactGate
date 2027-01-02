@@ -52,7 +52,7 @@ export default async function ViewsPage({ params }: PageProps<'/e/[entity]/a/[ar
         {s.people.length ? (
           <table className="w-full text-left text-sm">
             <thead className="text-xs text-muted-foreground">
-              <tr className="border-b"><th className="px-(--card-spacing) py-2 font-normal">Person</th><th className="py-2 font-normal">Views</th><th className="py-2 font-normal">Last version</th><th className="px-(--card-spacing) py-2 font-normal">Last opened</th></tr>
+              <tr className="border-b"><th className="px-(--card-spacing) py-2 font-normal">Person</th><th className="py-2 pr-3 font-normal">Views</th><th className="py-2 pr-3 font-normal">Last version</th><th className="px-(--card-spacing) py-2 font-normal">Last opened</th></tr>
             </thead>
             <tbody>
               {s.people.map((p) => (

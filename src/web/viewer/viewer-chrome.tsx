@@ -96,7 +96,7 @@ export function ViewerToolbar({ summary, children }: { summary: ReactNode; child
           <div className="flex items-center justify-between gap-3 px-4 py-1.5">
             <div className="flex min-w-0 items-center gap-2">{summary}</div>
             <Button variant="outline" size="sm" className="shrink-0" aria-expanded={false} aria-controls={TOOLBAR_ID} onClick={() => setOpen(true)}>
-              <ChevronDownIcon />Show toolbar
+              <ChevronDownIcon /><span className="sr-only sm:not-sr-only">Show toolbar</span>
             </Button>
           </div>
         </div>
@@ -139,7 +139,7 @@ export function PrintButton() {
 export function PresentButton({ className }: { className?: string }) {
   return (
     <Button variant="outline" size="sm" className={className} onClick={() => void frameElement()?.parentElement?.requestFullscreen?.().catch(() => toast.error('Your browser didn’t allow fullscreen.'))}>
-      <MaximizeIcon />Present
+      <MaximizeIcon /><span className="sr-only sm:not-sr-only">Present</span>
     </Button>
   );
 }
@@ -240,7 +240,7 @@ export function PagesSidebar({ pages, frameSrc, titles = {}, initial }: { pages:
         size="sm"
         onClick={() => setOpen(true)}
         title="Show pages"
-        className="absolute top-3 left-3 z-10 max-w-56 rounded-full bg-background/95 shadow-md backdrop-blur dark:bg-background/95 dark:hover:bg-muted"
+        className="absolute top-3 left-3 z-10 max-w-56 rounded-full max-sm:max-w-[calc(100%-9.5rem)] bg-background/95 shadow-md backdrop-blur dark:bg-background/95 dark:hover:bg-muted"
       >
         <PanelLeftOpenIcon /><span className="truncate">Pages · {pageLabel(current, pages[0], titles)}</span>
       </Button>

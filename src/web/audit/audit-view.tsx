@@ -75,7 +75,7 @@ export function AuditView({ base, filter, rows, next, entities }: {
       </Form>
 
       {rows.length ? (
-        <Table className={instance ? 'min-w-[64rem]' : 'min-w-[52rem]'}>
+        <Table className={instance ? 'sm:min-w-[64rem]' : 'sm:min-w-[52rem]'}>
           <TableHeader>
             <TableRow>
               <TableHead className="w-52">Time</TableHead>
@@ -107,15 +107,15 @@ export function AuditView({ base, filter, rows, next, entities }: {
                     </div>
                   ) : <span className="text-muted-foreground">-</span>}
                 </TableCell>
-                {instance && <TableCell className="truncate text-muted-foreground">{r.entity?.name ?? '-'}</TableCell>}
-                {instance && <TableCell className="truncate font-mono text-xs text-muted-foreground">{r.ip ?? '-'}</TableCell>}
+                {instance && <TableCell data-label="Entity" className="truncate text-muted-foreground">{r.entity?.name ?? '-'}</TableCell>}
+                {instance && <TableCell data-label="IP" className="truncate font-mono text-xs text-muted-foreground">{r.ip ?? '-'}</TableCell>}
                 <TableCell>
                   {Object.keys(r.metadata).length ? (
                     <details>
-                      <summary className="cursor-pointer text-xs text-muted-foreground">Show</summary>
+                      <summary className="cursor-pointer text-xs text-muted-foreground">Show<span className="sm:sr-only"> details</span></summary>
                       <pre className="mt-1 max-w-xs overflow-x-auto whitespace-pre-wrap break-all rounded bg-muted p-2 font-mono text-xs">{JSON.stringify(r.metadata, null, 2)}</pre>
                     </details>
-                  ) : <span className="text-muted-foreground">-</span>}
+                  ) : <span className="text-muted-foreground max-sm:hidden">-</span>}
                 </TableCell>
               </TableRow>
             ))}

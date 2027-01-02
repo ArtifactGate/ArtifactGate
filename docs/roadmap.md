@@ -44,6 +44,7 @@ What's done and what's next. Open items: [backlog.md](backlog.md). Plans: [plans
 - Skills over MCP: the agent skill served from `/mcp` (SEP-2640, beta; [plan](plans/2026-11-30-skills-over-mcp-plan.md))
 - CI moved from GitHub Actions to self-hosted Woodpecker (`.woodpecker/`: test, MySQL/MariaDB matrix, image with SBOM + provenance)
 - Folders inside projects (two levels), each shareable on its own; access follows an artifact's place ([plan](plans/2026-12-18-project-folders-plan.md))
+- Phone layout: stacked table rows, wrapping viewer toolbar, touch-size controls (`docs/design.md` §4.3)
 
 ## Review notes
 Old per-feature review notes (tests, rulings, deferred minors) up to 2026-11-23: `git show e416514:docs/roadmap.md`. New ones: one line per feature here.

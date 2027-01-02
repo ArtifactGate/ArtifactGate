@@ -63,6 +63,7 @@ export default async function AdminUserPage({ params }: PageProps<'/admin/users/
       <Section
         title="API tokens"
         description={u.canCreateTokens ? 'This user can create personal API tokens for their agents.' : 'API tokens are turned off for this user.'}
+        stackAction
         action={(
           <ActionForm
             action={setTokenPermissionForm}

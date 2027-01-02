@@ -51,8 +51,8 @@ export async function FolderContents({ ctx, entitySlug, folders, artifacts, empt
                 <TagList tags={tags.get(`artifact:${a.id}`) ?? []} />
               </div>
             </TableCell>
-            <TableCell className="whitespace-nowrap text-right tabular-nums text-muted-foreground">{versions.get(a.id) ?? 0}</TableCell>
-            <TableCell className="whitespace-nowrap text-right tabular-nums text-muted-foreground">{fmtDate(a.updated_at)}</TableCell>
+            <TableCell data-label="Versions" className="whitespace-nowrap text-right tabular-nums text-muted-foreground">{versions.get(a.id) ?? 0}</TableCell>
+            <TableCell data-label="Updated" className="whitespace-nowrap text-right tabular-nums text-muted-foreground">{fmtDate(a.updated_at)}</TableCell>
           </TableRow>
         ))}
       </TableBody>

@@ -74,7 +74,7 @@ function ProjectTable({ rows, tags }: { rows: LibraryProject[]; tags: Map<string
             </TableCell>
             <TableCell><Link className="block truncate text-muted-foreground hover:text-foreground" href={`/e/${p.entitySlug}`}>{p.entityName}</Link></TableCell>
             <TableCell>{roleBadge(p.role)}</TableCell>
-            <TableCell className="whitespace-nowrap text-right tabular-nums text-muted-foreground">{fmtDate(p.createdAt)}</TableCell>
+            <TableCell className="whitespace-nowrap text-right tabular-nums text-muted-foreground" data-label="Created">{fmtDate(p.createdAt)}</TableCell>
           </TableRow>
         ))}
       </TableBody>
@@ -106,7 +106,7 @@ function ArtifactTable({ rows, tags, showProject }: { rows: LibraryArtifact[]; t
               </div>
             </TableCell>
             <TableCell>{roleBadge(a.role)}</TableCell>
-            <TableCell className="whitespace-nowrap text-right tabular-nums text-muted-foreground">{fmtDate(a.updatedAt)}</TableCell>
+            <TableCell className="whitespace-nowrap text-right tabular-nums text-muted-foreground" data-label="Updated">{fmtDate(a.updatedAt)}</TableCell>
           </TableRow>
         ))}
       </TableBody>

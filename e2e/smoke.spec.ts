@@ -179,7 +179,16 @@ test('phone width (375 px): main pages fit without sideways scrolling', async ({
     await expect(page.locator('h1').first()).toBeVisible(); // rendered (no networkidle: panels poll, links prefetch)
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     expect(overflow, `${url} is ${overflow}px wider than the screen`).toBeLessThanOrEqual(0);
+    // Cards and the toolbar clip, so the page width alone misses controls pushed off-screen.
+    const scrolling = await page.locator('[data-slot=table-container]').evaluateAll((els) => els.filter((e) => e.scrollWidth > e.clientWidth).length);
+    expect(scrolling, `${url} has a table that scrolls sideways`).toBe(0);
   }
+  await page.goto('/e/acme');
+  await expect(page.getByRole('button', { name: 'Create' })).toBeInViewport({ ratio: 1 });
+  await page.goto(new URL(art.url).pathname);
+  await page.getByRole('button', { name: 'Show toolbar' }).click();
+  await expect(page.getByRole('button', { name: 'Manage' })).toBeInViewport({ ratio: 1 });
+  await expect(page.getByRole('button', { name: 'Hide toolbar' })).toBeInViewport({ ratio: 1 });
 });
 
 test('?page= opens a page of a multi-page artifact; the menu shows page titles and the address follows', async ({ page }) => {

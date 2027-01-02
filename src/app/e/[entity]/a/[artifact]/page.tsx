@@ -71,7 +71,7 @@ export default async function ArtifactPage({ params, searchParams }: PageProps<'
         {/* One line on desktop: where it is and what it is on the left, actions on the right. Secondary actions are
             icon-only (named by aria-label/title) until 2xl; below md the two halves wrap. */}
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-1.5">
-          <div className="flex min-w-0 flex-1 items-center gap-2">
+          <div className="flex min-w-0 flex-1 items-center gap-2 max-md:basis-full">
             <nav aria-label="Breadcrumb" className="hidden shrink-0 items-center gap-1.5 text-xs text-muted-foreground lg:flex">
               <Link href={`/e/${breadcrumb.entity.slug}`} className="hover:text-foreground">{breadcrumb.entity.slug}</Link>
               <span aria-hidden>/</span>
@@ -85,7 +85,7 @@ export default async function ArtifactPage({ params, searchParams }: PageProps<'
             {archivedProject && <span className="shrink-0 text-xs text-muted-foreground" title="Its project is archived: no new versions until it's unarchived">archived project</span>}
             <TagList tags={tags} className="hidden shrink-0 flex-nowrap 2xl:flex" />
           </div>
-          <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5 md:shrink-0">
             <VersionSelect
               base={self}
               current={version.number}
@@ -122,7 +122,7 @@ export default async function ArtifactPage({ params, searchParams }: PageProps<'
             {isOwner && (
               <Popover>
                 <PopoverTrigger asChild>
-                  <Button variant="outline" size="sm"><SettingsIcon />Manage</Button>
+                  <Button variant="outline" size="sm"><SettingsIcon /><span className="sr-only sm:not-sr-only">Manage</span></Button>
                 </PopoverTrigger>
                 <PopoverContent align="end" className="grid w-80 gap-4">
                   {v.moveTo && <><ActionForm action={moveArtifactForm} className="grid gap-3">

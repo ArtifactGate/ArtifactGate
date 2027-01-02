@@ -41,7 +41,7 @@ export default async function PublicArtifactPage({ params }: PageProps<'/pub/[to
             <span className="truncate">{t.title}</span>
             <KindBadge kind={t.kind} />
           </h1>
-          <span className="ml-auto shrink-0 text-xs text-muted-foreground">Shared with a public link · read only</span>
+          <span className="ml-auto shrink-0 text-xs text-muted-foreground"><span className="max-sm:hidden">Shared with a public link · </span>read only</span>
         </div>
       </div>
       {view === 'download' ? (

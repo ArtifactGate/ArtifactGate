@@ -60,7 +60,7 @@ All shell pages and viewer chrome share a strict 4-tier hierarchy:
 
 * **Page / AuthCard Title (`h1`):** `20px` (`text-xl`), `font-weight: 600`, `tracking-tight`.
 * **Section / Card Title & Viewer Artifact Title:** `14px` (`text-sm`), `font-weight: 600` (truncated with ellipsis in the viewer bar).
-* **Body, Primary Table Cells & Controls (`Input`, `Textarea`, `SelectTrigger`, `Button`):** `14px` (`text-sm`). Standard control height is `32px` (`h-8`); compact viewer toolbar and table-row action controls use `28px` (`h-7`). Controls seated on the same horizontal row always share identical height and font size.
+* **Body, Primary Table Cells & Controls (`Input`, `Textarea`, `SelectTrigger`, `Button`):** `14px` (`text-sm`). Standard control height is `32px` (`h-8`); compact viewer toolbar and table-row action controls use `28px` (`h-7`). On touch screens (`pointer-coarse`) controls grow to `36px` (`32px` for `xs` buttons and filter chips) and text fields use `16px` text, so iOS doesn't zoom in on focus. Controls seated on the same horizontal row always share identical height and font size.
 * **Table Headers, Breadcrumbs, Secondary Sublines, Hints, Badges & Inline Code:** `12px` (`text-xs`), `text-muted-foreground` where secondary. (`10px` is reserved exclusively for the solid `HTML`/`MD` `KindBadge` pill in §2.2.)
 
 ### 3.3. Markdown Document Type Scale
@@ -125,7 +125,8 @@ When accessed with `?minimal=1` or inside an `<iframe>` smaller than `600px` wid
 
 * **Container:** Centered `max-w-5xl` column (`src/web/page.tsx`) with `gap-6` vertical rhythm.
 * **Peer Card Grids (`SectionGrid`):** Two-column grids (`md:grid-cols-2`) use CSS `grid-rows-subgrid` across `[CardHeader, card-body]` so peer cards on the same level share identical outer height, horizontally aligned header borders, and bottom-pinned footers.
-* **Standardized Tables (`Table`):** Full-width `table-fixed` (`min-w-[40rem]`), `h-10` headers (`text-xs font-medium text-muted-foreground`), and `px-(--card-spacing) py-3` cells aligned with card titles. Peer tables fix trailing column widths identically (`Library`: `auto / w-56 / w-32 / w-36`; `People & Access`: `auto / w-60 / w-28`; `Project Artifacts`: `auto / w-28 / w-36`; `API Tokens`: `auto / w-32 / w-44 / w-36 / w-36 / w-28`).
+* **Phones (below `sm`):** Table rows stack (first cell on its own line, the rest wrap below, header visually hidden; `data-label` names a value that is unclear alone), so no table scrolls sideways. A `Section` with a wide header action sets `stackAction`. Floating viewer buttons and "Show toolbar" show icons only, and the open toolbar wraps.
+* **Standardized Tables (`Table`):** Full-width `table-fixed` (`sm:min-w-[40rem]`), `h-10` headers (`text-xs font-medium text-muted-foreground`), and `px-(--card-spacing) py-3` cells aligned with card titles. Peer tables fix trailing column widths identically (`Library`: `auto / w-56 / w-32 / w-36`; `People & Access`: `auto / w-60 / w-28`; `Project Artifacts`: `auto / w-28 / w-36`; `API Tokens`: `auto / w-32 / w-44 / w-36 / w-36 / w-28`).
 
 ---
 
